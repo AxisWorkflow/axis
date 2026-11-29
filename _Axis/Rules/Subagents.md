@@ -4,12 +4,12 @@
 
 - The first three non-empty lines of every Subagent prompt are: sentinel `<<AXIS:SUBAGENT>>`, a valid role token, and `<<AXIS:ENVELOPE:{nonce}:BEGIN>>`.
 - Role tokens: `<<AXIS:ROLE:CX>>`, `<<AXIS:ROLE:WIKI>>`, `<<AXIS:ROLE:LOCAL>>`, `<<AXIS:ROLE:GENERAL>>` (no others).
-- A Supervisor Subagent is a bounded General Subagent function, not a new role token: observation and analysis only; supervisory authority remains exclusively with parent Main.
+- A Supervisor Subagent is a bounded Worker function, not a new role token: observation and analysis only; supervisory authority remains exclusively with parent Main.
 - The final three non-empty lines repeat the same sentinel and role, then close the same nonce with `<<AXIS:ENVELOPE:{nonce}:END>>`.
 - The envelope is self-carrying: the `VALIDATE, THEN WORK` block under the header and the `ENVELOPE CHECK:` tear-line above the footer travel inside every prompt, so validation never depends on a host injecting any file.
 - Every carrying prompt (CX, WIKI, GENERAL) has the `AUTHORITY.` block directly after `VALIDATE, THEN WORK`; a LOCAL prompt never does. Only the task contract grants authority.
-- Delegated role text is copied verbatim from `_Axis/Roles/`, embedded or named with its SHA-256; Main never paraphrases it. General, Lookup, Worker, TeamMember and TeamLeader travel under the GENERAL token.
-- A General-token contract has the labelled parts in `_Axis/Roles/Delegating.md`, including the exact Marker and kill paths and the limits.
+- Delegated role text is copied verbatim from `_Axis/Roles/`, embedded or named with its SHA-256; Main never paraphrases it. Worker, Lookup, TeamMember and TeamLeader travel under the GENERAL token.
+- A GENERAL-token contract has the labelled parts in `_Axis/Roles/Delegating.md`, including the exact Marker and kill paths and the limits.
 - Without a contract grant a Subagent starts no agent and runs no state-changing Axis helper; a granted start passes the same role text and governance unchanged and only narrows authority.
 - Main generates a fresh unpredictable 128-bit nonce, encoded as exactly 32 lowercase hexadecimal characters, for every spawn and validates the complete envelope and assembled size before sending.
 - A host-spawned Subagent validates both boundaries, matching roles, nonce syntax, nonce equality, and exactly two appearances of that nonce FIRST, before reading files or doing any work.

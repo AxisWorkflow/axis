@@ -6,6 +6,7 @@ arbitrary path, overwrite-record, lease restoration or policy mutation operation
 """
 import datetime as dt
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -15,27 +16,31 @@ import time
 # BEGIN GENERATED: role-table
 # Compiled from _Axis/Roles/ at release; edit the role files, never this region.
 ROLE_TABLE=(
-    {'name': 'Main', 'cls': 'session', 'subject': 'Main: session', 'match': 'exact', 'shape': 'exact4', 'created_by': 'claim', 'exclusive': True, 'version_bound': True, 'reply_frame': True, 'blocks_save': False, 'survey': None, 'survey_key': None, 'notice': None, 'issuer': 'main', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': None, 'guard': None, 'reference_word': 'Main', 'log_by': 'Main Agent', 'title': 'Main Agent', 'plural': 'Main Agents', 'article': 'the', 'serves': 'User', 'families': 'all', 'recovery': ('@core', '@role', '_Config/INSTRUCTIONS.md', '_Config/MINDSET.md', '_Config/DIRECTIVES.md', '@overlay', '@state')},
-    {'name': 'Auxiliary', 'cls': 'session', 'subject': 'Auxiliary: ', 'match': 'prefix', 'shape': 'single-session-line', 'created_by': 'helper', 'exclusive': False, 'version_bound': True, 'reply_frame': True, 'blocks_save': False, 'survey': 'list', 'survey_key': 'fresh_auxiliary', 'notice': 'An Auxiliary Agent is serving this project ({id}).', 'issuer': 'worker', 'proposal_owner': True, 'proposal_issuer': 'auxiliary', 'submit_schema': 'axis.external-submission/v1', 'guard': {'config_key': 'externalAgents', 'flag': '--external', 'block_spawn': True, 'new_files': ('subfolders', '_Axis/Submissions/', '_Temp/')}, 'reference_word': 'Auxiliary', 'log_by': 'Auxiliary Agent', 'title': 'Auxiliary Agent', 'plural': 'Auxiliary Agents', 'article': 'an', 'serves': 'User', 'families': ('Ideas', 'Logs', 'Notes'), 'recovery': ('@core', '@role', '_Axis/Practices/Agents.md > Auxiliary Agent', '@state')},
-    {'name': 'Assistant', 'cls': 'session', 'subject': 'Assistant: ', 'match': 'prefix', 'shape': 'single-session-line', 'created_by': 'helper', 'exclusive': False, 'version_bound': True, 'reply_frame': True, 'blocks_save': False, 'survey': 'list', 'survey_key': 'fresh_assistant', 'notice': 'An Assistant is serving this project ({id}).', 'issuer': 'worker', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': 'axis.external-submission/v1', 'guard': {'config_key': 'assistantAgents', 'flag': None, 'block_spawn': False, 'new_files': ('subfolders', '_Axis/Submissions/', '_Temp/')}, 'reference_word': 'Assistant', 'log_by': 'Assistant', 'title': 'Assistant', 'plural': 'Assistants', 'article': 'an', 'serves': 'User', 'families': ('Ideas', 'Logs', 'Notes'), 'recovery': ('@core', '@role', '@state')},
-    {'name': 'GroupAgent', 'cls': 'session', 'subject': 'Group Agent: ', 'match': 'prefix', 'shape': 'single-session-line', 'created_by': 'helper', 'exclusive': False, 'version_bound': True, 'reply_frame': True, 'blocks_save': False, 'survey': 'list', 'survey_key': 'fresh_groupagent', 'notice': 'A Group Agent is serving this project ({id}).', 'issuer': 'worker', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': 'axis.external-submission/v1', 'guard': {'config_key': 'groupAgents', 'flag': None, 'block_spawn': True, 'new_files': ('subfolders', '_Axis/Submissions/', '_Temp/')}, 'reference_word': 'GroupAgent', 'log_by': 'Group Agent', 'title': 'Group Agent', 'plural': 'Group Agents', 'article': 'a', 'serves': 'User and named participants', 'families': ('Ideas', 'Logs', 'Notes'), 'recovery': ('@core', '@role', '@state')},
-    {'name': 'Observer', 'cls': 'session', 'subject': 'Observer: ', 'match': 'prefix', 'shape': 'single-session-line', 'created_by': 'none', 'exclusive': False, 'version_bound': False, 'reply_frame': True, 'blocks_save': False, 'survey': None, 'survey_key': None, 'notice': None, 'issuer': 'worker', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': None, 'guard': {'config_key': 'observerAgents', 'flag': None, 'block_spawn': True, 'new_files': ()}, 'reference_word': 'Observer', 'log_by': None, 'title': 'Observer', 'plural': 'Observers', 'article': 'an', 'serves': 'anyone on the surface', 'families': (), 'recovery': ('@core', '@role')},
-    {'name': 'Subagent', 'cls': 'session', 'subject': 'Subagent: ', 'match': 'prefix', 'shape': 'free', 'created_by': 'spawner', 'exclusive': False, 'version_bound': False, 'reply_frame': False, 'blocks_save': True, 'survey': 'count', 'survey_key': 'orphan_subagents', 'notice': '{count} orphaned Subagent record(s) from a crashed spawn; ^refresh can clear them', 'issuer': 'worker', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': None, 'guard': None, 'reference_word': 'Subagent', 'log_by': None, 'title': 'Subagent', 'plural': 'Subagents', 'article': 'a', 'serves': 'spawner', 'families': 'delegated', 'recovery': None},
-    {'name': 'CX', 'cls': 'delegated', 'token': 'CX', 'carries_blocks': True, 'agent_type': 'axis-cx', 'write_scope': (('_Axis/CX/', True), ('_Temp/', False)), 'deny': None},
-    {'name': 'Wiki', 'cls': 'delegated', 'token': 'WIKI', 'carries_blocks': True, 'agent_type': 'axis-wiki', 'write_scope': (('_Wiki/', False), ('_Axis/Wiki/', False), ('_Temp/', False)), 'deny': None},
-    {'name': 'Local', 'cls': 'delegated', 'token': 'LOCAL', 'carries_blocks': False, 'agent_type': None, 'write_scope': None, 'deny': None},
-    {'name': 'General', 'cls': 'delegated', 'token': 'GENERAL', 'carries_blocks': True, 'agent_type': 'axis-general', 'write_scope': None, 'deny': ('_Axis/Agents/', '_Axis/Flags/', '_Axis/Secrets/', '_Axis/Submissions/', '_Axis/Messages/', '_Axis/Teams/', '_Axis/Jobs/', '_Axis/Schedules/', '_Axis/Updates/', '.git/', '.claude/', '.codex/', '.gemini/')},
-    {'name': 'Lookup', 'cls': 'delegated', 'token': 'GENERAL', 'carries_blocks': True, 'agent_type': 'axis-lookup', 'write_scope': (), 'deny': None},
-    {'name': 'Worker', 'cls': 'delegated', 'token': 'GENERAL', 'carries_blocks': True, 'agent_type': None, 'write_scope': None, 'deny': None},
-    {'name': 'TeamMember', 'cls': 'delegated', 'token': 'GENERAL', 'carries_blocks': True, 'agent_type': None, 'write_scope': None, 'deny': None},
-    {'name': 'TeamLeader', 'cls': 'delegated', 'token': 'GENERAL', 'carries_blocks': True, 'agent_type': None, 'write_scope': None, 'deny': None},
+    {'name': 'Main', 'cls': 'session', 'subject': 'Main: session', 'match': 'exact', 'shape': 'exact4', 'created_by': 'claim', 'exclusive': True, 'version_bound': True, 'reply_frame': True, 'blocks_save': False, 'survey': None, 'survey_key': None, 'notice': None, 'issuer': 'main', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': None, 'guard': None, 'reference_word': 'Main', 'log_by': 'Main Agent', 'title': 'Main Agent', 'plural': 'Main Agents', 'short': 'Main', 'article': 'the', 'serves': 'User', 'file': 'Main', 'families': 'all', 'recovery': ('@core', '@role', '_Config/INSTRUCTIONS.md', '_Config/MINDSET.md', '_Config/DIRECTIVES.md', '@overlay', '@state')},
+    {'name': 'Auxiliary', 'cls': 'session', 'subject': 'Auxiliary: ', 'match': 'prefix', 'shape': 'single-session-line', 'created_by': 'helper', 'exclusive': False, 'version_bound': True, 'reply_frame': True, 'blocks_save': False, 'survey': 'list', 'survey_key': 'fresh_auxiliary', 'notice': 'An Auxiliary Agent is serving this project ({id}).', 'issuer': 'worker', 'proposal_owner': True, 'proposal_issuer': 'auxiliary', 'submit_schema': 'axis.external-submission/v1', 'guard': {'config_key': 'externalAgents', 'flag': '--external', 'block_spawn': True, 'new_files': ('subfolders', '_Axis/Submissions/', '_Temp/')}, 'reference_word': 'Auxiliary', 'log_by': 'Auxiliary Agent', 'title': 'Auxiliary Agent', 'plural': 'Auxiliary Agents', 'short': 'Auxiliary', 'article': 'an', 'serves': 'User', 'file': 'Auxiliary', 'families': ('Ideas', 'Logs', 'Notes'), 'recovery': ('@core', '@role', '_Axis/Practices/Agents.md > Auxiliary Agent', '@state')},
+    {'name': 'Assistant', 'cls': 'session', 'subject': 'Assistant: ', 'match': 'prefix', 'shape': 'single-session-line', 'created_by': 'helper', 'exclusive': False, 'version_bound': True, 'reply_frame': True, 'blocks_save': False, 'survey': 'list', 'survey_key': 'fresh_assistant', 'notice': 'An Assistant is serving this project ({id}).', 'issuer': 'worker', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': 'axis.external-submission/v1', 'guard': {'config_key': 'assistantAgents', 'flag': None, 'block_spawn': False, 'new_files': ('subfolders', '_Axis/Submissions/', '_Temp/')}, 'reference_word': 'Assistant', 'log_by': 'Assistant', 'title': 'Assistant', 'plural': 'Assistants', 'short': 'Assistant', 'article': 'an', 'serves': 'User', 'file': 'Assistant', 'families': ('Ideas', 'Logs', 'Notes'), 'recovery': ('@core', '@role', '@state')},
+    {'name': 'GroupAgent', 'cls': 'session', 'subject': 'Group Agent: ', 'match': 'prefix', 'shape': 'single-session-line', 'created_by': 'helper', 'exclusive': False, 'version_bound': True, 'reply_frame': True, 'blocks_save': False, 'survey': 'list', 'survey_key': 'fresh_groupagent', 'notice': 'An Assistant on a shared channel is serving this project ({id}).', 'issuer': 'worker', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': 'axis.external-submission/v1', 'guard': {'config_key': 'groupAgents', 'flag': None, 'block_spawn': True, 'new_files': ('subfolders', '_Axis/Submissions/', '_Temp/')}, 'reference_word': 'GroupAgent', 'log_by': 'Assistant', 'title': 'Assistant on a shared channel', 'plural': 'Assistants on shared channels', 'short': 'Assistant', 'article': 'an', 'serves': 'User and named participants', 'file': 'Assistant', 'families': ('Ideas', 'Logs', 'Notes'), 'recovery': ('@core', '@role', '@state')},
+    {'name': 'Observer', 'cls': 'session', 'subject': 'Observer: ', 'match': 'prefix', 'shape': 'single-session-line', 'created_by': 'none', 'exclusive': False, 'version_bound': False, 'reply_frame': True, 'blocks_save': False, 'survey': None, 'survey_key': None, 'notice': None, 'issuer': 'worker', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': None, 'guard': {'config_key': 'observerAgents', 'flag': None, 'block_spawn': True, 'new_files': ()}, 'reference_word': 'Observer', 'log_by': None, 'title': 'Observer', 'plural': 'Observers', 'short': 'Observer', 'article': 'an', 'serves': 'anyone on the surface', 'file': 'Observer', 'families': (), 'recovery': ('@core', '@role')},
+    {'name': 'Subagent', 'cls': 'session', 'subject': 'Subagent: ', 'match': 'prefix', 'shape': 'free', 'created_by': 'spawner', 'exclusive': False, 'version_bound': False, 'reply_frame': False, 'blocks_save': True, 'survey': 'count', 'survey_key': 'orphan_subagents', 'notice': '{count} orphaned Subagent record(s) from a crashed spawn; ^refresh can clear them', 'issuer': 'worker', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': None, 'guard': None, 'reference_word': 'Subagent', 'log_by': None, 'title': 'Subagent', 'plural': 'Subagents', 'short': 'Subagent', 'article': 'a', 'serves': 'spawner', 'file': 'Subagent', 'families': 'delegated', 'recovery': None},
+    {'name': 'CX', 'cls': 'delegated', 'token': 'CX', 'carries_blocks': True, 'agent_type': 'axis-cx', 'write_scope': (('_Axis/CX/', True), ('_Temp/', False)), 'deny': None, 'file': 'CX'},
+    {'name': 'Wiki', 'cls': 'delegated', 'token': 'WIKI', 'carries_blocks': True, 'agent_type': 'axis-wiki', 'write_scope': (('_Wiki/', False), ('_Axis/Wiki/', False), ('_Temp/', False)), 'deny': None, 'file': 'Wiki'},
+    {'name': 'Local', 'cls': 'delegated', 'token': 'LOCAL', 'carries_blocks': False, 'agent_type': None, 'write_scope': None, 'deny': None, 'file': 'Local'},
+    {'name': 'Worker', 'cls': 'delegated', 'token': 'GENERAL', 'carries_blocks': True, 'agent_type': 'axis-general', 'write_scope': None, 'deny': ('_Axis/Agents/', '_Axis/Flags/', '_Axis/Secrets/', '_Axis/Submissions/', '_Axis/Messages/', '_Axis/Teams/', '_Axis/Jobs/', '_Axis/Schedules/', '_Axis/Updates/', '.git/', '.claude/', '.codex/', '.gemini/'), 'file': 'Worker'},
+    {'name': 'Lookup', 'cls': 'delegated', 'token': 'GENERAL', 'carries_blocks': True, 'agent_type': 'axis-lookup', 'write_scope': (), 'deny': None, 'file': 'Lookup'},
+    {'name': 'TeamMember', 'cls': 'delegated', 'token': 'GENERAL', 'carries_blocks': True, 'agent_type': None, 'write_scope': None, 'deny': None, 'file': 'TeamMember'},
+    {'name': 'TeamLeader', 'cls': 'delegated', 'token': 'GENERAL', 'carries_blocks': True, 'agent_type': None, 'write_scope': None, 'deny': None, 'file': 'TeamLeader'},
 )
-ROLE_LEDGER={'issuers': ('auxiliary', 'external', 'main', 'worker'), 'submission_schemas': ('axis.external-submission/v1', 'axis.external-submission/v2'), 'proposal_member_subject': 'Subagent: External proposal Team', 'survey_keys': ('fresh_assistant', 'fresh_auxiliary', 'fresh_external', 'fresh_groupagent', 'orphan_subagents'), 'proposal_owners': (('External:', 'external'), ('Auxiliary:', 'auxiliary'))}
+ROLE_LEDGER={'issuers': ('auxiliary', 'external', 'main', 'worker'), 'submission_schemas': ('axis.external-submission/v1', 'axis.external-submission/v2'), 'proposal_member_subject': 'Subagent: External proposal Team', 'survey_keys': ('fresh_assistant', 'fresh_auxiliary', 'fresh_external', 'fresh_groupagent', 'orphan_subagents'), 'proposal_owners': (('External:', 'external'), ('Auxiliary:', 'auxiliary')), 'log_by': ('Assistant', 'Auxiliary Agent', 'External Agent', 'Group Agent', 'Main Agent'), 'role_aliases': {'external': 'Auxiliary', 'general': 'Worker'}}
 # END GENERATED: role-table
 # Fresh Markers of these roles hold an ordinary save until they return.
 SAVE_BLOCKING = tuple(r['subject'].rstrip() for r in ROLE_TABLE if r['cls'] == 'session' and r['blocks_save'])
 
-HEADER = '- - - - - - - - - - - - - -\n A X I S   W O R K F L O W\n- - - - - - - - - - - - - -'
+# 3.26: the banner forms of _Axis/Resources/Lifecycle-Presentation.md and _Axis/Rules/Speaking.md (terminals and desktop
+# apps): every line marked `> `, dividers of 27 hyphens, the status line `> /{Folder}: (READY)` or `(STOPPED)` last.
+DIVIDER = '> ' + '-' * 27
+HEADER = DIVIDER + '\n>  A X I S   W O R K F L O W\n' + DIVIDER
+OLD_HEADER = '- - - - - - - - - - - - - -\n A X I S   W O R K F L O W\n- - - - - - - - - - - - - -'
+FRAME = re.compile(r'(?m)^\s*>?\s*(READY\b|/[^\n]*: \((READY|STOPPED)\))|A X I S   W O R K F L O W')
 INDEX = '_Axis/SNAPSHOTS.md'
 
 
@@ -221,14 +226,60 @@ class Lifecycle:
         root = self.io.root
         return '~/' + str(root.relative_to(home)) if root != home and root.is_relative_to(home) else ('~' if root == home else str(root))
 
+    def folder_name(self):
+        """The project folder as the banners and the status line show it: its name without its path."""
+        return self.io.root.name or str(self.io.root)
+
+    def row(self, label, value):
+        return '>  ' + (label + ':').ljust(10) + value
+
+    def facts(self):
+        """Project name, readable model (with its effort when known), Agent value and context method, from display metadata only."""
+        try:
+            brief = self.io.config('PROJECT.md')  # either place: a session can stop before the files have moved
+        except self.b.start.Fault:
+            brief = None
+        match = re.match(r'# Project: (.+)', self.metadata(brief) if brief else '')
+        title = match.group(1).strip() if match else 'Not set'
+        title = title if title and '{{' not in title and all(ord(c) >= 32 for c in title) else 'Not set'
+        versions = re.findall(r'^current-version: (\S+)$', self.metadata('_Axis/CHANGELOG.md', limit=4194304), re.M)
+        agent = 'Main v' + versions[0] if len(versions) == 1 else 'Main (version unavailable)'
+        try:
+            frame = json.loads(self.metadata('_Temp/Context/frames/' + self.io.sid + '.json', limit=4096) or '{}')
+        except ValueError:
+            frame = {}
+        frame = frame if isinstance(frame, dict) else {}
+        flag = (self.metadata('_Axis/Flags/model').splitlines() or [''])[0]
+        model = model_label(frame['model'] if isinstance(frame.get('model'), str) and frame['model'].strip() else flag)
+        effort = frame.get('effort') if isinstance(frame.get('effort'), str) else ''
+        effort = effort.strip() if re.fullmatch(r'[A-Za-z][A-Za-z0-9-]{0,15}', effort.strip()) and effort.strip().lower() not in ('unknown', 'none', 'cleared') else ''
+        context = 'Two-pass' if self.io.setting('Context Management') == 'Two-Pass' else 'Default'
+        return title, model + (' ' + effort if effort else ''), agent, context
+
+    def local_time(self):
+        """The Time row: now in the Project Time Zone Setting's zone; the host's zone when it is Unknown or unusable."""
+        now = dt.datetime.now(dt.timezone.utc)
+        try:
+            zone = self.io.setting('Project Time Zone') or 'Unknown'
+            if zone == 'UTC':
+                return now.strftime('%Y-%m-%d %H:%M')
+            if zone != 'Unknown':
+                from zoneinfo import ZoneInfo
+                return now.astimezone(ZoneInfo(zone)).strftime('%Y-%m-%d %H:%M')
+        except Exception:
+            pass
+        return now.astimezone().strftime('%Y-%m-%d %H:%M')
+
     def format_response(self, body, background_tasks_running):
         self.need(isinstance(body, str) and 0 < len(body.encode()) <= 48000 and body == body.strip(), 'response-body')
         self.need(type(background_tasks_running) is bool, 'background-status')
-        self.need(not re.search(r'(?m)^\s*>?\s*READY\b', body) and HEADER not in body, 'duplicate-frame')
+        self.need(not FRAME.search(body) and HEADER not in body and OLD_HEADER not in body and DIVIDER not in body, 'duplicate-frame')
         self.need(not any(ord(c) < 32 and c not in '\n\t' for c in body), 'response-body')
         self.b.guard()
-        suffix = '  (Still working in the background)' if background_tasks_running else ''
-        return {'text': HEADER + '\n\n' + body + '\n\n> READY | ' + self.folder() + ':' + suffix,
+        title, model, agent, _ = self.facts()
+        status = '> /' + self.folder_name() + ': (READY)' + (' - Working in background...' if background_tasks_running else '')
+        banner = '\n'.join((HEADER, self.row('Project', title), self.row('Model', model), self.row('Agent', agent)))
+        return {'text': banner + '\n\n' + body + '\n\n' + status,
                 'relay': 'Return text verbatim as the final application response; no additional frame.'}
 
     def metadata(self, name, limit=65536):
@@ -238,19 +289,12 @@ class Lifecycle:
             return ''  # Missing/unsafe display metadata never grants access or blocks own retirement.
 
     def stopped_presentation(self):
-        try:
-            brief = self.io.config('PROJECT.md')  # either place: a session can stop before the files have moved
-        except self.b.start.Fault:
-            brief = None
-        match = re.match(r'# Project: (.+)', self.metadata(brief) if brief else '')
-        title = match.group(1).strip() if match else 'Not set'
-        title = title if title and '{{' not in title and all(ord(c) >= 32 for c in title) else 'Not set'
-        versions = re.findall(r'^current-version: (\S+)$', self.metadata('_Axis/CHANGELOG.md', limit=4194304), re.M)
-        version = versions[0] if len(versions) == 1 else 'Unavailable'
-        context = 'Two-pass' if self.io.setting('Context Management') == 'Two-Pass' else 'Default'
-        model = model_label((self.metadata('_Axis/Flags/model').splitlines() or [''])[0])
-        return HEADER + '\n' + '\n'.join(('Session:  ' + self.io.sid, 'Project:  ' + title, 'Folder:   ' + self.folder(), 'Model:    ' + model,
-                'Context:  ' + context, 'Agent:    Main', 'Version:  ' + version, 'Status:   Stopped')) + '\n- - - - - - - - - - - - - -\n\nThis session has stopped. Start a new session to continue.'
+        """The stopped notice: the SID_ line of the session that stopped, the startup banner's rows with Stopped, the
+        instruction to start a new session and the (STOPPED) status line last."""
+        title, model, agent, context = self.facts()
+        rows = (('Time', self.local_time()), ('Project', title), ('Folder', self.folder_name()), ('Model', model), ('Agent', agent), ('Context', context), ('Status', 'Stopped'))
+        return ('SID_' + self.io.sid + '\n\n' + HEADER + '\n' + '\n'.join(self.row(k, v) for k, v in rows) + '\n' + DIVIDER
+                + '\n\nThis session has stopped. Start a new session to continue.\n\n> /' + self.folder_name() + ': (STOPPED)')
 
     def retire_session(self):
         # A distinct fixed launcher grant represents explicit shutdown authority.

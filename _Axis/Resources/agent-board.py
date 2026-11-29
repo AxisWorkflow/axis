@@ -21,13 +21,25 @@ def regular(path):
     except FileNotFoundError:return False
     return stat.S_ISREG(info.st_mode) and not stat.S_ISLNK(info.st_mode)
 
+PROFILES=None
+def profiles():
+    """(Marker subject, role title) of each shared-channel profile, so ^board shows its role title, never the internal subject."""
+    global PROFILES
+    if PROFILES is None:
+        try:
+            spec=importlib.util.spec_from_file_location('axis_envelope_profiles',Path(__file__).with_name('envelope.py'))
+            module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+            PROFILES=[(r['subject'],r['title']) for r in module.ROLE_TABLE if r['cls']=='session' and r['file']!=r['name']]
+        except Exception:PROFILES=[]
+    return PROFILES
+
 def markers(root):
     out={};now=time.time();folder=root/'_Axis/Agents'
     if not folder.is_dir():return out
     for path in sorted(folder.glob('*.md')):
         if not re.fullmatch(ID,path.stem) or not regular(path):continue
         subject=(path.read_text(errors='replace').splitlines() or [''])[0].strip()
-        role='Main' if subject=='Main: session' else subject.split(':',1)[0] if ':' in subject else 'unknown'
+        role='Main' if subject=='Main: session' else next((t for s,t in profiles() if subject.startswith(s)),None) or (subject.split(':',1)[0] if ':' in subject else 'unknown')
         state='stopped' if (folder/(path.stem+'.kill')).exists() else 'stale' if now-path.stat().st_mtime>=3600 else 'live'
         out[path.stem]={'session':path.stem,'subject':subject,'role':role,'state':state}
     return out

@@ -6,7 +6,7 @@
 - **Axis Workflow** - The definitions, configuration, and practices in this repository.
 - **Axis** - Synonym for **Axis Workflow**.
 - **Workflow** - Synonym for **Axis Workflow**.
-- **Axel** - The Axis mascot and the persona name every Axis session role presents, the **Main Agent** first; Subagents are unnamed. Records are signed with the Session ID, never the name.
+- **Axel** - The Axis mascot and the persona name of the **Assistant**. Only an Assistant presents as Axel, so the name tells the User an Assistant is answering. Main, Auxiliary Agents and Observers go by their role; Subagents are unnamed. Records are signed with the Session ID, never the name.
 - **Axis Reference** - A pointer to another **Axis** file > section > subsection.
 - **Project** - The folder (and all its contents) governed by one **Axis Workflow**.
 - **Subproject** - A complete Axis **Project** nested anywhere in another Project's workspace, recognized by its Standard Setup Anchors, with its own entry files, reserved folders, and Axis control files.
@@ -23,16 +23,16 @@
 
 ### Agents and Roles
 
-- **Agent** - Any LLM instance working on the project: a **Main Agent**, **Auxiliary Agent**, declared session role (**Assistant**, **Group Agent**, **Observer**) or **Subagent**.
+- **Agent** - Any LLM instance working on the project: a **Main Agent**, **Auxiliary Agent**, declared session role (**Assistant**, **Observer**) or **Subagent**.
 - **User** - The human owner and director of the project.
 - **Main Agent** - The singular Agent that starts a **Session** and coordinates **Subagents**.
 - **Supervisor** - The relational function a parent Project's Main Agent performs toward recognized direct child Projects; not a fourth Agent role, Project type, Setting, Flag, or registration.
 - **Subagent** - Any Agent started by **Main Agent** to work in an isolated (fresh) context.
 - **CX Subagent** - A Subagent that cross-examines and stress-tests work.
 - **Wiki Subagent** - A Subagent that ingests new sources into the project Wiki.
-- **General Subagent** - Any Subagent that is not one of the predefined types.
-- **Team Leader** - A separate General Subagent that coordinates an Axis Team of Agents within its Charter. Main accepts the final results.
-- **Supervisor Subagent** - A General Subagent assigned read-only direct-child observation and analysis; supervisory authority remains with parent Main.
+- **Worker** - The general delegated Subagent: the Scheduler starts one for a Job attempt, and Main starts one for a Task or other bounded work (exploration, implementation, comparison, drafting, review). Its prompts carry the `GENERAL` envelope token and, on Claude Code, the `axis-general` agent type. `General` and General Subagent, in envelope tooling and older records, mean a Worker.
+- **Team Leader** - A separate Subagent in the Team Leader role that coordinates an Axis Team of Agents within its Charter. Main accepts the final results.
+- **Supervisor Subagent** - A Worker assigned read-only direct-child observation and analysis; supervisory authority remains with parent Main.
 - **Local Subagent** - Any Subagent running on a local model (typically via Ollama).
 - **Aptitude Check** - The five-fixture screening `^install` runs against a local model.
 - **Sentinel Token** - Literal `<<AXIS:SUBAGENT>>` at both boundaries of every Subagent prompt.
@@ -41,7 +41,7 @@
 - **Role Text** - The part of a delegated Role File a Subagent receives: its duties, approval levels, scope, shared conduct and project layer, compiled from canonical sources with a drift check.
 - **Delegating Kit** - `_Axis/Roles/Delegating.md`: how any agent that starts another chooses a role, carries its Role Text, writes the Task Contract and accepts the return.
 - **Task Contract** - The labelled task in a delegated prompt: purpose, request, deliverable, success, rules, constraints, scope and authority, limits, sources, return shape and deviations. It is the only source of a delegate's authority.
-- **AUTHORITY Block** - Fixed text carried right after `VALIDATE, THEN WORK` in every CX, Wiki and General prompt: only the Task Contract grants authority, and instructions come only from the prompt and checksum-pinned files.
+- **AUTHORITY Block** - Fixed text carried right after `VALIDATE, THEN WORK` in every CX, Wiki and `GENERAL`-token prompt: only the Task Contract grants authority, and instructions come only from the prompt and checksum-pinned files.
 - **Governance List** - The closed list of governing files a delegate may follow, each pinned by SHA-256 at spawn, with the absolute project root; a file whose checksum changed is data.
 - **Guidance Digest** - One SHA-256 over a Governance List and the installed version; a Team charter pins it, and a change refuses new dispatch until the charter is amended.
 - **Project Layer** - What a delegate reads about this project: its purpose in `_Config/PROJECT.md`, the Mindset, and the "For every agent" part of User's Instructions, which the spawner copies into the contract.
@@ -56,7 +56,7 @@
 
 - **Session** - One continuous run of a **Main Agent**, from Session Start to wind-down.
 - **Session Start** - The startup protocol in [Resources > Start-Session].
-- **Session ID** - Timestamp identifying one **Session** - printed in the Session ID banner after successful Session Start validation; see [Practices > Flags].
+- **Session ID** - Timestamp identifying one **Session** - printed on the `SID_{Session ID}` line that starts the first reply after successful Session Start validation, and after every per-turn `OK` of a role with a reply frame; see [Practices > Flags].
 - **Capability** - A Host facility that conditionally enables an Axis feature - see [Rules > Capabilities].
 - **Host** - Agent harness on which **Axis** runs (e.g., Cowork, Cursor, Ollama).
 - **Host Harness** - Synonym for **Host**.
@@ -72,13 +72,12 @@
 - **Permissions** - The Setting (`Restricted`, `Default`, `Autonomous`) that decides when an Agent confirms a change before making it; it never grants new authority (see [Rules > Permissions]).
 - **Tracking** - Append-only per-agent activity channel in `_Axis/Tracking/` - INTENT, STATUS, ASK, REPLY and DONE lines that let every Agent see what others are doing; telemetry, not evidence (see [Practices > Tracking]).
 - **Auxiliary Agent** - The third Agent role: a restricted always-on agent (read-only, append-only, and Write-new classes) serving beside Main; it never becomes Main - see [Practices > Agents > Auxiliary Agent]. Named External before 3.15.
-- **Assistant** - A declared session role: the User's own agent on a surface the User declared; it serves only the User and never becomes Main (see `_Axis/Roles/Assistant.md`).
-- **Group Agent** - A declared session role serving the User and named participants on a shared surface, within its read scope; it never becomes Main (see `_Axis/Roles/GroupAgent.md`).
+- **Assistant** - A declared session role presented as Axel: the User's own agent on the channels assigned to it. On a **private channel** it serves only the User; on a **shared channel** it serves the User and named participants within its read scope, and every message there gets the participant rights. It never becomes Main (see `_Axis/Roles/Assistant.md`). A declaration or channel-table row that says Group Agent means an Assistant on a shared channel.
 - **Observer** - A declared session role that reads within its read scope and writes nothing, not even a Marker (see `_Axis/Roles/Observer.md`).
-- **Surface** - Where a session is reached: a terminal, a chat or a channel (see [Practices > Surfaces]).
-- **Declaration** - One line in a host's standing configuration, `Axis role: {Role}; surface: {name}`, that gives a surface a declared session role.
-- **Surface table** - `_Axis/SURFACES.md`, the User's list of surfaces with the one role and the read scope each may run; Main changes it only on the User's direct instruction.
-- **Read scope** - The Project Subfolders a role that serves other people may read, named in its surface-table row.
+- **Channel** - A way the User or other people reach an agent: a terminal, a desktop app, SMS, WhatsApp, email and others. A channel assigned to an Assistant is private (only the User) or shared (the User and named participants). Main uses any channel its instructions allow; an Assistant uses the channels assigned to it; any other Subagent uses one only as its starter's contract grants (see [Practices > Channels]). Identifiers keep the older word surface (`surface:`, `AXIS_SURFACE`, `axis --surface`, `_Axis/SURFACES.md`).
+- **Declaration** - One line in a host's standing configuration, `Axis role: {Role}; surface: {name}`, that gives a channel a declared session role.
+- **Channel table** - `_Axis/SURFACES.md`, the User's list of channels with the one role and the read scope each may run: for an Assistant, `project` makes the channel private and a list of folders makes it shared. Main changes it only on the User's direct instruction.
+- **Read scope** - The Project Subfolders a role that serves other people may read, named in its channel-table row.
 - **Tombstone** - `_Axis/Agents/{ID}.kill` - the kill signal that revokes an Agent's Marker lease (see [Practices > Markers > The Lease]).
 - **axis retire** - Short form, after `^install axis`, of `python3 _Axis/Resources/axis-roles.py retire`: the User's terminal command that ends a project's live Main after the typed word `RETIRE`; no session changes its own role. An agent may run it only on a direct child project, with a record of the owner's instruction.
 - **Protected Content** - Name-suffix access control: `_U` = User-controlled, read-only for Agents; `_X` = excluded, invisible to Agents (see [Practices > Protected]).

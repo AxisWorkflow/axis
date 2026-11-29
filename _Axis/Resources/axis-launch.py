@@ -77,7 +77,7 @@ def role_guidance(row, roles_dir=None):
     """The prose in `_Axis/Roles/{Role}.md` after its `axis-role` JSON fence, capped at ROLE_GUIDANCE_LIMIT
     characters; '' when the file is missing, unreadable or has no fence. `roles_dir` overrides the default sibling
     `_Axis/Roles/` next to this script, for testing."""
-    path = Path(roles_dir if roles_dir is not None else Path(__file__).resolve().parents[1] / 'Roles') / (row['name'] + '.md')
+    path = Path(roles_dir if roles_dir is not None else Path(__file__).resolve().parents[1] / 'Roles') / (row.get('file', row['name']) + '.md')
     try:
         text = path.read_text(encoding='utf-8')
     except (OSError, UnicodeError):
@@ -134,13 +134,26 @@ def hook_installed(root):
     return False
 
 
-def declaration(role, surface):
-    """The declared role row and its declaration line, from the installed role table; a refusal raises ValueError."""
+def declaration(role, surface, root=None):
+    """The declared role row and its declaration line, from the installed role table; a refusal raises ValueError.
+    3.26: with the project ROOT, the channel's table row decides an Assistant's profile. A row naming folders, a missing
+    row or a table that cannot be read gives the shared-channel profile; only a row giving the whole project gives the
+    private one, and a declaration of the shared profile (the older Group Agent) is refused there. Without ROOT (a
+    caller that wants the declaration line only) the row is the one the declared words name."""
     state = module('startup-state')
     row = state.role_named(role)
-    if row is None or row['name'] not in state.DECLARABLE: raise ValueError('--role names no declarable Axis role (Auxiliary, Assistant, Group Agent or Observer)')
-    if not surface or not state.SURFACE_NAME.fullmatch(surface): raise ValueError('--surface needs a surface name (letters, digits, . _ -)')
-    word = 'Auxiliary' if row['name'] == 'Auxiliary' else row['title']  # the documented form (Practices/Surfaces.md)
+    if row is None or row['name'] not in state.DECLARABLE: raise ValueError('--role names no declarable Axis role (Auxiliary, Assistant or Observer)')
+    if not surface or not state.SURFACE_NAME.fullmatch(surface): raise ValueError('--surface needs a channel name (letters, digits, . _ -)')
+    named = row; base = next(r for r in state.ROLE_TABLE if r['name'] == row['file'])
+    shared = next((r for r in state.ROLE_TABLE if r['cls'] == 'session' and r['file'] == base['name'] and r is not base), None)
+    if shared is not None and root is not None:
+        try: found = state.Admission(str(root)).surfaces().get(surface)
+        except Exception: found = None
+        private = found is not None and found[1] is None
+        if private and named is shared: raise ValueError(f'--role {role} names an Assistant on a shared channel, but the row for {surface} gives the whole project')
+        row = base if private else shared
+    # The documented form (Practices/Channels.md); the older Group Agent word stays as the User wrote it.
+    word = 'Auxiliary' if row['name'] == 'Auxiliary' else 'Group Agent' if named is shared else base['title']
     return row, f"Axis role: {word}; surface: {surface}"
 
 
@@ -162,7 +175,7 @@ def child_command(agent, command, row, line, root=None, surface=None):
 
 def child_env(env, root, row, surface):
     """The declared child's environment: AXIS_ROLE and AXIS_SURFACE for the helpers and the hook, and for a role serving
-    other people (a Group Agent or an Observer) AXIS_READ_SCOPE, the read scope its surface row names at launch ('' when
+    other people (an Assistant on a shared channel or an Observer) AXIS_READ_SCOPE, the read scope its surface row names at launch ('' when
     the table has no such row). The admission helper refuses a pin that differs from the row, and the hook allows a read
     only inside both the pin and the live row, so a widened row waits for the next launch and a narrowed one applies at
     once. The pin stays in the session's environment, never in a file another role can read. A role serving the User
@@ -202,7 +215,7 @@ HELP = """axis - optional terminal add-on for Axis Workflow. Python 3 is needed;
 
 `start` and `retire` use the current folder when PROJECT is omitted. --agent defaults to codex.
 --access subscription|api-key|either and --allow-api choose the model access for one launch.
-ROLE is Auxiliary, Assistant, "Group Agent" or Observer.
+ROLE is Auxiliary, Assistant or Observer; the channel's row makes an Assistant private or shared.
 Without this utility, end a Main from its project folder: python3 _Axis/Resources/axis-roles.py retire
 """
 
@@ -243,8 +256,8 @@ def main(argv=None):
     parser.add_argument('--access', choices=('subscription', 'api-key', 'either'))
     parser.add_argument('--allow-api', action='store_true', help='authorize paid API use for this interactive session; provider billing controls remain external')
     parser.add_argument('--detach', action='store_true')
-    parser.add_argument('--role', help='start a declared session in this role (Auxiliary, Assistant, Group Agent or Observer)')
-    parser.add_argument('--surface', help='the surface name the role is declared for; it needs a row in the surface table')
+    parser.add_argument('--role', help='start a declared session in this role (Auxiliary, Assistant or Observer)')
+    parser.add_argument('--surface', help='the channel name the role is declared for; it needs a row in the channel table')
     parser.add_argument('--run-child', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.help:
@@ -263,7 +276,7 @@ def main(argv=None):
         root = project(args.target)
         row = line = None
         if args.role or args.surface:
-            row, line = declaration(args.role, args.surface)
+            row, line = declaration(args.role, args.surface, root)
             if row['serves'] != 'User' and args.agent == 'claude' and not hook_installed(root):
                 raise ValueError('a ' + row['title'] + ' on Claude Code needs the guardrails hook to hold its read scope; run ^install guardrails in a Main session first')
             if row['serves'] != 'User' and args.agent != 'claude':

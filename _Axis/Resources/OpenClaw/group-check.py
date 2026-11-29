@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Read-only check of one OpenClaw configuration file for Axis group and direct-message admission.
 
-  group-check.py [--json] CONFIG
+  group-check.py [--json] [--root PROJECT] CONFIG
 
-Reads CONFIG alone (JSON, comments and trailing commas allowed; at most 1 MB). It never runs OpenClaw, signs in,
+Reads CONFIG alone (JSON, comments and trailing commas allowed; at most 1 MB), and with --root that project's channel table. It never runs OpenClaw, signs in,
 restarts, sends, or reads a session, memory or pairing store. It prints no identifier, number, prompt text or path:
 known OpenClaw channels are named, any other channel key is "another channel", accounts and groups go by position.
 
@@ -26,6 +26,10 @@ group sender list falls back to `allowFrom` when unset or empty) it refuses, exi
 It reports Unverified, exit 2 when nothing is refused: an unreadable, oversized, too deeply nested or non-JSON file, an
 `$include`, an unexpected shape, an unset or unknown policy, direct messages under pairing or allowlist, whose paired
 senders are kept outside this file and admitted too, a channel it does not check, or an internal error (`internal_error`; the check never ends in a traceback).
+With --root it also reads that project's channel table (`_Axis/SURFACES.md`, with its own conservative reader) and
+refuses (`private_row_in_group`) an admitted group entry that declares an Assistant (or the older Group Agent) for a
+channel whose row gives the whole project while anyone besides the owner can write in groups; a declared channel
+with no readable row is Unverified (`row_unverified`).
 Exit 0: nothing refused or unverified.
 """
 import argparse
@@ -38,7 +42,9 @@ import sys
 MAX_BYTES = 1000000
 MAX_DEPTH = 64
 ROLES = ('Auxiliary', 'Assistant', 'Group Agent', 'Observer')
-DECLARATION = re.compile(r'Axis role: (%s); surface: [A-Za-z0-9][A-Za-z0-9._-]{0,63}(?:; promote: [A-Za-z-]{1,32})?' % '|'.join(ROLES))
+DECLARATION = re.compile(r'Axis role: (%s); surface: ([A-Za-z0-9][A-Za-z0-9._-]{0,63})(?:; promote: [A-Za-z-]{1,32})?' % '|'.join(ROLES))
+# Declared words that start an Assistant, whose channel's row decides private or shared.
+ASSISTANT = ('Assistant', 'Group Agent')
 CHANNEL_FORM = re.compile(r'Axis role: (Auxiliary)(?:; promote: [A-Za-z-]{1,32})?')
 CANDIDATE = re.compile(r'\W*axis\W*role\b', re.I)
 # OpenClaw channel ids from the installed documentation's channel catalog; any other key may be a name, so it is never printed.
@@ -195,6 +201,38 @@ def declarations(entry):
     return valid, invalid, channel_form
 
 
+def declared_surface(entry):
+    """The channel name of an entry's one full declaration, else None."""
+    prompt = entry.get('systemPrompt') if isinstance(entry, dict) else None
+    found = [DECLARATION.fullmatch(line.strip()) for line in (prompt.splitlines() if isinstance(prompt, str) else [])]
+    found = [m.group(2) for m in found if m]
+    return found[0] if len(found) == 1 else None
+
+
+def channel_table(root):
+    """{channel: (role word, None for `project` or a tuple of folders)} from the project's `_Axis/SURFACES.md`, read
+    alone and conservatively: None when it is missing, a link, over 64 KiB, not UTF-8, or not one table under the
+    schema-1 or schema-2 header. Admission's own reader stays the authority; any doubt here is Unverified."""
+    path = os.path.join(root, '_Axis', 'SURFACES.md')
+    try:
+        if os.path.islink(path) or not stat.S_ISREG(os.stat(path).st_mode) or os.stat(path).st_size > 65536:
+            return None
+        with open(path, 'rb') as handle:
+            text = handle.read(65537).decode('utf-8')
+    except (OSError, UnicodeDecodeError, ValueError):
+        return None
+    rows = [[c.strip().strip('`').strip() for c in line.strip().strip('|').split('|')] for line in text.splitlines() if line.strip().startswith('|')]
+    if len(rows) < 2 or [c.lower() for c in rows[0]] not in (['surface', 'role', 'read scope'], ['surface', 'role', 'read scope', 'host binding']):
+        return None
+    out = {}
+    for cells in rows[2:]:
+        if len(cells) != len(rows[0]) or cells[0] in out:
+            return None
+        scope = cells[2]
+        out[cells[0]] = (cells[1], None if scope.lower() == 'project' else tuple(f.strip().strip('`').rstrip('/') for f in scope.split(',') if f.strip()))
+    return out
+
+
 def entry_senders(entry, channel, own):
     """True when a sender list inside a group entry names anyone besides the owner."""
     if not isinstance(entry, dict):
@@ -223,7 +261,7 @@ def group_policy(get, shared, where, report):
     return 'unknown'
 
 
-def check_account(channel, where, get, own, shared, report):
+def check_account(channel, where, get, own, shared, report, table=False):
     policy = group_policy(get, shared, where, report)
     groups = get('groups')
     allow = as_list(get('allowFrom'), report, where, 'the direct-message sender list') or []
@@ -273,6 +311,13 @@ def check_account(channel, where, get, own, shared, report):
                         report.add('note', 'undeclared_owner_only', where, label + ' has no declaration: it runs Main by the ordinary rule, which is allowed only while the owner is the only allowed group sender')
                 elif channel_form:
                     report.add('note', 'declaration_channel_form', where, label + ' declares Auxiliary without a surface, which Axis serves on a chat until each chat is asked its role; add `; surface: {name}` and a surface-table row')
+                elif table is not False and valid[0] in ASSISTANT:
+                    name = declared_surface(entry)
+                    found = table.get(name) if isinstance(table, dict) else None
+                    if found is None:
+                        report.add('unverified', 'row_unverified', where, label + ' declares an Assistant for a channel with no readable row in the channel table; check the row by hand')
+                    elif found[1] is None and (anyone or entry_senders(entry, channel, own)):
+                        report.add('refused', 'private_row_in_group', where, label + ' declares an Assistant for a channel whose row gives the whole project while someone besides the owner can write in groups; give that row the channel\'s folders, or declare the Assistant in a private chat')
     dm = get('dmPolicy')
     dkeys = [norm(s, channel) for s in allow]
     if dm == 'disabled':
@@ -294,7 +339,8 @@ def check_account(channel, where, get, own, shared, report):
         report.add('unverified', 'dm_allow_store', where, 'paired senders in the allow store are admitted beside the sender list; confirm by hand that only the owner is approved')
 
 
-def check(config, report):
+def check(config, report, table=False):
+    """TABLE is False without --root, else the channel table or None when it cannot be read."""
     if has_include(config):
         report.add('unverified', 'include', 'file', 'the file includes other files, which this check does not read; check them by hand')
     channels = config.get('channels')
@@ -343,19 +389,21 @@ def check(config, report):
                     if key in layer:
                         return layer[key]
                 return None
-            check_account(name, where, get, own, shared, report)
+            check_account(name, where, get, own, shared, report, table)
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description='Read-only Axis check of one OpenClaw configuration file; prints no identifier or path.')
     parser.add_argument('--json', action='store_true', help='print one JSON report')
+    parser.add_argument('--root', help='an Axis project folder: also check each group entry that declares an Assistant against its channel table row')
     parser.add_argument('config')
     args = parser.parse_args(argv)
     report = Report()
     try:
         config = load(args.config, report)
         if config is not None:
-            check(config, report)
+            if args.root is None: check(config, report)
+            else: check(config, report, channel_table(args.root))
     except Exception:
         # An unexpected file: no traceback (it could quote the file); the error itself is Unverified, never a refusal.
         report.add('unverified', 'internal_error', 'file', 'the check stopped on an unexpected error; check the file by hand')

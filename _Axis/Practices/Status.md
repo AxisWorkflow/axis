@@ -1,11 +1,11 @@
 # Status
 > **Purpose:** Define `^status`, the daily brief and "what needs me?": quick looks built from the project's records, and how they differ from a Review and the Dashboard.
 
-`^status` answers "where are we?" in one screen; the daily brief says what changed and what only User can do; "what needs me?" lists only the second. Each is built fresh from the project's canonical records, writes no record, and is safe to repeat. Main, an Auxiliary Agent or an Assistant gives them; a Group Agent or Observer gives none, says the project's status is for User's own sessions, and reads nothing to say so. The procedures are `_Axis/Commands/status.md` and `_Axis/Commands/brief.md`.
+`^status` answers "where are we?" in one screen; the daily brief says what changed and what only User can do; "what needs me?" lists only the second. Each is built fresh from the project's canonical records, writes no record, and is safe to repeat. Main, an Auxiliary Agent or an Assistant gives them; an Assistant on a shared channel or an Observer gives none, says the project's status is for User's own sessions, and reads nothing to say so. The procedures are `_Axis/Commands/status.md` and `_Axis/Commands/brief.md`.
 
 ## What it shows
 
-- **Short (default):** a `STATUS` title with the time between dividers; one block of labelled rows (Project, Path, Model, Context - the Context Management method; Tasks active and blocked, Follow-Up, Reminders, Agents, Version), with no Git details; then the sections Summary (the Plan's current direction), Current (Active and Blocked Tasks), Waiting on you (Follow-Ups), Reminders, Recent activity (the newest few Logs and how long ago the last Snapshot and Review were made) and Next decisions (each open Initiative's next decision). It must fit on one ordinary terminal screen.
+- **Short (default):** the Axis banner with labelled rows (Project, Folder, Agent, Version, Model, Effort, Access, Context - the Context Management method; Tasks, Notes, Ideas, Followups, Reminders, Agents, Snapshot), with no Git details; then the sections Summary (the Plan's current direction), Current (Active and Blocked Tasks), Waiting on you (Follow-Ups), Reminders, Recent activity (the newest few Logs and how long ago the last Snapshot and Review were made) and Next decisions (each open Initiative's next decision). Its section caps keep it to at most 71 lines.
 - **Full (`^status deep dive`, or any request for more):** the same, plus more Tasks and Logs, the open Initiatives with their phase, recently completed Tasks and record counts - and, for a deep dive, the Agent's own summary of the detail records User asked about.
 
 ## What needs me

@@ -12,7 +12,7 @@ stdin (the event from `hook_event_name`, else from `--event`; the host session f
   Claude Code PreCompact entry is in `.claude/settings.json` or `.claude/settings.local.json` and CLAUDE_PROJECT_DIR names
   this project, so each compaction is marked once. Hosts other than Claude Code and Codex get the mark only: none of
   them adds a compaction hook's output to the model's context.
-- SessionStart `resume` or `compact` prints the Card (the bound Axis Session ID, its role, and the instruction to run
+- SessionStart `resume` or `compact` prints the Card (the `SID_` line, the bound Axis Session ID, its role, and the instruction to run
   turn.py and reload before answering), then that role's guidance from `_Axis/Roles/{Role}.md`, when both fit the
   host's cap: on Claude Code one string of at most 9,500 characters, on Codex the 10,000-token additionalContextLimit
   its entry sets. Over the cap it prints the Card only, never cut text.
@@ -65,7 +65,7 @@ CORE, LOADER, CORE_END = '_Axis/Resources/Starting-Context.md', '_Axis/Resources
 
 def card(session, title, name, compacted):
     lead = 'Axis: context was compacted. Your' if compacted else 'Axis: your'
-    return (f'{lead} Axis Session ID is {session} and your role is {title} (_Axis/Roles/{name}.md); run turn.py and reload '
+    return (f'SID_{session}\n{lead} Axis Session ID is {session} and your role is {title} (_Axis/Roles/{name}.md); run turn.py and reload '
             f'before answering: python3 _Axis/Resources/turn.py --session {session}, then re-read in full every file it lists.')
 
 
@@ -121,7 +121,8 @@ def small(path, limit=65536):
 
 
 def roles(root):
-    """(name, Marker subject, subject match, title) for each session role that holds a Marker, from its role file."""
+    """(role file name, Marker subject, subject match, title) for each session role that holds a Marker, from its role
+    file; a role file's shared-channel profile (3.26) is served by the same file under its own subject and title."""
     found, folder = [], root / '_Axis/Roles'
     if not plain_dir(folder): return found
     for path in sorted(folder.glob('*.md')):
@@ -133,6 +134,10 @@ def roles(root):
         subject, title = admission.get('marker_subject'), (row.get('presentation') or {}).get('title')
         if isinstance(subject, str) and subject and row.get('name') == path.stem:
             found.append((path.stem, subject, admission.get('subject_match'), title if isinstance(title, str) else path.stem))
+            shared = row.get('shared_channel') if isinstance(row.get('shared_channel'), dict) else {}
+            s_subject, s_title = (shared.get('admission') or {}).get('marker_subject'), (shared.get('presentation') or {}).get('title')
+            if isinstance(s_subject, str) and s_subject:
+                found.append((path.stem, s_subject, admission.get('subject_match'), s_title if isinstance(s_title, str) else path.stem))
     return found
 
 

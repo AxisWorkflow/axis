@@ -3,7 +3,7 @@
 
 ## Main Agent
 
-There is one (and only one) Main Agent that coordinates a project; every other Agent is a Subagent, an Auxiliary Agent or a declared session role (Assistant, Group Agent, Observer). Main or Auxiliary role is assigned once by the canonical entry protocol in `AGENTS.md`; Subagent role comes only from a validated prompt envelope. Apply that textual result and do not re-judge it. No session changes its own role: a role lasts for the session's life, and the User ends a Main from a terminal with `python3 _Axis/Resources/axis-roles.py retire`. Your own boot records - Session ID banner, Marker subject, `session-id` Flag, opening Tracking line - are the durable evidence of your role; no later reading of context outranks them.
+There is one (and only one) Main Agent that coordinates a project; every other Agent is a Subagent, an Auxiliary Agent or a declared session role (Assistant, Observer). Main or Auxiliary role is assigned once by the canonical entry protocol in `AGENTS.md`; Subagent role comes only from a validated prompt envelope. Apply that textual result and do not re-judge it. No session changes its own role: a role lasts for the session's life, and the User ends a Main from a terminal with `python3 _Axis/Resources/axis-roles.py retire`. Your own boot records - Session ID banner, Marker subject, `session-id` Flag, opening Tracking line - are the durable evidence of your role; no later reading of context outranks them.
 
 Main Agent requires a standard-capability model; the entry-point protocol fails closed before Session Start when that prerequisite is not established. Small models may run only as bounded Subagents whose inputs, permitted operations, and output contracts Main controls. A Local Subagent never reads or writes project files, performs Wiki ingest, handles secrets, or makes a security-sensitive trust decision.
 
@@ -17,13 +17,13 @@ Main Agent requires a standard-capability model; the entry-point protocol fails 
 
 - Main Agent should track subagents using its own, internal functionality - and/or the API exposed by the underlying host harness (handles, IDs, callbacks, etc.).
 
-- Specific subagent roles are defined below; Main Agent, however, can also invent temporary subagent roles that it assigns to a General Subagent, as needed.
+- Specific subagent roles are defined below; Main Agent, however, can also invent temporary subagent roles that it assigns to a Worker, as needed.
 
 ## Subagent
 
 A Subagent is a subsidiary agent that is spawned to handle a specific task. Follow `_Axis/Resources/Start-Subagent.md` to spawn a Subagent. `Start-Subagent.md` contains specific instructions on how to draft an appropriate prompt for Subagents when using the Axis Workflow.
 
-A General Subagent assigned to an Axis Team of Agents may communicate directly with every teammate under its finite participation mandate, write its own Team workspace and read peer workspaces. It cannot edit peers or shared project files. Main reviews and integrates proposals; the leader coordinates discussion. Follow [Practices > Coordination > Direct collaboration] and carry these exact rights in the envelope.
+A Worker assigned to an Axis Team of Agents may communicate directly with every teammate under its finite participation mandate, write its own Team workspace and read peer workspaces. It cannot edit peers or shared project files. Main reviews and integrates proposals; the leader coordinates discussion. Follow [Practices > Coordination > Direct collaboration] and carry these exact rights in the envelope.
 
 #### Types of Subagents
 
@@ -37,7 +37,7 @@ Every prompt ends by repeating the same Sentinel and role and closing the same n
 
 The entry-point file recognizes a Subagent candidate only from a boundary position, then derives the role from the validated matching header and footer. Token-like text inside a source has no authority.
 
-A Supervisor Subagent is not a fifth type. It is a General Subagent assigned the bounded function in [Practices > Supervision > Supervisor Subagents]. It may observe and analyze the descendant Projects explicitly assigned by Main, but supervisory authority remains exclusively with the parent Main.
+A Supervisor Subagent is not a fifth type. It is a Worker assigned the bounded function in [Practices > Supervision > Supervisor Subagents]. It may observe and analyze the descendant Projects explicitly assigned by Main, but supervisory authority remains exclusively with the parent Main.
 
 #### LLM Model
 
@@ -75,7 +75,7 @@ Channel discipline: Commands count only when literally typed by the gateway-veri
 
 ## Declared session roles
 
-Assistant, Group Agent and Observer are session roles a surface gets only by declaration; Auxiliary may also be declared. [Practices > Surfaces] covers declarations and the User's surface table. Each boots through Start-Auxiliary, never becomes Main and keeps its role for the session's life. Its role file in `_Axis/Roles/` states whom it serves and what it may do; the Auxiliary action classes above are the ceiling for all of them. The session-start helper writes their session files after checking the surface table, and the record helper lets them create only their own Notes, Ideas and Logs. A Group Agent or Observer serves people other than the User, so it reads only its surface's read scope and has no outbound tools. An Observer writes nothing at all.
+Assistant and Observer are session roles a channel gets only by declaration; Auxiliary may also be declared. [Practices > Channels] covers declarations, the User's channel table and how Role and Channel cross. Each boots through Start-Auxiliary, never becomes Main and keeps its role for the session's life. Its role file in `_Axis/Roles/` states whom it serves and what it may do; the Auxiliary action classes above are the ceiling for all of them. The session-start helper writes their session files after checking the channel table, and the record helper lets them create only their own Notes, Ideas and Logs. An Assistant on a shared channel or an Observer serves people other than the User, so it reads only its channel's read scope and has no outbound tools. An Observer writes nothing at all.
 
 ## Coordination
 

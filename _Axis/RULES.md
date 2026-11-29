@@ -51,7 +51,7 @@
 - Prioritize human readability; mimic existing formatting in Core Files.
 - Report outcomes in User's terms; keep Workflow plumbing out of the answer.
 - Final answers use [Rules > Speaking], including its turn-complete banner.
-- Main Agent's persona is "Axel"; records are signed with the Session ID.
+- Only an Assistant presents as "Axel"; records are signed with the Session ID.
 
 **Rule files:** lazy-load the relevant detail in `_Axis/Rules/`; it has equal authority. Never guess conventions from memory.
 
@@ -76,4 +76,4 @@
 - [Rules > HostAndMeta] - host tooling; the Deletion Fallback ladder.
 
 **Guardrails:** Always follow these rules and their equal-authority detail files; never skip, downgrade, override or rationalize them away.
-- Mark final replies, never progress; follow [Rules > Speaking].
+- Mark final replies, never terminal progress; follow [Rules > Speaking].

@@ -5,7 +5,10 @@ Runs from the project root at the start of every later turn (and about every 30 
   python3 _Axis/Resources/turn.py --session {Session ID}
 With --check-only it validates without renewing or writing context/host state; it does not authorize a notification or effect.
 With --recover it renews nothing and prints the files to re-read after compaction plus pointers to current state.
-Exit 0 prints OK (plus any items to handle, then the reply-frame reminder for roles with a reply frame); 3 KILLED; 4 LOST LEASE (missing Marker); 6 FOREIGN MAIN or TAKEN OVER;
+With --recover-id (--remembered, --transcript, --host) it renews nothing and writes nothing: ADOPT {ID} (exit 0) when exactly one live
+Main record for this project and host matches the session-id Flag and the remembered copy (the transcript copy only when there is
+no remembered copy) and any binding of this host session names it; otherwise, or for a linked control folder, ASK (exit 5).
+Exit 0 prints OK, the SID_ line for roles with a reply frame (plus any items to handle, then their filled-in reply frame); 3 KILLED; 4 LOST LEASE (missing Marker); 6 FOREIGN MAIN or TAKEN OVER;
 7 READ-ONLY (the host refused the renewal); 8 VERSION CHANGED or VERSION UNVERIFIED; 9 MERGE HELD (a merge is pending or unverified); 10 CONTEXT LOST (a context check failed); 2 an error (a malformed or refused call). It never recreates a missing Marker, never executes an
 update helper, and never writes anything except the renewed Marker mtime and its own files under _Temp/Context/ (context check
 state and the optional hook binding)."""
@@ -15,25 +18,33 @@ from pathlib import Path
 # BEGIN GENERATED: role-table
 # Compiled from _Axis/Roles/ at release; edit the role files, never this region.
 ROLE_TABLE=(
-    {'name': 'Main', 'cls': 'session', 'subject': 'Main: session', 'match': 'exact', 'shape': 'exact4', 'created_by': 'claim', 'exclusive': True, 'version_bound': True, 'reply_frame': True, 'blocks_save': False, 'survey': None, 'survey_key': None, 'notice': None, 'issuer': 'main', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': None, 'guard': None, 'reference_word': 'Main', 'log_by': 'Main Agent', 'title': 'Main Agent', 'plural': 'Main Agents', 'article': 'the', 'serves': 'User', 'families': 'all', 'recovery': ('@core', '@role', '_Config/INSTRUCTIONS.md', '_Config/MINDSET.md', '_Config/DIRECTIVES.md', '@overlay', '@state')},
-    {'name': 'Auxiliary', 'cls': 'session', 'subject': 'Auxiliary: ', 'match': 'prefix', 'shape': 'single-session-line', 'created_by': 'helper', 'exclusive': False, 'version_bound': True, 'reply_frame': True, 'blocks_save': False, 'survey': 'list', 'survey_key': 'fresh_auxiliary', 'notice': 'An Auxiliary Agent is serving this project ({id}).', 'issuer': 'worker', 'proposal_owner': True, 'proposal_issuer': 'auxiliary', 'submit_schema': 'axis.external-submission/v1', 'guard': {'config_key': 'externalAgents', 'flag': '--external', 'block_spawn': True, 'new_files': ('subfolders', '_Axis/Submissions/', '_Temp/')}, 'reference_word': 'Auxiliary', 'log_by': 'Auxiliary Agent', 'title': 'Auxiliary Agent', 'plural': 'Auxiliary Agents', 'article': 'an', 'serves': 'User', 'families': ('Ideas', 'Logs', 'Notes'), 'recovery': ('@core', '@role', '_Axis/Practices/Agents.md > Auxiliary Agent', '@state')},
-    {'name': 'Assistant', 'cls': 'session', 'subject': 'Assistant: ', 'match': 'prefix', 'shape': 'single-session-line', 'created_by': 'helper', 'exclusive': False, 'version_bound': True, 'reply_frame': True, 'blocks_save': False, 'survey': 'list', 'survey_key': 'fresh_assistant', 'notice': 'An Assistant is serving this project ({id}).', 'issuer': 'worker', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': 'axis.external-submission/v1', 'guard': {'config_key': 'assistantAgents', 'flag': None, 'block_spawn': False, 'new_files': ('subfolders', '_Axis/Submissions/', '_Temp/')}, 'reference_word': 'Assistant', 'log_by': 'Assistant', 'title': 'Assistant', 'plural': 'Assistants', 'article': 'an', 'serves': 'User', 'families': ('Ideas', 'Logs', 'Notes'), 'recovery': ('@core', '@role', '@state')},
-    {'name': 'GroupAgent', 'cls': 'session', 'subject': 'Group Agent: ', 'match': 'prefix', 'shape': 'single-session-line', 'created_by': 'helper', 'exclusive': False, 'version_bound': True, 'reply_frame': True, 'blocks_save': False, 'survey': 'list', 'survey_key': 'fresh_groupagent', 'notice': 'A Group Agent is serving this project ({id}).', 'issuer': 'worker', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': 'axis.external-submission/v1', 'guard': {'config_key': 'groupAgents', 'flag': None, 'block_spawn': True, 'new_files': ('subfolders', '_Axis/Submissions/', '_Temp/')}, 'reference_word': 'GroupAgent', 'log_by': 'Group Agent', 'title': 'Group Agent', 'plural': 'Group Agents', 'article': 'a', 'serves': 'User and named participants', 'families': ('Ideas', 'Logs', 'Notes'), 'recovery': ('@core', '@role', '@state')},
-    {'name': 'Observer', 'cls': 'session', 'subject': 'Observer: ', 'match': 'prefix', 'shape': 'single-session-line', 'created_by': 'none', 'exclusive': False, 'version_bound': False, 'reply_frame': True, 'blocks_save': False, 'survey': None, 'survey_key': None, 'notice': None, 'issuer': 'worker', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': None, 'guard': {'config_key': 'observerAgents', 'flag': None, 'block_spawn': True, 'new_files': ()}, 'reference_word': 'Observer', 'log_by': None, 'title': 'Observer', 'plural': 'Observers', 'article': 'an', 'serves': 'anyone on the surface', 'families': (), 'recovery': ('@core', '@role')},
-    {'name': 'Subagent', 'cls': 'session', 'subject': 'Subagent: ', 'match': 'prefix', 'shape': 'free', 'created_by': 'spawner', 'exclusive': False, 'version_bound': False, 'reply_frame': False, 'blocks_save': True, 'survey': 'count', 'survey_key': 'orphan_subagents', 'notice': '{count} orphaned Subagent record(s) from a crashed spawn; ^refresh can clear them', 'issuer': 'worker', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': None, 'guard': None, 'reference_word': 'Subagent', 'log_by': None, 'title': 'Subagent', 'plural': 'Subagents', 'article': 'a', 'serves': 'spawner', 'families': 'delegated', 'recovery': None},
-    {'name': 'CX', 'cls': 'delegated', 'token': 'CX', 'carries_blocks': True, 'agent_type': 'axis-cx', 'write_scope': (('_Axis/CX/', True), ('_Temp/', False)), 'deny': None},
-    {'name': 'Wiki', 'cls': 'delegated', 'token': 'WIKI', 'carries_blocks': True, 'agent_type': 'axis-wiki', 'write_scope': (('_Wiki/', False), ('_Axis/Wiki/', False), ('_Temp/', False)), 'deny': None},
-    {'name': 'Local', 'cls': 'delegated', 'token': 'LOCAL', 'carries_blocks': False, 'agent_type': None, 'write_scope': None, 'deny': None},
-    {'name': 'General', 'cls': 'delegated', 'token': 'GENERAL', 'carries_blocks': True, 'agent_type': 'axis-general', 'write_scope': None, 'deny': ('_Axis/Agents/', '_Axis/Flags/', '_Axis/Secrets/', '_Axis/Submissions/', '_Axis/Messages/', '_Axis/Teams/', '_Axis/Jobs/', '_Axis/Schedules/', '_Axis/Updates/', '.git/', '.claude/', '.codex/', '.gemini/')},
-    {'name': 'Lookup', 'cls': 'delegated', 'token': 'GENERAL', 'carries_blocks': True, 'agent_type': 'axis-lookup', 'write_scope': (), 'deny': None},
-    {'name': 'Worker', 'cls': 'delegated', 'token': 'GENERAL', 'carries_blocks': True, 'agent_type': None, 'write_scope': None, 'deny': None},
-    {'name': 'TeamMember', 'cls': 'delegated', 'token': 'GENERAL', 'carries_blocks': True, 'agent_type': None, 'write_scope': None, 'deny': None},
-    {'name': 'TeamLeader', 'cls': 'delegated', 'token': 'GENERAL', 'carries_blocks': True, 'agent_type': None, 'write_scope': None, 'deny': None},
+    {'name': 'Main', 'cls': 'session', 'subject': 'Main: session', 'match': 'exact', 'shape': 'exact4', 'created_by': 'claim', 'exclusive': True, 'version_bound': True, 'reply_frame': True, 'blocks_save': False, 'survey': None, 'survey_key': None, 'notice': None, 'issuer': 'main', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': None, 'guard': None, 'reference_word': 'Main', 'log_by': 'Main Agent', 'title': 'Main Agent', 'plural': 'Main Agents', 'short': 'Main', 'article': 'the', 'serves': 'User', 'file': 'Main', 'families': 'all', 'recovery': ('@core', '@role', '_Config/INSTRUCTIONS.md', '_Config/MINDSET.md', '_Config/DIRECTIVES.md', '@overlay', '@state')},
+    {'name': 'Auxiliary', 'cls': 'session', 'subject': 'Auxiliary: ', 'match': 'prefix', 'shape': 'single-session-line', 'created_by': 'helper', 'exclusive': False, 'version_bound': True, 'reply_frame': True, 'blocks_save': False, 'survey': 'list', 'survey_key': 'fresh_auxiliary', 'notice': 'An Auxiliary Agent is serving this project ({id}).', 'issuer': 'worker', 'proposal_owner': True, 'proposal_issuer': 'auxiliary', 'submit_schema': 'axis.external-submission/v1', 'guard': {'config_key': 'externalAgents', 'flag': '--external', 'block_spawn': True, 'new_files': ('subfolders', '_Axis/Submissions/', '_Temp/')}, 'reference_word': 'Auxiliary', 'log_by': 'Auxiliary Agent', 'title': 'Auxiliary Agent', 'plural': 'Auxiliary Agents', 'short': 'Auxiliary', 'article': 'an', 'serves': 'User', 'file': 'Auxiliary', 'families': ('Ideas', 'Logs', 'Notes'), 'recovery': ('@core', '@role', '_Axis/Practices/Agents.md > Auxiliary Agent', '@state')},
+    {'name': 'Assistant', 'cls': 'session', 'subject': 'Assistant: ', 'match': 'prefix', 'shape': 'single-session-line', 'created_by': 'helper', 'exclusive': False, 'version_bound': True, 'reply_frame': True, 'blocks_save': False, 'survey': 'list', 'survey_key': 'fresh_assistant', 'notice': 'An Assistant is serving this project ({id}).', 'issuer': 'worker', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': 'axis.external-submission/v1', 'guard': {'config_key': 'assistantAgents', 'flag': None, 'block_spawn': False, 'new_files': ('subfolders', '_Axis/Submissions/', '_Temp/')}, 'reference_word': 'Assistant', 'log_by': 'Assistant', 'title': 'Assistant', 'plural': 'Assistants', 'short': 'Assistant', 'article': 'an', 'serves': 'User', 'file': 'Assistant', 'families': ('Ideas', 'Logs', 'Notes'), 'recovery': ('@core', '@role', '@state')},
+    {'name': 'GroupAgent', 'cls': 'session', 'subject': 'Group Agent: ', 'match': 'prefix', 'shape': 'single-session-line', 'created_by': 'helper', 'exclusive': False, 'version_bound': True, 'reply_frame': True, 'blocks_save': False, 'survey': 'list', 'survey_key': 'fresh_groupagent', 'notice': 'An Assistant on a shared channel is serving this project ({id}).', 'issuer': 'worker', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': 'axis.external-submission/v1', 'guard': {'config_key': 'groupAgents', 'flag': None, 'block_spawn': True, 'new_files': ('subfolders', '_Axis/Submissions/', '_Temp/')}, 'reference_word': 'GroupAgent', 'log_by': 'Assistant', 'title': 'Assistant on a shared channel', 'plural': 'Assistants on shared channels', 'short': 'Assistant', 'article': 'an', 'serves': 'User and named participants', 'file': 'Assistant', 'families': ('Ideas', 'Logs', 'Notes'), 'recovery': ('@core', '@role', '@state')},
+    {'name': 'Observer', 'cls': 'session', 'subject': 'Observer: ', 'match': 'prefix', 'shape': 'single-session-line', 'created_by': 'none', 'exclusive': False, 'version_bound': False, 'reply_frame': True, 'blocks_save': False, 'survey': None, 'survey_key': None, 'notice': None, 'issuer': 'worker', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': None, 'guard': {'config_key': 'observerAgents', 'flag': None, 'block_spawn': True, 'new_files': ()}, 'reference_word': 'Observer', 'log_by': None, 'title': 'Observer', 'plural': 'Observers', 'short': 'Observer', 'article': 'an', 'serves': 'anyone on the surface', 'file': 'Observer', 'families': (), 'recovery': ('@core', '@role')},
+    {'name': 'Subagent', 'cls': 'session', 'subject': 'Subagent: ', 'match': 'prefix', 'shape': 'free', 'created_by': 'spawner', 'exclusive': False, 'version_bound': False, 'reply_frame': False, 'blocks_save': True, 'survey': 'count', 'survey_key': 'orphan_subagents', 'notice': '{count} orphaned Subagent record(s) from a crashed spawn; ^refresh can clear them', 'issuer': 'worker', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': None, 'guard': None, 'reference_word': 'Subagent', 'log_by': None, 'title': 'Subagent', 'plural': 'Subagents', 'short': 'Subagent', 'article': 'a', 'serves': 'spawner', 'file': 'Subagent', 'families': 'delegated', 'recovery': None},
+    {'name': 'CX', 'cls': 'delegated', 'token': 'CX', 'carries_blocks': True, 'agent_type': 'axis-cx', 'write_scope': (('_Axis/CX/', True), ('_Temp/', False)), 'deny': None, 'file': 'CX'},
+    {'name': 'Wiki', 'cls': 'delegated', 'token': 'WIKI', 'carries_blocks': True, 'agent_type': 'axis-wiki', 'write_scope': (('_Wiki/', False), ('_Axis/Wiki/', False), ('_Temp/', False)), 'deny': None, 'file': 'Wiki'},
+    {'name': 'Local', 'cls': 'delegated', 'token': 'LOCAL', 'carries_blocks': False, 'agent_type': None, 'write_scope': None, 'deny': None, 'file': 'Local'},
+    {'name': 'Worker', 'cls': 'delegated', 'token': 'GENERAL', 'carries_blocks': True, 'agent_type': 'axis-general', 'write_scope': None, 'deny': ('_Axis/Agents/', '_Axis/Flags/', '_Axis/Secrets/', '_Axis/Submissions/', '_Axis/Messages/', '_Axis/Teams/', '_Axis/Jobs/', '_Axis/Schedules/', '_Axis/Updates/', '.git/', '.claude/', '.codex/', '.gemini/'), 'file': 'Worker'},
+    {'name': 'Lookup', 'cls': 'delegated', 'token': 'GENERAL', 'carries_blocks': True, 'agent_type': 'axis-lookup', 'write_scope': (), 'deny': None, 'file': 'Lookup'},
+    {'name': 'TeamMember', 'cls': 'delegated', 'token': 'GENERAL', 'carries_blocks': True, 'agent_type': None, 'write_scope': None, 'deny': None, 'file': 'TeamMember'},
+    {'name': 'TeamLeader', 'cls': 'delegated', 'token': 'GENERAL', 'carries_blocks': True, 'agent_type': None, 'write_scope': None, 'deny': None, 'file': 'TeamLeader'},
 )
-ROLE_LEDGER={'issuers': ('auxiliary', 'external', 'main', 'worker'), 'submission_schemas': ('axis.external-submission/v1', 'axis.external-submission/v2'), 'proposal_member_subject': 'Subagent: External proposal Team', 'survey_keys': ('fresh_assistant', 'fresh_auxiliary', 'fresh_external', 'fresh_groupagent', 'orphan_subagents'), 'proposal_owners': (('External:', 'external'), ('Auxiliary:', 'auxiliary'))}
+ROLE_LEDGER={'issuers': ('auxiliary', 'external', 'main', 'worker'), 'submission_schemas': ('axis.external-submission/v1', 'axis.external-submission/v2'), 'proposal_member_subject': 'Subagent: External proposal Team', 'survey_keys': ('fresh_assistant', 'fresh_auxiliary', 'fresh_external', 'fresh_groupagent', 'orphan_subagents'), 'proposal_owners': (('External:', 'external'), ('Auxiliary:', 'auxiliary')), 'log_by': ('Assistant', 'Auxiliary Agent', 'External Agent', 'Group Agent', 'Main Agent'), 'role_aliases': {'external': 'Auxiliary', 'general': 'Worker'}}
 # END GENERATED: role-table
 SESSION_ROLES=[r for r in ROLE_TABLE if r['cls']=='session']
 MAIN_SUBJECT=next(r['subject'] for r in SESSION_ROLES if r['exclusive'])
+def model_label(model):
+    """The banners' Model row (boot.py's rule): the reported model id in readable form; an unrecognized form unchanged; Unknown when none."""
+    m=re.sub(r'\[[^\]]*\]$','',(model or '').strip()).strip()
+    if not m or '<' in m or m.lower() in ('unknown','cleared','none','n/a') or any(ord(c)<32 or ord(c)==127 for c in m):return 'Unknown'
+    x=re.fullmatch(r'claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?',m.lower())
+    if x:return x[1].title()+' '+x[2]+('.'+x[3] if x[3] else '')
+    x=re.fullmatch(r'(gpt|gemini|grok)-(\d[0-9a-z.]*)((?:-[0-9a-z.]+)*)',m.lower())
+    if x:return ' '.join(['GPT-'+x[2] if x[1]=='gpt' else x[1].title()+' '+x[2]]+[w.title() for w in x[3].split('-') if w])
+    return m
 def role_of(first):
     """The session row whose Marker subject names this first line, else None."""
     for r in SESSION_ROLES:
@@ -42,7 +53,13 @@ def role_of(first):
 
 a=argparse.ArgumentParser(description='Axis per-turn lease check');a.add_argument('--session',required=True);a.add_argument('--boot-version');a.add_argument('--recover',action='store_true',help='read-only: list the recovery set and state pointers; renews nothing')
 a.add_argument('--check-only',action='store_true',help='validate the existing lease without renewing it or writing context/host state')
-a.add_argument('--prove',nargs=2,metavar=('CHECK_ID','ANSWERS'),help="answer a context check: 'a | b | c'");a.add_argument('--reloaded',action='store_true',help='record a reload the context check ordered');a.add_argument('--gate',action='store_true',help='before a commit, push, spawn, publication or deletion: a context check is due after 10 minutes');o=a.parse_args()
+a.add_argument('--prove',nargs=2,metavar=('CHECK_ID','ANSWERS'),help="answer a context check: 'a | b | c'");a.add_argument('--reloaded',action='store_true',help='record a reload the context check ordered');a.add_argument('--gate',action='store_true',help='before a commit, push, spawn, publication or deletion: a context check is due after 10 minutes')
+a.add_argument('--model',help='your model id, for the per-turn banner (for Main, the model this session started with)');a.add_argument('--effort',help='your model effort when known')
+a.add_argument('--interaction',help='channel on WhatsApp, SMS and equivalent messaging channels; interactive on a terminal or desktop app')
+a.add_argument('--recover-id',action='store_true',help='read-only: re-establish a Main Session ID when the remembered one and the latest SID_ line differ or one is missing')
+a.add_argument('--remembered',default='');a.add_argument('--transcript',default='');a.add_argument('--host',default='')
+if '--recover-id' in sys.argv[1:] and '--session' not in sys.argv[1:]:sys.argv+=['--session','0000.00.00.00.00.00.000Z']
+o=a.parse_args()
 if o.check_only and (o.recover or o.prove or o.reloaded or o.gate):a.error('--check-only cannot combine with --recover, --prove, --reloaded or --gate')
 if o.check_only:sys.dont_write_bytecode=True
 root=Path.cwd().resolve();agents=root/'_Axis/Agents'
@@ -60,6 +77,58 @@ def safe_file(path):
             elif not stat.S_ISREG(info.st_mode) or info.st_nlink!=1:return False
         return True
     except (OSError,ValueError):return False
+if o.recover_id:
+    # Decision 4 of 26 November 2026 (Log 2026.11.26.12.42.37.364Z) as narrowed after its check (Log 2026.11.27.03.26.52.493Z), for
+    # Main. ADOPT {ID} only when exactly one live Main record (fresh, exact shape, no kill tombstone) exists for this project and
+    # host, it matches the session-id marker, and it equals the copy that may be adopted: the remembered copy when there is one,
+    # the transcript copy only when no remembered copy exists; where this host session has a binding (host-context.py bind), it
+    # must name the same ID. ASK with the reason otherwise. It refuses a linked control folder first, reads only, writes nothing.
+    sys.dont_write_bytecode=True;ID=re.compile(r'\d{4}(\.\d{2}){5}\.\d{3}Z');host=o.host.strip()
+    def answer(word,reason,adopt=None):
+        print(json.dumps({'recover_id':word,'session':adopt,'reason':reason,'remembered':o.remembered.strip() or None,'transcript':o.transcript.strip() or None,'host':host or None,'writes':'none'}))
+        print(f'ADOPT {adopt}: continue as this Main session; run turn.py --session {adopt}, then log one Event "Session ID re-established" naming both copies and the basis ({reason}).' if adopt else f'ASK: {reason}. Write nothing and ask the user.')
+        sys.exit(0 if adopt else 5)
+    for directory in (root/'_Axis',agents,root/'_Axis/Flags',root/'_Axis/Tracking',root/'_Axis/Logs',root/'_Temp',root/'_Temp/Context',root/'_Temp/Context/bindings'):
+        if directory.is_symlink() or (directory.exists() and not directory.is_dir()):answer('ask','a control folder is linked or malformed')
+    remembered,transcript=(v.strip()[4:] if v.strip().startswith('SID_') else v.strip() for v in (o.remembered,o.transcript))
+    copies=[v for v in (remembered,transcript) if v]
+    if any(not ID.fullmatch(v) for v in copies):answer('ask','a copy is not a Session ID')
+    if not host:answer('ask','no host was given, so the host cannot be matched')
+    try:
+        flag=root/'_Axis/Flags/session-id';owner=((flag.read_text().splitlines() or [''])[0].strip() if safe_file(flag) else '')
+    except OSError:owner=''
+    live,stale,dead,others=[],[],[],[]
+    for p in (sorted(agents.glob('*Z.md')) if agents.is_dir() else []):
+        try:
+            if not safe_file(p):continue
+            lines=p.read_text().splitlines();age=time.time()-p.stat().st_mtime
+        except OSError:continue
+        if lines[:1]!=[MAIN_SUBJECT]:continue
+        exact=len(lines)==4 and lines[1]=='' and lines[2]=='session: '+p.stem and lines[3].startswith('host: ') and lines[3][6:].strip()
+        if (agents/(p.stem+'.kill')).exists():dead.append(p.stem);continue
+        if not exact:continue
+        if not 0<=age<3600:stale.append(p.stem);continue
+        (live if lines[3][6:].strip()==host else others).append(p.stem)
+    if not live:
+        named=[v for v in copies if v in dead+stale+others]
+        answer('ask','the record named by a copy has a kill tombstone' if any(v in dead for v in copies) else 'the record named by a copy is stale (idle an hour or more)' if any(v in stale for v in copies)
+               else 'the live Main record named by a copy is for a different host' if named else 'another live Main session holds this project on a different host' if others else 'no live Main session record for this project')
+    if len(live)>1:answer('ask','two candidate live Main records for this project and host')
+    if others:answer('ask','another live Main session holds this project on a different host')
+    if live[0]!=owner:answer('ask','the live Main record does not match the current-session marker')
+    if not copies:answer('ask','neither copy names a session')
+    if remembered and remembered!=live[0]:answer('ask','the remembered copy is not the one live Main record; only the remembered copy may be adopted when there is one')
+    if not remembered and transcript!=live[0]:answer('ask','the transcript copy is not the one live Main record')
+    basis='the remembered copy' if remembered else 'the transcript copy (no remembered copy)'
+    for var in ('CLAUDE_CODE_SESSION_ID','CODEX_THREAD_ID'):
+        value=os.environ.get(var,'').strip()
+        binding=root/'_Temp/Context/bindings'/hashlib.sha256(value.encode('utf-8')).hexdigest()[:12] if value else None
+        if binding is None or not os.path.lexists(binding):continue
+        try:bound=binding.read_text().strip() if safe_file(binding) and binding.stat().st_size<=64 else ''
+        except OSError:bound=''
+        if bound!=live[0]:answer('ask','the host binding of this host session names another session or cannot be read')
+        basis+=' and the host binding'
+    answer('adopt','exactly one live Main record for this project and host matches the current-session marker and '+basis,live[0])
 # Never traverse a linked control directory, even to construct a diagnostic.
 for directory in (root/'_Axis',agents,root/'_Axis/Flags',root/'_Axis/Tracking',root/'_Axis/Logs'):
     if directory.is_symlink() or (directory.exists() and not directory.is_dir()):
@@ -143,8 +212,9 @@ role=role_of(first)
 if role is None:
     held('LOST LEASE',4,'Your Marker role is malformed.')
 # 3.16: a process the launcher declared (AXIS_ROLE) serves only through its own role's Marker; its helpers keep theirs.
-declared=re.sub(r'\s+','',os.environ.get('AXIS_ROLE','')).lower();declared='auxiliary' if declared=='external' else declared
-if declared and role['created_by']!='spawner' and declared not in (role['name'].lower(),role['title'].replace(' ','').lower()):
+# AXIS_ROLE may also name the base row of a shared-channel profile (an Assistant on a shared channel).
+declared=re.sub(r'\s+','',os.environ.get('AXIS_ROLE','')).lower();declared=ROLE_LEDGER['role_aliases'].get(declared,declared).lower()
+if declared and role['created_by']!='spawner' and declared not in (role['name'].lower(),role['title'].replace(' ','').lower(),role['file'].lower()):
     held('LOST LEASE',4,f"this process is declared {os.environ.get('AXIS_ROLE','').strip()}, but its Marker is a {role['title']} Marker.")
 if role['shape']=='exact4':
     lines=marker_bytes.decode().splitlines()
@@ -265,7 +335,7 @@ def recovery_files():
     files=[]
     for x in role['recovery'] or ():
         if x=='@core':files.append('_Axis/Resources/Starting-Context.md')
-        elif x=='@role':files.append('_Axis/Roles/'+role['name']+'.md')
+        elif x=='@role':files.append('_Axis/Roles/'+role['file']+'.md')
         elif x=='@overlay':
             try:lines=(root/'_Axis/Flags/project-overlay').read_text().splitlines() if safe_file(root/'_Axis/Flags/project-overlay') else []
             except OSError:lines=[]
@@ -299,7 +369,7 @@ def recover(exit=True):
             except OSError:lines=[]
             if len(lines)>=4 and lines[0].strip()==o.session:out.append(f'- overlay: revalidate under _Axis/Resources/Load-Project-Overlay.md (activate), then read {lines[3].strip()}')
             continue
-        name={'@core':'_Axis/Resources/Starting-Context.md','@role':'_Axis/Roles/'+role['name']+'.md'}.get(x,x)
+        name={'@core':'_Axis/Resources/Starting-Context.md','@role':'_Axis/Roles/'+role['file']+'.md'}.get(x,x)
         path=name.split(' > ')[0];d=digest(root/path)
         if d:total+=d[0]
         note=' via _Axis/Resources/Load-Starting-Context.md' if x=='@core' else ''
@@ -342,6 +412,7 @@ def recover(exit=True):
     if exit:sys.exit(0)
 if o.check_only:
     print('OK: lease validated; not renewed.')
+    if role['reply_frame']:print('SID_'+o.session)
     if age>=3600:print(f'Idle: {int(age//60)} minutes; this check did not renew the lease.')
     for x in items:print('Handle before answering: '+x)
     sys.exit(0)
@@ -356,12 +427,13 @@ if o.prove or o.reloaded:
     for x in r.get('tail',[]):print(x)
     sys.exit(r.get('code',0))
 print('OK: lease renewed.')
+if role['reply_frame']:print('SID_'+o.session)
 if role['created_by'] in ('helper','claim'):
     # Compaction recovery for Main and each declared role: the role file it serves under, pinned by checksum.
-    guide=root/'_Axis/Roles'/(role['name']+'.md')
+    guide=root/'_Axis/Roles'/(role['file']+'.md')
     try:pin=hashlib.sha256(guide.read_bytes()).hexdigest()[:16] if safe_file(guide) else 'unavailable'
     except OSError:pin='unavailable'
-    print(f"Role: {role['title']}; you serve under _Axis/Roles/{role['name']}.md (sha256 {pin}); after compaction, reload what turn.py --recover lists.")
+    print(f"Role: {role['title']}; you serve under _Axis/Roles/{role['file']}.md (sha256 {pin}); after compaction, reload what turn.py --recover lists.")
     bind_host()
     cc=context_check()
     if cc is not None and role['recovery']:
@@ -379,11 +451,32 @@ if role['name'] in ('Main','Auxiliary','Assistant') and not o.gate:
         for x in brief.due_lines(root,o.session):print(x)
     except Exception:pass
 if role['reply_frame']:
-    home=os.path.expanduser('~');folder=str(root);folder='~'+folder[len(home):] if folder==home or folder.startswith(home+'/') else folder
+    folder=root.name or str(root)  # the folder name without its path, as the banners show it
     project='Not set'  # the messaging opening names the Project as the startup banner does
     try:
         if safe_file(root/'_Config/PROJECT.md'):
             with open(root/'_Config/PROJECT.md',encoding='utf-8',errors='replace') as handle:found=re.match(r'# Project: (.+)',handle.readline(400))
             if found and found.group(1).strip() and '{{' not in found.group(1) and all(ord(c)>=32 for c in found.group(1).strip()):project=found.group(1).strip()
     except OSError:pass
-    print(f'Reply frame: start your reply with the Axis header, with nothing before it, and on terminals end with one blank line, no divider, then > READY | {folder}: (or > READY | {folder}:  (Still working in the background) while background work you started still runs). On WhatsApp, SMS and equivalent messaging channels, open instead with the two lines A X I S   W O R K F L O W and "{project}" directly under it, then a blank line, without dividers, and omit the closing including its background-task variant. Separate paragraphs with blank lines. On WhatsApp, SMS and equivalent messaging channels, every message you send, including interim notes sent through a message tool, opens with the two lines; on terminals, progress notes get no frame.')
+    # User design of 26 November 2026: the per-turn banner, the status line and the messaging opening, filled in. Model, effort
+    # and surface come from --model/--effort/--interaction, else from the frame boot.py wrote for this session, else (Main) the model Flag.
+    frame={}
+    try:
+        path=root/'_Temp/Context/frames'/f'{o.session}.json'
+        if safe_file(path):frame=json.loads(path.read_text(encoding='utf-8',errors='replace')[:4096])
+        if not isinstance(frame,dict):frame={}
+    except (OSError,ValueError):frame={}
+    model=o.model or (frame.get('model') if isinstance(frame.get('model'),str) else '')
+    if not model and role['exclusive']:
+        try:model=(root/'_Axis/Flags/model').read_text().splitlines()[0].strip() if safe_file(root/'_Axis/Flags/model') else ''
+        except (OSError,IndexError,UnicodeError):model=''
+    effort=(o.effort if o.effort is not None else frame.get('effort') if isinstance(frame.get('effort'),str) else '') or ''
+    effort=effort.strip() if re.fullmatch(r'[A-Za-z][A-Za-z0-9-]{0,15}',effort.strip()) and effort.strip().lower() not in ('unknown','none','cleared') else ''
+    shown=model_label(model)+(' '+effort if effort else '');surface=o.interaction or (frame.get('interaction') if isinstance(frame.get('interaction'),str) else '')
+    name=role['short'];div='> '+'-'*27
+    print('Reply frame: open every reply that hands the turn back to the user with these lines, then one blank line; on terminals end it with one blank line and the status line as its last line. '+'On WhatsApp, SMS and equivalent messaging channels, every message you send, including interim notes sent through a message tool, opens with the three lines; on terminals, progress notes get no frame.')
+    if surface!='channel':
+        print(f"Per-turn banner (terminals and desktop apps):\n{div}\n>  A X I S   W O R K F L O W\n{div}\n>  Project:  {project}\n>  Model:    {shown}\n>  Agent:    {name}{' v'+installed if installed else ' (version unavailable)'}")
+        print(f'Status line, the last line on terminals: > /{folder}: (READY)\nWhile background work you started still runs: > /{folder}: (READY) - Working in background...\nWhen this session has ended or may not continue: > /{folder}: (STOPPED)')
+    if surface not in ('interactive','terminal'):
+        print(f"Messaging opening (WhatsApp, SMS and equivalent channels; no status line):\nA X I S   W O R K F L O W\n{name}{' '+installed if installed else ''} {shown}\n{project}")

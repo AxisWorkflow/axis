@@ -31,15 +31,15 @@ const STRICT_LOAD = "Axis strict chat gate: the strict branch did not load, so t
 const strictKey = (config: unknown): boolean => typeof config === "object" && config !== null && Object.hasOwn(config, "chatPolicy");
 const loadStrict = (config: unknown, guarded: { listed: Set<string> }[]) => strictKey(config) ? import("./strict-chat.ts").then((m) => m.strictBranch(config, new Set<string>(guarded.flatMap((g) => [...g.listed])))) : null;
 
-type Guard = { agents: (api: any) => Set<string>; spawn: string | null; secrets: string; args: (tool: string, path: string) => string[] };
+type Guard = { agents: (api: any) => Set<string>; spawn: string | null; secrets: string; args: (tool: string, path: string) => string[]; file: string };
 // BEGIN GENERATED: role-table
 // Compiled from _Axis/Roles/ at release; edit the role files, never this region.
-const DESCRIPTION = "Refuses tool calls by Axis Auxiliary Agents, Assistants, Group Agents and Observers that Axis rules forbid.";
+const DESCRIPTION = "Refuses tool calls by Axis Auxiliary Agents, Assistants and Observers that Axis rules forbid.";
 const GUARDED: Guard[] = [
-  { agents: (api: any) => new Set<string>(((api as any).pluginConfig?.externalAgents as string[]) ?? []), spawn: "Axis guardrail: an Auxiliary Agent never spawns agents or sessions.", secrets: "Axis guardrail: an Auxiliary Agent never uses _Axis/Secrets/.", args: (tool: string, path: string) => ["--external", tool, path] },
-  { agents: (api: any) => new Set<string>(((api as any).pluginConfig?.assistantAgents as string[]) ?? []), spawn: null, secrets: "Axis guardrail: an Assistant never uses _Axis/Secrets/.", args: (tool: string, path: string) => ["--role", "assistant", tool, path] },
-  { agents: (api: any) => new Set<string>(((api as any).pluginConfig?.groupAgents as string[]) ?? []), spawn: "Axis guardrail: a Group Agent never spawns agents or sessions.", secrets: "Axis guardrail: a Group Agent never uses _Axis/Secrets/.", args: (tool: string, path: string) => ["--role", "groupagent", tool, path] },
-  { agents: (api: any) => new Set<string>(((api as any).pluginConfig?.observerAgents as string[]) ?? []), spawn: "Axis guardrail: an Observer never spawns agents or sessions.", secrets: "Axis guardrail: an Observer never uses _Axis/Secrets/.", args: (tool: string, path: string) => ["--role", "observer", tool, path] },
+  { agents: (api: any) => new Set<string>(((api as any).pluginConfig?.externalAgents as string[]) ?? []), spawn: "Axis guardrail: an Auxiliary Agent never spawns agents or sessions.", secrets: "Axis guardrail: an Auxiliary Agent never uses _Axis/Secrets/.", args: (tool: string, path: string) => ["--external", tool, path], file: "Auxiliary" },
+  { agents: (api: any) => new Set<string>(((api as any).pluginConfig?.assistantAgents as string[]) ?? []), spawn: null, secrets: "Axis guardrail: an Assistant never uses _Axis/Secrets/.", args: (tool: string, path: string) => ["--role", "assistant", tool, path], file: "Assistant" },
+  { agents: (api: any) => new Set<string>(((api as any).pluginConfig?.groupAgents as string[]) ?? []), spawn: "Axis guardrail: an Assistant on a shared channel never spawns agents or sessions.", secrets: "Axis guardrail: an Assistant on a shared channel never uses _Axis/Secrets/.", args: (tool: string, path: string) => ["--role", "groupagent", tool, path], file: "Assistant" },
+  { agents: (api: any) => new Set<string>(((api as any).pluginConfig?.observerAgents as string[]) ?? []), spawn: "Axis guardrail: an Observer never spawns agents or sessions.", secrets: "Axis guardrail: an Observer never uses _Axis/Secrets/.", args: (tool: string, path: string) => ["--role", "observer", tool, path], file: "Observer" },
 ];
 // END GENERATED: role-table
 // Under chatPolicy a legacy list that cannot be read counts as empty, so the hooks below still register and refuse
@@ -58,18 +58,13 @@ function projectRoot(path: string): string | null {
   return null;
 }
 
-// The role a guarded entry serves, from its guardrails.py call: `--role {name}`, or the Auxiliary wire flag.
-function roleName(g: Guard): string {
-  const call = g.args("", "");
-  return call[0] === "--role" ? call[1] : "auxiliary";
-}
-
 // The plugin's own project: it is installed from {project}/_Axis/Resources/OpenClaw/axis-guardrails/.
 function pluginProject(): string | null {
   try { return resolve(dirname(fileURLToPath(import.meta.url)), "../../../.."); } catch { return null; }
 }
 
-// The prose of _Axis/Roles/{Role}.md after its axis-role block, cut at the launcher's cap; "" when missing.
+// The prose of _Axis/Roles/{file}.md (the role file the guarded entry names) after its axis-role block, cut at the
+// launcher's cap; "" when missing.
 export function roleGuidance(root: string, name: string): string {
   try {
     const dir = join(root, "_Axis/Roles");
@@ -138,7 +133,7 @@ export default definePluginEntry({
     const root = pluginProject();
     const listed = (agentId: string): string | null => {
       const g = guarded.find((x) => x.listed.has(agentId));
-      return g ? roleName(g) : null;
+      return g ? g.file : null;
     };
     const legacyPrompt = (event: any, ctx: any): PromptContext => {
       try { return roleContext(listed, event, ctx, root); } catch { return {}; }

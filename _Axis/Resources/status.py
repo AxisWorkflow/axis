@@ -52,6 +52,25 @@ def records(root, *dirs):
     return sorted(out, key=lambda f: f.name, reverse=True)
 
 
+def shown_subject(first):
+    """A Marker's first line as ^status shows it: a shared-channel profile's internal subject (`Group Agent: `) is
+    shown under its role title, never raw."""
+    global PROFILES
+    if PROFILES is None:
+        try:
+            spec = importlib.util.spec_from_file_location('axis_envelope_profiles', Path(__file__).with_name('envelope.py'))
+            module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
+            PROFILES = [(r['subject'], r['title']) for r in module.ROLE_TABLE if r['cls'] == 'session' and r['file'] != r['name']]
+        except Exception:
+            PROFILES = []
+    for prefix, title in PROFILES:
+        if first.startswith(prefix): return title + ': ' + first[len(prefix):]
+    return first
+
+
+PROFILES = None
+
+
 def subject(f):
     for line in read(f).splitlines():
         s = line.strip().lstrip('#').strip()
@@ -186,7 +205,7 @@ def collect(root, detail):
         if f.suffix == '.md' and TS.match(f.name) and not f.with_suffix('.kill').exists():
             fresh = now.timestamp() - f.stat().st_mtime < 3600
             if fresh:
-                agents.append(subject(f))
+                agents.append(shown_subject(subject(f)))
     git = ''
     if shutil.which('git') and (root / '.git').exists():
         try:
@@ -203,7 +222,7 @@ def collect(root, detail):
     blocked = [t for t in tasks if t['status'] == 'Blocked']
     data = {
         'generated': now.strftime('%Y-%m-%d %H:%M'), 'project': name, 'version': version, 'folder': str(root),
-        'model': model_name(model),
+        'model': model_name(model), 'model_label': model_label(model), 'folder_name': root.name or str(root),
         'model_access': next((v for v in read(ax/'Flags/model-access').splitlines()[:1] if v in {'subscription','api-key'}),'unverified'),
         'context': context_method(read(cfg('SETTINGS.md'))),
         'decisions': [{'initiative': i['name'], 'next': i['next']} for i in inits if i['status'] in ('Active', 'Blocked') and i['next']],
@@ -281,6 +300,36 @@ def model_name(m):
     return m
 
 
+def model_label(m):
+    """The banners' Model row (boot.py's rule): claude-opus-5-5[1m] -> Opus 5.5; an unrecognized form unchanged; Unknown when none."""
+    m = re.sub(r'\[[^\]]*\]$', '', (m or '').strip()).strip()
+    if not m or '<' in m or m.lower() in ('unknown', 'cleared', 'none', 'n/a') or any(ord(c) < 32 or ord(c) == 127 for c in m):
+        return 'Unknown'
+    x = re.fullmatch(r'claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?', m.lower())
+    if x:
+        return x[1].title() + ' ' + x[2] + ('.' + x[3] if x[3] else '')
+    x = re.fullmatch(r'(gpt|gemini|grok)-(\d[0-9a-z.]*)((?:-[0-9a-z.]+)*)', m.lower())
+    if x:
+        return ' '.join(['GPT-' + x[2] if x[1] == 'gpt' else x[1].title() + ' ' + x[2]] + [w.title() for w in x[3].split('-') if w])
+    return m
+
+
+def session_view(root, sid):
+    """The Agent and Effort rows: the role's short name from SID's own Marker (else from the session-id Flag's session) and the
+    effort boot.py recorded for that session in _Temp/Context/frames/; None for what is not known."""
+    sid = sid or (read(root / '_Axis/Flags/session-id').splitlines() or [''])[0].strip()
+    name = session_role(root, sid)
+    effort = None
+    frame = root / '_Temp/Context/frames' / f'{sid}.json'
+    if re.fullmatch(ID_RE, sid or '') and frame.is_file() and not frame.is_symlink():
+        try:
+            value = json.loads(read(frame)[:4096]).get('effort')
+            effort = value if isinstance(value, str) and re.fullmatch(r'[A-Za-z][A-Za-z0-9-]{0,15}', value) and value.lower() not in ('unknown', 'none', 'cleared') else None
+        except (ValueError, AttributeError):
+            effort = None
+    return (re.sub(r'(?<=[a-z])(?=[A-Z])', ' ', name) if name else None), effort
+
+
 def clip(s, w):
     s = re.sub(r'\[([^\]]+)\]\([^)]+\)', r'\1', s)
     return s if len(s) <= w else s[:w - 1] + '…'
@@ -299,64 +348,65 @@ def heading_sgr():
 
 def text(d, width, color):
     sgr = heading_sgr() if color else None
-    A = (lambda s: f'\033[{sgr}m{s}\033[0m') if sgr else (lambda s: s)
-    B = A
-    M = lambda s: s
-    # Layout: a STATUS title with the time (no zone) between Axis dividers (14 hyphens with single spaces), one
-    # block of "Label:" rows indented four spaces, a divider, then labelled sections and a closing divider.
-    # Git stays in the background, so it is not shown.
-    rule = ' '.join('-' * 14)
-    out = [rule, ' ' + B('STATUS') + '   ' + d['generated'], rule, '']
+    B = (lambda s: f'\033[{sgr}m{s}\033[0m') if sgr else (lambda s: s)
+    # Layout (User design of 26 November 2026): the Axis banner of `> ` lines between dividers of 27 hyphens, labels padded so
+    # the values align; two blank lines; then each section's title at the left margin, a blank line and its lines indented
+    # three spaces, a blank line before the next title. A line longer than the width, its indent included, is cut with an
+    # ellipsis. Git stays in the background, so it is not shown.
+    rule = '> ' + '-' * 27
     t = d['tasks']
-    home = os.path.expanduser('~'); path = d['root']
-    path = '~' + path[len(home):] if path == home or path.startswith(home + '/') else path
-    row = lambda k, v: f"    {(k + ':').ljust(13)}{v}"
-    out += [row('Project', d['project']), row('Path', path), row('Model', d['model']), row('Access', d.get('model_access','unverified')), row('Context', d['context']), '',
-            row('Tasks', f"{t['Active']} active / {t['Blocked']} blocked"), row('Follow-Up', len(d['followups'])),
-            row('Reminders', len(d['reminders'])), row('Agents', len(d['agents'])), row('Version', d['version']), '', rule, '']
+    row = lambda k, v: f">  {(k + ':').ljust(11)}{v}"
+    out = [rule, '>  A X I S   W O R K F L O W', rule,
+           row('Project', d['project']), row('Folder', d['folder_name']), row('Agent', d.get('agent') or 'Unknown'), row('Version', d['version']),
+           row('Model', d['model_label']), row('Effort', d.get('effort') or 'unknown'), row('Access', d.get('model_access', 'unverified')),
+           row('Context', 'Two-pass' if d['context'] == 'Two-Pass' else d['context']), row('Tasks', f"{t['Active']} active"),
+           row('Tasks', f"{t['Blocked']} blocked"), row('Notes', d['counts']['Notes']), row('Ideas', d['counts']['Ideas']),
+           row('Followups', len(d['followups'])), row('Reminders', len(d['reminders'])), row('Agents', len(d['agents'])),
+           row('Snapshot', d['snapshot']['age'] if d['snapshot'] else 'none'), rule, '']
     full = d['detail'] == 'full'
+    item = lambda s: clip('   ' + s, width)
     def section(title, lines, empty):
-        out.extend([B('  ' + title + ':'), '', *(lines or ['    ' + empty]), ''])
-    section('Summary', wrap(d['direction'], width - 4, 4 if full else 3), 'No Plan written yet.')
-    cur = [f"    {A('>')} {clip(x['name'] + ' - ' + x['label'], width - 6)}" for x in d['active'][:8 if full else 4]]
-    cur += [f"    {A('!')} {clip('Blocked: ' + x['name'] + ' - ' + x['label'], width - 6)}" for x in d['blocked'][:6 if full else 3]]
+        out.extend(['', B(title + ':'), '', *(lines or ['   ' + empty])])
+    section('Summary', wrap(d['direction'], width, 4 if full else 3), 'No Plan written yet.')
+    cur = [item('- ' + x['name'] + ' - ' + x['label']) for x in d['active'][:8 if full else 4]]
+    cur += [item('! Blocked: ' + x['name'] + ' - ' + x['label']) for x in d['blocked'][:6 if full else 3]]
     section('Current', cur, 'No active or blocked Tasks.')
-    section('Waiting on you', [f"    - {clip(f['subject'] + (' (due ' + f['due'] + ')' if f['due'] and f['due'] != 'N/A' else ''), width - 6)}"
-                               for f in d['followups'][:5]] + [f"    - Memo: {clip(m, width - 12)}" for m in d['memos_waiting'][:5]], 'Nothing.')
-    section('Reminders', [f"    - {clip(r['subject'] + (' - ' + due_text(r['due']) if r['due'] else ''), width - 6)}" for r in d['reminders'][:3]], 'None.')
-    recent = [f"    {M(l['age'].rjust(7))}  {clip(l['subject'], width - 13)}" for l in d['logs']]
+    section('Waiting on you', [item('- ' + f['subject'] + (' (due ' + f['due'] + ')' if f['due'] and f['due'] != 'N/A' else ''))
+                               for f in d['followups'][:5]] + [item('- Memo: ' + m) for m in d['memos_waiting'][:5]], 'Nothing.')
+    section('Reminders', [item('- ' + r['subject'] + (' - ' + due_text(r['due']) if r['due'] else '')) for r in d['reminders'][:3]], 'None.')
+    recent = [item('- ' + l['age'] + '  ' + l['subject']) for l in d['logs']]
     tail = ([f"last Snapshot {d['snapshot']['age']}"] if d['snapshot'] else []) + ([f"last Review {d['review']['age']}"] if d['review'] else [])
     if tail:
-        recent.append(M('    ' + '; '.join(tail)))
+        recent.append(item('; '.join(tail)))
     section('Recent activity', recent, 'No Logs yet.')
-    section('Next decisions', [f"    - {clip(x['initiative'] + ': ' + x['next'], width - 6)}" for x in d['decisions'][:6 if full else 3]], 'None recorded.')
+    section('Next decisions', [item('- ' + x['initiative'] + ': ' + x['next']) for x in d['decisions'][:6 if full else 3]], 'None recorded.')
     if full:
         if d['initiatives']:
-            section('Initiatives', [f"    {clip(i['name'] + ' (' + i['status'] + (', ' + phase if phase else '') + ')', width - 6)}"
+            section('Initiatives', [item(i['name'] + ' (' + i['status'] + (', ' + phase if phase else '') + ')')
                                     for i in d['initiatives'][:8]
                                     for phase in [re.sub(r'^' + re.escape(i['status']) + r'\b[:,.]?\s*', '', i['phase'], flags=re.I)]], '')
         if d.get('recent_completed'):
-            section('Recently completed', [f"    - {clip(x['name'], width - 6)}" for x in d['recent_completed']], '')
+            section('Recently completed', [item('- ' + x['name']) for x in d['recent_completed']], '')
         c = d['counts']
-        section('Records', [f"    {c['Logs']} Logs, {c['Notes']} Notes, {c['Ideas']} Ideas, {c['Submissions']} Submissions waiting"], '')
-    out.append(rule)
+        section('Records', [item(f"{c['Logs']} Logs, {c['Notes']} Notes, {c['Ideas']} Ideas, {c['Submissions']} Submissions waiting")], '')
     return '\n'.join(out)
 
 
-def wrap(s, w, maxlines):
-    words, lines, cur = s.split(), [], ''
+def wrap(s, w, maxlines, indent='   '):
+    words, lines, cur, room = s.split(), [], '', w - len(indent)
     for word in words:
-        if len(cur) + len(word) + 1 > w:
+        if cur and len(cur) + len(word) + 1 > room:
             lines.append(cur)
             cur = word
         else:
             cur = (cur + ' ' + word).strip()
     if cur:
         lines.append(cur)
+    lines = [l if len(l) <= room else l[:room - 1] + '…' for l in lines]
     if len(lines) > maxlines:
         lines = lines[:maxlines]
-        lines[-1] = lines[-1][:w - 1] + '…'
-    return ['    ' + l for l in lines]
+        lines[-1] = lines[-1][:room - 1] + '…'
+    return [indent + l for l in lines]
 
 
 FALLBACK_CSS = """body{margin:0;background:#FFFFFF;color:#0B1220;font:17px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}
@@ -1131,7 +1181,8 @@ def main():
         out.write_text(page(d, root, out), encoding='utf-8')
         print(out)
     else:
-        width = a.width or min(shutil.get_terminal_size((80, 24)).columns, 100)
+        width = a.width or 80
+        d['agent'], d['effort'] = session_view(root, a.session)
         term = os.environ.get('TERM', '')
         color = a.color == 'always' or (a.color == 'auto' and sys.stdout.isatty() and term not in ('', 'dumb') and not os.environ.get('NO_COLOR'))
         print(text(d, width, color))

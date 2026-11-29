@@ -37,12 +37,12 @@ Use the least costly route that is qualified for the work:
 	- A missing matching row does not establish dependable class aptitude. The five-fixture scorecard may support an explicitly low-stakes, mechanically verifiable transform, but never a claim that the class is reliable.
 	- An installer default or published model recommendation is only a candidate-selection hint. It never overrides the matching per-machine class score.
 	- `prompt-injection-refusal` is diagnostic only. Even `PASS` never relaxes the bans on Wiki ingest, secrets, or security-sensitive trust decisions.
-3. General Subagent on a standard-capability model - use for composition, judgment support, exploration, comparison, independent review, or a context-isolated workstream that Main can supervise.
+3. Worker on a standard-capability model - use for composition, judgment support, exploration, comparison, independent review, or a context-isolated workstream that Main can supervise.
 4. CX or Wiki Subagent - use only for its specialized Practice and model requirements.
 
 Host Capability Flags determine whether the selected route can run and whether spawns may be parallel. A missing capability changes the route or makes it serial; it never lowers the required model capability.
 
-Pick the delegated role (General, Lookup, CX, Worker, TeamMember, TeamLeader, Wiki or Local) from the table in `_Axis/Roles/Delegating.md`. When the project's Claude Code settings hold the Axis guardrails (`^install guardrails`), spawn CX, Wiki, General and Lookup Subagents as the `axis-cx`, `axis-wiki`, `axis-general` and `axis-lookup` agent types, so the hook can hold each to its folders.
+Pick the delegated role (Worker, Lookup, CX, TeamMember, TeamLeader, Wiki or Local) from the table in `_Axis/Roles/Delegating.md`. When the project's Claude Code settings hold the Axis guardrails (`^install guardrails`), spawn CX, Wiki, Worker and Lookup Subagents as the `axis-cx`, `axis-wiki`, `axis-general` and `axis-lookup` agent types, so the hook can hold each to its folders.
 
 ## Define Validation Before Spawning
 

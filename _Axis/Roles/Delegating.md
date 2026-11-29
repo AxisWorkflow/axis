@@ -7,10 +7,9 @@ Main, a Team Leader, an Auxiliary owner of a proposal Team and a parent Main use
 
 | Role | Envelope token | Claude Code agent type | Use for |
 | --- | --- | --- | --- |
-| General | `GENERAL` | `axis-general` | Exploration, implementation, comparison, drafting, review, an isolated workstream |
+| Worker | `GENERAL` | `axis-general` | A Job attempt or scheduled report Job from the Scheduler, a Task, or a one-off assignment (exploration, implementation, comparison, drafting, review, an isolated workstream) |
 | Lookup | `GENERAL` | `axis-lookup` | Read-only finding, extracting and copying known facts |
 | CX | `CX` | `axis-cx` | Independent cross-examination under [Practices > CX] |
-| Worker | `GENERAL` | none | One dispatched Job attempt or a scheduled report Job |
 | TeamMember | `GENERAL` | none | A seat in an Axis Team of Agents |
 | TeamLeader | `GENERAL` | none | Leading an Axis Team of Agents |
 | Wiki | `WIKI` | `axis-wiki` | Wiki ingest under [Practices > Wiki] |
@@ -33,7 +32,7 @@ With Python, `envelope.py assemble` builds the whole prompt from a role and a co
 
 For a child Team, carry the exact parent chain, sponsor slot and current session, authority and allocation, Team/Job bindings, write scope and return to the sponsor. Load [Practices > NestedTeams].
 
-Every General-token contract has these labelled parts, in this order. `envelope.py check --contract` checks the labels.
+Every GENERAL-token contract has these labelled parts, in this order. `envelope.py check --contract` checks the labels.
 
 - `PURPOSE:` the project goal served and who benefits.
 - `REQUEST:` a link to, or the verbatim text of, the User request behind the task.

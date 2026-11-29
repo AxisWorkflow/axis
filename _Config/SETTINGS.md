@@ -177,7 +177,7 @@
 
 ### Daily Brief
 
-**Description:** Whether Axel adds the daily brief, what needs you and what changed ([Practices > Status > Daily brief]), to its reply to your first message each day. `No` = only when you ask (`^brief`). Missing or malformed means `Yes`.
+**Description:** Whether Axis adds the daily brief, what needs you and what changed ([Practices > Status > Daily brief]), to its reply to your first message each day. `No` = only when you ask (`^brief`). Missing or malformed means `Yes`.
 
 **Range:** `Yes` or `No`
 

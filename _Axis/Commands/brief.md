@@ -1,7 +1,7 @@
 # ^brief
 > **Purpose:** Show the daily brief; `^brief me` for just what needs you, `^brief memo` to also save it as a Memo.
 
-Follow [Practices > Status > Daily brief]. A brief changes no record, so any Agent serving User (<!-- BEGIN GENERATED: role-gate brief -->Main, Auxiliary or Assistant<!-- END GENERATED: role-gate brief -->) may give it at any time, whatever [Settings > Daily Brief] says; a Group Agent or Observer says the project's status is for User's own sessions and STOPs.
+Follow [Practices > Status > Daily brief]. A brief changes no record, so any Agent serving User (<!-- BEGIN GENERATED: role-gate brief -->Main, Auxiliary or Assistant<!-- END GENERATED: role-gate brief -->) may give it at any time, whatever [Settings > Daily Brief] says; an Assistant on a shared channel or an Observer says the project's status is for User's own sessions and STOPs.
 
 1. Read User's words after `^brief`: `me`, `mine`, `waiting` or `needs me` select "what needs me?" ([Practices > Status > What needs me]); `memo` also saves the brief as a Memo; anything else shows the brief.
 

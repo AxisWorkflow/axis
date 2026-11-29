@@ -66,4 +66,4 @@
 }
 ```
 
-A Subagent runs one bounded task for the agent that spawned it and returns its result there. Its delegated kind is one of the delegated rows (CX, Wiki, Local, General); this file holds the session row.
+A Subagent runs one bounded task for the agent that spawned it and returns its result there. Its delegated kind is one of the delegated rows (CX, Wiki, Local, Worker); this file holds the session row.

@@ -32,3 +32,11 @@ Links are underlined only on hover, everywhere on the page.
 Tasks shows an explicit range and total, with a status filter and Previous/Next controls for 25-record pages. Controls stay mounted during refreshes to preserve keyboard focus and selection; narrow layouts wrap them.
 
 Fault Tolerance shows the named level from Settings in Configuration. Missing uses Balanced (+1); malformed shows Invalid - Strict (-2). It is not a Mindset slider. Profile detection includes each Profile's Fault Tolerance value.
+
+## Stop and restart
+
+The server stops itself; Axis never sends a signal or ends a process. At start `server.py` writes its server record, the per-machine Flag `_Axis/Flags/dashboard-server` (Line 1 `running`, then its process ID, loopback address and port, a fresh random token and its UTC start time; never served). About once a second it reads the record, and it stops when the record becomes a stop request naming its token, is removed, or names another token. When it exits cleanly, including on Ctrl-C, it removes the record if the record is still its own.
+
+`python3 _Axis/Dashboard/server.py --stop` starts no server. It asks the listener on the recorded address and port to prove the token by answering a fresh challenge (a `HEAD` of `/_Axis/Dashboard/project-path`; the token itself is never sent), writes the stop request, waits up to five seconds, and prints one line: `none` (no record), `stopped`, `stale` (nothing proves the token; the record is cleared and whatever listens on that port is left alone), `unconfirmed` (the server did not confirm in time; the stop request stays in place) or `error` (the record is a link, a directory, oversized or unreadable; nothing is touched). Starting a server while a record exists runs the same stop first, so a project never has two. Another project's server has its own record and is untouched. A server started by an earlier release writes no record and cannot be stopped this way: User closes it as before (Ctrl-C in its terminal); nothing stops a process by its port.
+
+`^dashboard` stops the running server before it starts a fresh one; Main's `^shutdown` stops it, and another role's `^shutdown` leaves it alone. Where the Agent cannot run the server, `^dashboard` gives User the stop and start commands to run.

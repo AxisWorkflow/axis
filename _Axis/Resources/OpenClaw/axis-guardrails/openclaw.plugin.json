@@ -1,7 +1,7 @@
 {
   "id": "axis-guardrails",
   "name": "Axis Guardrails",
-  "description": "Refuses tool calls by Axis Auxiliary Agents, Assistants, Group Agents and Observers that Axis rules forbid.",
+  "description": "Refuses tool calls by Axis Auxiliary Agents, Assistants and Observers that Axis rules forbid.",
   "configSchema": {
     "type": "object",
     "additionalProperties": false,
