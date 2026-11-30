@@ -3,23 +3,26 @@
 import argparse,json,os,re,stat
 from pathlib import Path
 # BEGIN GENERATED: project-files
-PROJECT_FILES=('PROJECT.md','PLAN.md','INITIATIVES.md','TASKS.md','INSTRUCTIONS.md','SETTINGS.md','MINDSET.md','DIRECTIVES.md')
+PROJECT_FILES=('PROJECT.md','PLAN.md','INITIATIVES.md','TASKS.md','GUIDANCE.md','SETTINGS.md','MINDSET.md','DIRECTIVES.md')
 def project_file(root,name):
-    """Path of project file NAME: in _Config/ once moved, in _Axis/ before. Two differing copies are an error, never a choice."""
+    """Path of project file NAME: in _Instructions/ once moved; before, in _Config/ or _Axis/, where GUIDANCE.md was
+    INSTRUCTIONS.md. Newest place first; two differing copies are an error, never a choice."""
     import pathlib
     if name not in PROJECT_FILES:raise ValueError('not a project file: '+str(name))
-    new=pathlib.Path(root)/'_Config'/name;old=pathlib.Path(root)/'_Axis'/name
-    if new.is_file() and old.is_file() and new.read_bytes()!=old.read_bytes():raise ValueError('project file differs between _Config and _Axis: '+name)
-    return new if new.is_file() or not old.is_file() else old
+    old='INSTRUCTIONS.md' if name=='GUIDANCE.md' else name;base=pathlib.Path(root)
+    places=[base/'_Instructions'/name,base/'_Config'/old,base/'_Axis'/old];found=[p for p in places if p.is_file()]
+    for p in found[1:]:
+        if p.read_bytes()!=found[0].read_bytes():raise ValueError('project file differs between '+found[0].relative_to(base).as_posix()+' and '+p.relative_to(base).as_posix()+': '+name)
+    return found[0] if found else places[0]
 def project_name(root,name):
-    """Project-relative name of project file NAME, by the same rule: `_Config/NAME` or `_Axis/NAME`."""
+    """Project-relative name of project file NAME, by the same rule: `_Instructions/NAME`, else its earlier place."""
     import pathlib
     return project_file(root,name).relative_to(pathlib.Path(root)).as_posix()
 # END GENERATED: project-files
 ANCHORS=('AGENTS.md','CLAUDE.md','GEMINI.md','_Axis/MANIFEST.md','_Axis/PRACTICES.md','_Axis/RULES.md','_Temp')
 # The brief identifies a project in either place; a child may still hold it in _Axis/.
-BRIEFS=('_Config/PROJECT.md','_Axis/PROJECT.md')
-OPAQUE={'_Axis','_Config','_Temp','_Trash','_Wiki','Wiki','_Inbox','_Memos','_Dev'}
+BRIEFS=('_Instructions/PROJECT.md','_Config/PROJECT.md','_Axis/PROJECT.md')
+OPAQUE={'_Axis','_Instructions','_Config','_Temp','_Trash','_Wiki','Wiki','_Inbox','_Memos','_Dev'}
 
 def anchored(path,anchor):
     q=path
@@ -35,7 +38,7 @@ def brief(path):
     for name in BRIEFS:
         try:
             if anchored(path,name):return True
-        except NotADirectoryError:pass  # a file named _Config holds no brief; the other place still counts
+        except NotADirectoryError:pass  # a file named _Instructions or _Config holds no brief; the other places still count
     return False
 
 def recognized(path):

@@ -36,8 +36,8 @@ def module(name):
 
 
 def axis_project(p):
-    """An Axis project: its brief is in _Config/ or, before its files have moved, in _Axis/."""
-    return (p / '_Config/PROJECT.md').is_file() or (p / '_Axis/PROJECT.md').is_file()
+    """An Axis project: its brief is in _Instructions/ or, before its files have moved, in _Config/ or _Axis/."""
+    return any((p / folder / 'PROJECT.md').is_file() for folder in ('_Instructions', '_Config', '_Axis'))
 
 
 def project(value):

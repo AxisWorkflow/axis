@@ -16,8 +16,11 @@ except ImportError:
     raise SystemExit(2)
 ID=r'\d{4}(?:\.\d{2}){5}\.\d{3}Z'
 ENTRIES=('AGENTS.md','CLAUDE.md','GEMINI.md')
-PROJECT=('_Axis/PROJECT.md','_Axis/SETTINGS.md','_Axis/MINDSET.md','_Axis/DIRECTIVES.md','_Axis/ENVIRONMENT.md','_Config/PROJECT.md','_Config/SETTINGS.md','_Config/MINDSET.md','_Config/DIRECTIVES.md')
-MUTABLE=('_Axis/PLAN.md','_Axis/INITIATIVES.md','_Axis/TASKS.md','_Axis/SNAPSHOTS.md','_Config/PLAN.md','_Config/INITIATIVES.md','_Config/TASKS.md',*PROJECT)
+# Project files at each of their places: _Instructions/, and before the move _Config/ (3.22 to 3.26) or _Axis/.
+PROJECT=('_Axis/PROJECT.md','_Axis/SETTINGS.md','_Axis/MINDSET.md','_Axis/DIRECTIVES.md','_Axis/ENVIRONMENT.md','_Config/PROJECT.md','_Config/SETTINGS.md','_Config/MINDSET.md','_Config/DIRECTIVES.md',
+         '_Instructions/PROJECT.md','_Instructions/SETTINGS.md','_Instructions/MINDSET.md','_Instructions/DIRECTIVES.md')
+MUTABLE=('_Axis/PLAN.md','_Axis/INITIATIVES.md','_Axis/TASKS.md','_Axis/SNAPSHOTS.md','_Config/PLAN.md','_Config/INITIATIVES.md','_Config/TASKS.md',
+         '_Instructions/PLAN.md','_Instructions/INITIATIVES.md','_Instructions/TASKS.md',*PROJECT)
 TOP=('.gitattributes','.gitignore','README.md','LICENSE',*ENTRIES)
 MANAGED=('_Axis/CHANGELOG.md','_Axis/CLA.md','_Axis/CONTRIBUTING.md','_Axis/LICENSE','_Axis/README.md','_Axis/USERMANUAL.md','_Axis/SPECIFICATION.md','_Axis/HELPINDEX.md','_Axis/GLOSSARY.md','_Axis/MANIFEST.md','_Axis/PRACTICES.md','_Axis/PRINCIPLES.md','_Axis/RULES.md')
 PREFIX=('_Axis/Commands/','_Axis/Practices/','_Axis/Rules/','_Axis/Resources/','_Axis/Dashboard/','_Axis/Branding/','_Axis/Roles/')
@@ -30,23 +33,39 @@ DECLARABLE_DIR=r'_Axis/[A-Z][A-Za-z0-9_-]*/'
 UPDATER_FILES=('_Axis/Resources/update-transaction.py','_Axis/Commands/update.md','_Axis/Resources/Check-Update-Handoff.md','_Axis/Resources/record-check.py')
 STATE_DIRS=('Agents','Archive','Audit','CX','Flags','Followups','Ideas','Logs','Notes','Reminders','Requests','Teams','Messages','Jobs','Schedules','Submissions','Reviews','Secrets','Snapshots','Status','Supervision','Tasks','Tracking','Updates','Merges','Splits','Repairs','ColdStorage','Wiki')
 # BEGIN GENERATED: project-files
-PROJECT_FILES=('PROJECT.md','PLAN.md','INITIATIVES.md','TASKS.md','INSTRUCTIONS.md','SETTINGS.md','MINDSET.md','DIRECTIVES.md')
+PROJECT_FILES=('PROJECT.md','PLAN.md','INITIATIVES.md','TASKS.md','GUIDANCE.md','SETTINGS.md','MINDSET.md','DIRECTIVES.md')
 def project_file(root,name):
-    """Path of project file NAME: in _Config/ once moved, in _Axis/ before. Two differing copies are an error, never a choice."""
+    """Path of project file NAME: in _Instructions/ once moved; before, in _Config/ or _Axis/, where GUIDANCE.md was
+    INSTRUCTIONS.md. Newest place first; two differing copies are an error, never a choice."""
     import pathlib
     if name not in PROJECT_FILES:raise ValueError('not a project file: '+str(name))
-    new=pathlib.Path(root)/'_Config'/name;old=pathlib.Path(root)/'_Axis'/name
-    if new.is_file() and old.is_file() and new.read_bytes()!=old.read_bytes():raise ValueError('project file differs between _Config and _Axis: '+name)
-    return new if new.is_file() or not old.is_file() else old
+    old='INSTRUCTIONS.md' if name=='GUIDANCE.md' else name;base=pathlib.Path(root)
+    places=[base/'_Instructions'/name,base/'_Config'/old,base/'_Axis'/old];found=[p for p in places if p.is_file()]
+    for p in found[1:]:
+        if p.read_bytes()!=found[0].read_bytes():raise ValueError('project file differs between '+found[0].relative_to(base).as_posix()+' and '+p.relative_to(base).as_posix()+': '+name)
+    return found[0] if found else places[0]
 def project_name(root,name):
-    """Project-relative name of project file NAME, by the same rule: `_Config/NAME` or `_Axis/NAME`."""
+    """Project-relative name of project file NAME, by the same rule: `_Instructions/NAME`, else its earlier place."""
     import pathlib
     return project_file(root,name).relative_to(pathlib.Path(root)).as_posix()
 # END GENERATED: project-files
+# The three places of each project file, newest first (GUIDANCE.md was INSTRUCTIONS.md in _Config/ and _Axis/).
+PLACES=tuple(('_Instructions/'+n,'_Config/'+('INSTRUCTIONS.md' if n=='GUIDANCE.md' else n),'_Axis/'+('INSTRUCTIONS.md' if n=='GUIDANCE.md' else n)) for n in PROJECT_FILES)
 # config-look:begin
 # The same text in boot.py and update-transaction.py; change both together.
+CONFIG_HOME='_Instructions'
+# The earlier places of the project files, newest first: _Config/ (releases 3.22 to 3.26) and _Axis/ (before 3.22).
+CONFIG_EARLIER=('_Config','_Axis')
+CONFIG_TEMP='.axis-config-move'
+def config_old(name):
+    """The name project file NAME had in _Config/ and _Axis/: GUIDANCE.md was INSTRUCTIONS.md."""
+    return 'INSTRUCTIONS.md' if name=='GUIDANCE.md' else name
+def config_target(rel):
+    """Where a path under _Config/ arrives: the same place in _Instructions/, INSTRUCTIONS.md arriving as GUIDANCE.md."""
+    parts=rel.split('/')[1:]
+    return '/'.join([CONFIG_HOME]+(['GUIDANCE.md'] if parts==['INSTRUCTIONS.md'] else parts))
 def config_receipts(root):
-    """Move receipts on record for the eight project files: (Log, source, target, sha256), oldest first in each folder."""
+    """Move receipts on record that lead into _Config/ or _Instructions/: (Log, source, target, sha256), oldest first in each folder."""
     import json,os,re
     found=[]
     for folder in ('_Axis/Archive/Logs','_Axis/Logs/Archive','_Axis/Logs'):
@@ -65,60 +84,139 @@ def config_receipts(root):
             except ValueError:continue
             if not isinstance(value,dict) or value.get('kind')!='move':continue
             source,target=value.get('source'),value.get('target')
-            if any((source,target)==('_Axis/'+name,'_Config/'+name) for name in PROJECT_FILES):found.append((folder+'/'+n,source,target,value.get('sha256')))
+            if isinstance(source,str) and isinstance(target,str) and source.startswith(('_Config/','_Axis/')) and target.startswith((CONFIG_HOME+'/','_Config/')):
+                found.append((folder+'/'+n,source,target,value.get('sha256')))
     return found
 
 def config_look(root):
-    """Read-only look at the eight project files before their move from _Axis/ to _Config/: the state of each
-    (absent, move, done, redundant, conflict), every conflict with its path and what to do, and the sign of an
-    unfinished move. It writes nothing."""
+    """Read-only look before the move of the project files into _Instructions/ from _Config/ or _Axis/: the state of
+    each of the eight (absent, move, done, redundant, conflict) with where it comes from, every other file of _Config/,
+    the entries the move leaves where they are (strays), every conflict with its path and what to do, and the sign of
+    an unfinished move. It writes nothing."""
     import hashlib,os,stat,subprocess
-    root=str(root);files={};conflicts=[];different=[];folder=False
-    def status(*parts):
-        try:return os.lstat(os.path.join(root,*parts))
+    root=str(root);files={};places={};others=[];folders=[];strays=[];conflicts=[];different=[]
+    def status(rel):
+        try:return os.lstat(os.path.join(root,*rel.split('/')))
         except (FileNotFoundError,NotADirectoryError):return None
-    def data(*parts):
-        with open(os.path.join(root,*parts),'rb') as stream:return stream.read()
-    names=os.listdir(root)
-    if '_Config' in names:
-        folder=stat.S_ISDIR(status('_Config').st_mode)
-        if not folder:conflicts.append({'kind':'folder','path':'_Config','advice':'`_Config` exists and is not a plain folder, and Axis keeps the project files in a folder of that name: rename or remove it'})
-    else:
-        other=sorted(n for n in names if n.casefold()=='_config')
-        if other:conflicts.append({'kind':'letter-case','path':other[0],'advice':f'`{other[0]}` differs from `_Config` only in letter case: rename it to `_Config` to hold the project files, or to another name'})
+    def data(rel):
+        with open(os.path.join(root,*rel.split('/')),'rb') as stream:return stream.read()
+    def same(a,b):return os.path.getsize(os.path.join(root,a))==os.path.getsize(os.path.join(root,b)) and data(a)==data(b)
+    names=os.listdir(root);usable={'_Axis':True}
+    for folder in (CONFIG_HOME,'_Config'):
+        usable[folder]=False
+        if folder in names:
+            info=status(folder);usable[folder]=stat.S_ISDIR(info.st_mode)
+            if not usable[folder]:
+                what='a link' if stat.S_ISLNK(info.st_mode) else 'not a plain folder'
+                role='keeps the project files in' if folder==CONFIG_HOME else 'moves the project files out of'
+                conflicts.append({'kind':'folder','path':folder,'advice':f'`{folder}` is {what}, and Axis {role} a folder of that name: rename or remove it'})
+        else:
+            other=sorted(n for n in names if n.casefold()==folder.casefold())
+            role='to hold the project files' if folder==CONFIG_HOME else 'so that its files move into _Instructions/'
+            if other:conflicts.append({'kind':'letter-case','path':other[0],'advice':f'`{other[0]}` differs from `{folder}` only in letter case: rename it to `{folder}` {role}, or to another name'})
+    # The eight, at their three places, newest first.
     for name in PROJECT_FILES:
-        old=status('_Axis',name);new=status('_Config',name) if folder else None;plain=True
-        for where,info in (('_Axis',old),('_Config',new)):
-            if info is not None and not stat.S_ISREG(info.st_mode):
-                plain=False;what='a link' if stat.S_ISLNK(info.st_mode) else 'not a plain file'
-                conflicts.append({'kind':'not-plain','path':where+'/'+name,'advice':f'`{where}/{name}` is {what}: replace it with a plain file that holds the content'})
-        if not plain:files[name]='conflict'
-        elif old is None:files[name]='absent' if new is None else 'done'
-        elif new is None:files[name]='move'
-        elif old.st_size==new.st_size and data('_Axis',name)==data('_Config',name):files[name]='redundant'
-        else:files[name]='conflict';different.append(name)
+        where=[CONFIG_HOME+'/'+name]+[f+'/'+config_old(name) for f in CONFIG_EARLIER];present=[];plain=True
+        for rel in where:
+            info=status(rel) if usable[rel.split('/')[0]] else None
+            if info is None:continue
+            real=[n for n in os.listdir(os.path.join(root,rel.split('/')[0])) if n.casefold()==rel.split('/')[1].casefold()]
+            if rel.split('/')[1] not in real:
+                plain=False;conflicts.append({'kind':'letter-case','path':rel.split('/')[0]+'/'+real[0],'advice':f"`{rel.split('/')[0]}/{real[0]}` differs from `{rel}` only in letter case and is not that file: rename it"});continue
+            if stat.S_ISREG(info.st_mode):present.append(rel);continue
+            plain=False;what='a link' if stat.S_ISLNK(info.st_mode) else 'not a plain file'
+            conflicts.append({'kind':'not-plain','path':rel,'advice':f'`{rel}` is {what}: replace it with a plain file that holds the content'})
+        place={'source':None,'old':[],'rule':None};places[name]=place
+        if not plain:files[name]='conflict';continue
+        if not present:files[name]='absent';continue
+        newest=present[0];twins=[rel for rel in present[1:] if same(newest,rel)];differ=[rel for rel in present[1:] if rel not in twins]
+        if differ:files[name]='conflict';different.append((newest,differ));continue
+        place['old']=twins
+        # The link rule of the place the content was written for: an identical copy in _Axis/ was never rebased.
+        place['rule']='_Axis' if any(r.startswith('_Axis/') for r in present) else '_Config' if any(r.startswith('_Config/') for r in present) else None
+        if newest.startswith(CONFIG_HOME+'/'):files[name]='redundant' if twins else 'done'
+        else:files[name]='move';place['source']=newest
+    # Every other file of _Config/ moves too; an entry Axis cannot move safely stays where it is and is reported.
+    if usable['_Config']:
+        eight={config_old(n) for n in PROJECT_FILES}
+        def plain_name(rel):
+            parts=rel.split('/')
+            return (len(rel)<=1000 and not any(c in rel for c in '\\*?[]\x00\r\n') and not any(p in ('','.','..','.git','Secrets') or p.endswith(('_X','_U')) or os.path.splitext(p)[0].endswith(('_X','_U')) for p in parts))
+        def walk(rel):
+            try:entries=sorted(os.listdir(os.path.join(root,*rel.split('/'))))
+            except OSError:
+                strays.append({'path':rel,'why':'unreadable folder'})
+                if rel in folders:folders.remove(rel)
+                return
+            if rel!='_Config' and any(n in ('AGENTS.md','_Axis') for n in entries):strays.append({'path':rel,'why':'another project'});folders.remove(rel);return
+            for n in entries:
+                path=rel+'/'+n
+                if rel=='_Config' and n in eight:continue
+                info=status(path)
+                if info is None:continue
+                if n.startswith('.'):
+                    if not (n.endswith(CONFIG_TEMP) and stat.S_ISREG(info.st_mode)):strays.append({'path':path,'why':'hidden entry'})
+                    continue
+                if stat.S_ISLNK(info.st_mode):strays.append({'path':path,'why':'a link'});continue
+                if not plain_name(path):strays.append({'path':path,'why':'a name Axis does not move'});continue
+                if stat.S_ISDIR(info.st_mode):
+                    there=status(config_target(path)) if usable[CONFIG_HOME] else None
+                    if there is not None and not stat.S_ISDIR(there.st_mode):
+                        conflicts.append({'kind':'not-plain','path':config_target(path),'advice':f'`{config_target(path)}` is a link or not a plain folder, and the folder `{path}` moves there: replace it with a plain folder, or rename it'})
+                    folders.append(path);walk(path);continue
+                if not stat.S_ISREG(info.st_mode):strays.append({'path':path,'why':'a special file'});continue
+                if not os.access(os.path.join(root,*path.split('/')),os.R_OK):strays.append({'path':path,'why':'unreadable'});continue
+                target=config_target(path);entry={'source':path,'target':target,'state':'move'}
+                if target.casefold()==(CONFIG_HOME+'/GUIDANCE.md').casefold() and files['GUIDANCE.md']=='move':
+                    entry['state']='conflict'
+                    conflicts.append({'kind':'collision','path':path,'other':places['GUIDANCE.md']['source'],'advice':f"`{path}` and `{places['GUIDANCE.md']['source']}` would both arrive as `{target}`: rename `{path}`"})
+                    others.append(entry);continue
+                # The destination and each folder on its way: absent, or plain.
+                blocked=None;arrived=False;parts=target.split('/')
+                for i in range(2,len(parts)+1) if usable[CONFIG_HOME] else ():
+                    step='/'.join(parts[:i]);info=status(step)
+                    if info is None:break
+                    if not (stat.S_ISREG(info.st_mode) if i==len(parts) else stat.S_ISDIR(info.st_mode)):blocked=step;break
+                    arrived=i==len(parts)
+                if blocked:
+                    entry['state']='conflict';what='file' if blocked==target else 'folder'
+                    conflicts.append({'kind':'not-plain','path':blocked,'advice':f'`{blocked}` is a link or not a plain {what}, and `{path}` moves there: replace it with a plain {what}, or rename it'})
+                elif arrived:
+                    if same(path,target):entry['state']='redundant'
+                    else:entry['state']='conflict';different.append((target,[path]))
+                others.append(entry)
+        walk('_Config')
     if different:
         recorded={(target,digest) for _,_,target,digest in config_receipts(root)}
-        for name in different:
-            used=('_Config/'+name,hashlib.sha256(data('_Config',name)).hexdigest()) in recorded
-            advice=(f'`_Config/{name}` is the copy in use and `_Axis/{name}` appeared later: merge what is needed from `_Axis/{name}` into `_Config/{name}`, then remove `_Axis/{name}`' if used
-                    else f'`_Axis/{name}` and `_Config/{name}` both exist and differ: keep one copy, and remove or rename the other')
-            conflicts.append({'kind':'different','path':'_Axis/'+name,'other':'_Config/'+name,'in_use':used,'advice':advice})
+        for newest,differ in different:
+            used=(newest,hashlib.sha256(data(newest)).hexdigest()) in recorded
+            for rel in differ:
+                advice=(f'`{newest}` is the copy in use and `{rel}` appeared later: merge what is needed from `{rel}` into `{newest}`, then remove `{rel}`' if used
+                        else f'`{rel}` and `{newest}` both exist and differ: keep one copy, and remove or rename the other')
+                conflicts.append({'kind':'different','path':rel,'other':newest,'in_use':used,'advice':advice})
     git='none'
     if os.path.lexists(os.path.join(root,'.git')):
         git='not-asked'
-        if any(v in ('move','redundant') for v in files.values()):
+        if any(v in ('move','redundant') for v in files.values()) or any(x['state'] in ('move','redundant') for x in others):
             # Asked only while a file is still to move: an ignored destination would checkpoint as deletions alone.
-            try:asked=subprocess.run(['git','-C',root,'check-ignore','--',*['_Config/'+n for n in PROJECT_FILES]],capture_output=True,timeout=30)
+            mine=[x for x in others if x['state'] in ('move','redundant')]
+            if mine:
+                # A user file Git already ignores where it is now: an ignored destination records nothing less.
+                try:there=subprocess.run(['git','-C',root,'check-ignore','--',*[x['source'] for x in mine]],capture_output=True,timeout=30)
+                except (OSError,subprocess.SubprocessError):there=None
+                quiet=set(there.stdout.decode('utf-8','replace').splitlines()) if there is not None and there.returncode==0 else set()
+                mine=[x for x in mine if x['source'] not in quiet]
+            asked_paths=[CONFIG_HOME+'/'+n for n in PROJECT_FILES]+[x['target'] for x in mine]
+            try:asked=subprocess.run(['git','-C',root,'check-ignore','--',*asked_paths],capture_output=True,timeout=30)
             except (OSError,subprocess.SubprocessError):asked=None
             git='unavailable' if asked is None or asked.returncode not in (0,1) else 'ignored' if asked.returncode==0 else 'not-ignored'
             if git=='ignored':
                 paths=[p for p in asked.stdout.decode('utf-8','replace').splitlines() if p]
-                conflicts.append({'kind':'ignored','path':'_Config/','paths':paths,'advice':'Git ignores '+', '.join('`'+p+'`' for p in paths)+', so a checkpoint would record the old files as deleted and add nothing: remove that ignore rule'})
+                conflicts.append({'kind':'ignored','path':CONFIG_HOME+'/','paths':paths,'advice':'Git ignores '+', '.join('`'+p+'`' for p in paths)+', so a checkpoint would record the old files as deleted and add nothing: remove that ignore rule'})
     try:
         with open(os.path.join(root,'_Axis','Flags','config-move'),encoding='utf-8',errors='replace') as stream:unfinished=stream.readline().strip()=='moving'
     except OSError:unfinished=False
-    return {'files':files,'conflicts':conflicts,'unfinished':unfinished,'git':git}
+    return {'files':files,'places':places,'others':others,'folders':folders,'strays':strays,'conflicts':conflicts,'unfinished':unfinished,'git':git}
 # config-look:end
 
 def require(v,m):
@@ -301,14 +399,13 @@ def validate_plan(root,p):
     if p.get('updater_only'):require(p['updater_only'] is True and all(isinstance(v,dict) and v.get('path') in UPDATER_FILES and v.get('after') is not None for v in p['changes']) and not migrations and p.get('reconciliation')=={},'updater-only step may change only the updater files')
     require(isinstance(migrations,list) and all(n in PROJECT for n in migrations),'invalid semantic migration scope')
     for name in migrations:
-        if Path(name).name in PROJECT_FILES:
-            other=('_Axis/' if name.startswith('_Config/') else '_Config/')+Path(name).name
-            require(identity(safe(root,other)) is None,'semantic migration requires one project-file copy: '+name+'; resolve '+other+' before preparing the update')
+        for other in next((places for places in PLACES if name in places),()):
+            if other!=name:require(identity(safe(root,other)) is None,'semantic migration requires one project-file copy: '+name+'; resolve '+other+' before preparing the update')
     log=[v for v in p['changes'] if isinstance(v,dict) and v.get('path')=='_Axis/CHANGELOG.md' and isinstance(v.get('staged'),str) and v['staged'].startswith('_Temp/')]
     extra=declared(read(safe(root,log[0]['staged'])).decode(),p['from_version'],p['to_version']) if len(log)==1 else set()
     for v in p['changes']:
         require(set(v)=={'path','before','after','staged'},'invalid change fields');n=v['path'];safe(root,n);require(n in TOP or n in MANAGED or n.startswith(PREFIX) or n in extra or any(x.endswith('/') and n.startswith(x) for x in extra) or n in migrations or n=='.github/README.md' and v['after'] is None,'unmanaged or protected mutation target');require(n.casefold() not in seen,'duplicate target');seen.add(n.casefold());valid_identity(v['before']);valid_identity(v['after']);require(v['before']!=v['after'] or (n==CORE and v['after'] is not None and not p.get('updater_only') and core_matches_plan(root,p)),'no-op change (only an exact source-matching startup core may refresh)')
-        if n in {folder+'/'+name for folder in ('_Config','_Axis') for name in PROJECT_FILES}:
+        if any(n in places for places in PLACES):
             require(v['before'] is not None or v['after'] is None,'update cannot add a project-file template: '+n)
         if v['after'] is None:require(v['staged'] is None,'deletion has payload')
         else:require(v['staged'].startswith('_Temp/'),'payload must be reviewed local staging');require(identity(safe(root,v['staged']))==v['after'],'staged bytes changed')
@@ -324,7 +421,7 @@ def validate_plan(root,p):
         require(v['after'] is not None,'required core file cannot retire');return read(safe(root,v['staged']))
     require(entry_contract(proposed,p),'planned entry mismatch')
     if not p.get('updater_only'):require(re.search(r'^current-version: '+re.escape(p['to_version'])+r'$',proposed('_Axis/CHANGELOG.md').decode(),re.M),'planned target version mismatch')
-    for settings in ('_Config/SETTINGS.md','_Axis/SETTINGS.md'):
+    for settings in next(places for places in PLACES if places[0]=='_Instructions/SETTINGS.md'):
         if settings in replacements:require(re.search(r'### Storage Policy\n(?:(?!\n### ).)*?\*\*Value:\*\* auto(?:\n|$)',proposed(settings).decode(),re.S),'storage-policy transition requires reviewed manual migration')
     require(bool(p['source_checks']),'source identity checks required')
     require(p['source']['archive_sha256'] in [v['sha256'] for v in p['source_checks'].values() if v],'archive not pinned')
@@ -346,7 +443,7 @@ def live(root,p,which):return all(identity(safe(root,v['path']))==v[which] for v
 def preserved(root,p,reconciling=False):return all(identity(safe(root,n))==v for n,v in p['preserved'].items() if not (reconciling and n in p['reconciliation']))
 def strict_path(n):
     # Axis-owned files and the project records an update can reformat or reconcile: any change blocks adoption.
-    return n in TOP or n in MANAGED or n.startswith(PREFIX) or n in MUTABLE or n in ('_Axis/INSTRUCTIONS.md','_Config/INSTRUCTIONS.md') or n.startswith(('_Axis/Tasks/','_Axis/Followups/','_Axis/Wiki/')) or bool(re.fullmatch(DECLARABLE,n))
+    return n in TOP or n in MANAGED or n.startswith(PREFIX) or n in MUTABLE or n in ('_Axis/INSTRUCTIONS.md','_Config/INSTRUCTIONS.md','_Instructions/GUIDANCE.md') or n.startswith(('_Axis/Tasks/','_Axis/Followups/','_Axis/Wiki/')) or bool(re.fullmatch(DECLARABLE,n))
 def adopted(root,p,reconciling=False):
     # After release (2.01): strict for Axis-owned state; other preserved project files are reported, not blocking.
     require(live(root,p,'after'),'applied state drift: a file this update wrote changed after apply; restore the update result to continue adoption')
@@ -562,7 +659,7 @@ def harmonization_view(root,E,p):
     blocked={v['path'] for v in p['changes']}|set(p['reconciliation'])|{p['authorization']['record']}
     for op in unit['operations']:
         n=op['source'];target=op['target']
-        require(n not in blocked and target not in blocked and all(v.split('/')[0] in ('_Axis','_Memos','_Wiki','_Dev') or v in ['_Config/'+x for x in PROJECT_FILES] for v in (n,target)),'repair exceeds reconciliation scope')
+        require(n not in blocked and target not in blocked and all(v.split('/')[0] in ('_Axis','_Memos','_Wiki','_Dev') or any(v in places[:2] for places in PLACES) for v in (n,target)),'repair exceeds reconciliation scope')
         valid_identity(op['before']);valid_identity(op['after'])
         require((E/'harmonization'/(str(op['index'])+'.done')).is_file(),'repair lacks completion')
         require(identity(safe(root,target))==op['after'] and (n==target or not safe(root,n).exists()),'harmonized record changed')
@@ -711,7 +808,7 @@ def main():
     merge_clear(root);require(a.session and a.transaction,'session and transaction required')
     if a.action=='prepare':
         # The look, before the lease reads the Settings by the same rule and before anything is written.
-        blocked=config_look(root)['conflicts'];require(not blocked,'the project files cannot move to _Config/: '+'; '.join(c['advice'] for c in blocked)+'. Nothing was written; prepare the update again afterwards')
+        blocked=config_look(root)['conflicts'];require(not blocked,'the project files cannot move to _Instructions/: '+'; '.join(c['advice'] for c in blocked)+'. Nothing was written; prepare the update again afterwards')
     lease(root,a.session,a.action in ('begin-reconcile','consume','retire'))
     with operation(root):
         lease(root,a.session,a.action in ('begin-reconcile','consume','retire'))

@@ -9,7 +9,7 @@ Initiatives are optional. Keep Plan-and-Tasks-only projects valid and allow stan
 
 ## Record format
 
-Store Initiatives as sections of the project-owned `_Config/INITIATIVES.md`. This is one optional mutable project document, like the Plan, not a new timestamp-named Index-Detail family. Absence or a file with no Initiative sections means none are recorded; create the file only when useful. Each section starts with `## ` followed by a unique stable lowercase key matching `[a-z][a-z0-9-]*`. Never reuse a key for another Initiative. Its heading supplies a durable link such as `_Config/INITIATIVES.md#customer-guide`; its `name:` can change without changing identity.
+Store Initiatives as sections of the project-owned `_Instructions/INITIATIVES.md`. This is one optional mutable project document, like the Plan, not a new timestamp-named Index-Detail family. Absence or a file with no Initiative sections means none are recorded; create the file only when useful. Each section starts with `## ` followed by a unique stable lowercase key matching `[a-z][a-z0-9-]*`. Never reuse a key for another Initiative. Its heading supplies a durable link such as `_Instructions/INITIATIVES.md#customer-guide`; its `name:` can change without changing identity.
 
 Use these bare lowercase fields, once each and in this order:
 
@@ -31,7 +31,7 @@ Follow the fields with short `### Outcome`, `### Scope`, `### Success`, `### Con
 
 ## Task membership and consistency
 
-A Task may carry `initiative: customer-guide` in both its `_Config/TASKS.md` entry and detail metadata. Omission, blank, or `N/A` means a standalone Task. The field contains one primary Initiative key, not a path, comma-separated list, or inferred name. Additional relationships may be ordinary body links. Existing Tasks need no new field or migration.
+A Task may carry `initiative: customer-guide` in both its `_Instructions/TASKS.md` entry and detail metadata. Omission, blank, or `N/A` means a standalone Task. The field contains one primary Initiative key, not a path, comma-separated list, or inferred name. Additional relationships may be ordinary body links. Existing Tasks need no new field or migration.
 
 For a linked Task, require exactly one matching Initiative section and a reciprocal Task link in that section. Preserve membership through normal Task archiving by updating the Initiative's link in the same operation. Link maintenance preserves a terminal Initiative's status and terminal timestamps; record the path move in the archive Event. Resolve by the existing Task timestamp if its live path has moved to Archive. Do not create a new Task identity merely to change its grouping. Missing Initiative files, duplicate keys, dangling links, or conflicting membership are visible record problems; ask about ambiguous meaning rather than silently assigning work or treating it as standalone. They stop only the affected record action, not unrelated work or a valid session startup.
 
@@ -39,7 +39,7 @@ Use ordinary locks, readbacks, and expected-content checks for this document. On
 
 ## Loading and lifecycle
 
-The Plan carries only brief active Initiative summaries and links. During startup, read the normal Plan and Task index as before; do not preload `_Config/INITIATIVES.md` or all its sections. Before working on a linked Task, load this Practice if needed and the matching Initiative section through its next level-two heading or end of file. A context loss requires reloading the relevant section before relying on its shared decisions.
+The Plan carries only brief active Initiative summaries and links. During startup, read the normal Plan and Task index as before; do not preload `_Instructions/INITIATIVES.md` or all its sections. Before working on a linked Task, load this Practice if needed and the matching Initiative section through its next level-two heading or end of file. A context loss requires reloading the relevant section before relying on its shared decisions.
 
 Planning, status, save, resume, and refresh keep related Plan summaries, Initiative sections, and Task membership consistent. Report the outcome, current phase, material blocker, and next decision; count executable Tasks separately from Initiatives. A completed Task does not automatically complete its Initiative, and an Initiative never closes its Tasks automatically.
 

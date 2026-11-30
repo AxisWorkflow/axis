@@ -1,6 +1,6 @@
 # Axis Workflow User Manual
 > **Purpose:** How to use the Axis Workflow day to day: setup, commands, the Dashboard, the Wiki, working across tools and machines, and working with Agents and models. For the technical and compliance reference, see [SPECIFICATION](/_Axis/SPECIFICATION.md).
-> **Version:** 3.26
+> **Version:** 3.27
 
 **Looking for something?** Jump to the [Topic Index](#topic-index) at the end of this manual, or ask your Agent `^help <topic>`.
 
@@ -28,7 +28,20 @@
 - Mount your AI tool (Claude Cowork, ChatGPT Work, Codex, Antigravity CLI, Claude Code, ...) to the folder.
 - **Note:** For the complete shell-backed feature set on Windows, use **WSL** or **Git Bash**. Without a POSIX-like shell, Axis keeps its canonical file workflow and degrades shell-dependent enhancements.
 
-Axis reserves seven underscore-prefixed folders in your project: `_Axis/`, `_Config/`, `_Inbox/`, `_Memos/`, `_Temp/`, `_Trash/` and the readable `_Wiki/`. `_Config/` holds your project's own files: the Project, the Plan, the Task list, your Instructions and the Settings. Drop new material in `_Inbox/`, read reports and decisions in `_Memos/`, and browse knowledge in `_Wiki/`. You can generally ignore the others and work with your Agent. One exception: deposit secret files into `_Axis/Secrets/` by hand so they never go through chat.
+Axis reserves seven underscore-prefixed folders in your project: `_Axis/`, `_Instructions/`, `_Inbox/`, `_Memos/`, `_Temp/`, `_Trash/` and the readable `_Wiki/`. `_Instructions/` holds your project's own files, together called the Instructions:
+
+- **Project** (`PROJECT.md`) - what the project is for.
+- **Plan** (`PLAN.md`) - the order of work and the holds.
+- **Initiatives** (`INITIATIVES.md`, optional) - one outcome across several Tasks.
+- **Tasks** (`TASKS.md`) - who does what next and how it is known to be done.
+- **Guidance** (`GUIDANCE.md`) - your own standing guidance.
+- **Settings** (`SETTINGS.md`) - tunable values.
+- **Mindset** (`MINDSET.md`) - how agents think and speak.
+- **Directives** (`DIRECTIVES.md`) - what to do when a condition occurs.
+
+A file of your own that you keep there belongs to the Instructions too, for example Priorities: what gets attention first.
+
+Drop new material in `_Inbox/`, read reports and decisions in `_Memos/`, and browse knowledge in `_Wiki/`. You can generally ignore the others and work with your Agent. One exception: deposit secret files into `_Axis/Secrets/` by hand so they never go through chat.
 
 Your own content lives in normal folders that your Agent creates and organizes as the work develops; add `_U` to a folder name to make it read-only for Agents, or `_X` to hide it from Agents completely.
 
@@ -41,7 +54,7 @@ Your own content lives in normal folders that your Agent creates and organizes a
 **Set up your project** (allow time to review the goal and plan):
 
 - Type `Start Axis` in a compatible host attached to the project folder. Most supported entry routes also treat any first message as a start request; some desktop apps treat a plain greeting as small talk. If the host has not loaded the entry instructions, follow its folder/instruction setup before continuing.
-- Your Agent can help you set up a [Project](/_Config/PROJECT.md) (background, objectives, deliverables, ...).
+- Your Agent can help you set up a [Project](/_Instructions/PROJECT.md) (background, objectives, deliverables, ...).
 - The download has no `README.md`. During setup Axis creates a short one for your project (or replaces the Axis README if you cloned the repository instead of downloading). This User Manual stays at [`_Axis/USERMANUAL.md`](/_Axis/USERMANUAL.md) and the technical reference at [`_Axis/SPECIFICATION.md`](/_Axis/SPECIFICATION.md). Start with this manual for any question or problem; the Specification is rarely needed - it is for deep diagnostics, extending Axis, technical or compliance reviews, and contributors. The root Axis license is removed unless you already chose a project license; Axis itself remains covered by [`_Axis/LICENSE`](/_Axis/LICENSE). Use `^help manual` whenever you want to browse this manual, or `^help` followed by a word or question to find a topic.
 
 
@@ -74,12 +87,12 @@ For example: “I need a one-page museum welcome guide for adult visitors. Engli
 
 **2. Define a project:**
 
-- Give your project a name, background, and goals in [Project](/_Config/PROJECT.md).
+- Give your project a name, background, and goals in [Project](/_Instructions/PROJECT.md).
 
 **3. Select a profile:**
 
-- Configure [Settings](/_Config/SETTINGS.md).
-- Set general behavior in [Mindset](/_Config/MINDSET.md).
+- Configure [Settings](/_Instructions/SETTINGS.md).
+- Set general behavior in [Mindset](/_Instructions/MINDSET.md).
 
 **4. Start Axis:**
 
@@ -93,7 +106,7 @@ An optional integration can check a session without making it appear recently ac
 - Standard operating procedures in [Practices](/_Axis/PRACTICES.md).
 - Broad guidance in [Principles](/_Axis/PRINCIPLES.md).
 - Invariant rules (to keep top-of-mind) in [Rules](/_Axis/RULES.md).
-- Conditional triggers (for situational behaviors) in [Directives](/_Config/DIRECTIVES.md). New Axis versions can add default Directives; the first session after an update adds any you are missing and says so. To keep one out, delete it and add `<!-- axis:omit-directive: {its name} -->` to that file.
+- Conditional triggers (for situational behaviors) in [Directives](/_Instructions/DIRECTIVES.md). New Axis versions can add default Directives; the first session after an update adds any you are missing and says so. To keep one out, delete it and add `<!-- axis:omit-directive: {its name} -->` to that file.
 - Subject-by-subject rule detail in [Rules](/_Axis/Rules/), lazy-loaded when an activity needs it.
 
 Before a download approval prompt, the default **Explain Download Permissions** Directive has the Agent describe the source, expected contents, destination when known, and whether the action only saves or also opens, runs, installs or imports the file. Unknowns are stated; permission to save is not permission to execute. It adds no approval step to an otherwise authorized retrieval.
@@ -102,8 +115,8 @@ When a verification test fails, **Testing Calibration** has the Agent check whet
 
 **6. Users/Agents co-manage the project by:**
 
-- **Plan** - A high-level overview of how the project is organized is in the [Plan](/_Config/PLAN.md).
-- **Tasks** - Sequential steps to perform work under the plan is in [Tasks](/_Config/TASKS.md).
+- **Plan** - A high-level overview of how the project is organized is in the [Plan](/_Instructions/PLAN.md).
+- **Tasks** - Sequential steps to perform work under the plan is in [Tasks](/_Instructions/TASKS.md).
 - **Snapshots** - Context saved for review or transfer between sessions is in [Snapshots](/_Axis/SNAPSHOTS.md).
 - **Reminders** - Specific time-based information is queued in [Reminders](/_Axis/Reminders/).
 
@@ -154,13 +167,15 @@ When a verification test fails, **Testing Calibration** has the Agent check whet
 
 - **Refresh your project.** Run the `^refresh` command now and then to identify stale file locks for quiescent recovery, remove dead Markers, archive over-limit Notes, delete leftover scratch files, and realign your Plan with your Tasks.
 
+- **Keep the Instructions short and current.** When the files in `_Instructions/` have grown long or hard to follow, ask Axis to clean them up (`^clean`), to check which rules no longer fit (`^validate`), or to renew them with you (`^renew`); `^doctor` checks the whole project first and proposes which of these to run. See [Keeping the Instructions clear](#keeping-the-instructions-clear).
+
 - **Keep coordination history available.** Coordination reads the relevant Archive family folders (and compatible flat year folders), without scanning unrelated development evidence. If a required archived record is cloud-only on macOS, make that specific record available offline and retry. Unavailable history holds new deduplicated work and index refresh.
 
 - **Keep large history manageable.** Use the [archiving policy and cold-history procedure](#archiving-policy-and-cold-history) to review history before moving it. **Cold Storage Location** names a destination for approved cold storage; **Archive Location** is retained for legacy lookup. Keep generated caches outside your Markdown vault when practical. A slow vault may also need maintenance under the editor's own guidance.
 
 - **Link your Wiki.** Run the `^wiki lint` command now and then to health-check your knowledge base - always a good idea.
 
-- **Audit hidden problems.** Run the `^audit` command to perform a read-only health check. It will check hygiene, delegation failures, cross-examination coverage, secrets in the wrong place, records in sync, etc. - and then report findings with recommendations.
+- **Audit hidden problems.** Run the `^audit` command to perform a read-only health check. It will check hygiene, delegation failures, cross-examination coverage, secrets in the wrong place, records in sync, etc. - and then report findings with recommendations. `^audit maintenance` runs only the checks project upkeep needs, with a measure of what makes the project slow and heavy to work in.
 
 - **See where things stand.** `^status` prints a summary that opens with the Axis banner: the project, folder, agent, version, model and its effort, access, context and counts, then direction, current work, what is waiting on you, upcoming Reminders, recent activity and the next decisions. It writes nothing, so run it whenever you like. Add `web` for a branded page in your browser, or `deep dive` (or just ask for more) for the full picture.
 
@@ -199,9 +214,9 @@ Run `^update`. Your Agent downloads an exact official release into temporary sta
 
 An Axis Team of Agents created before an update keeps its records, permissions and budget. If the update changed the guidance its charter was admitted under, the Team starts no new work until Main amends the charter to the new guidance. Child Teams need a delegation grant in a new Team's charter; an existing Team cannot gain one.
 
-If your project still keeps its project files in `_Axis/` (`PROJECT.md`, `PLAN.md`, `INITIATIVES.md`, `TASKS.md`, `INSTRUCTIONS.md`, `SETTINGS.md`, `MINDSET.md`, `DIRECTIVES.md`), that first start moves the existing files to `_Config/` before loading them. The file-only update never adds an absent project-owned file in either location, including when both copies are absent. Startup reports what it moved, which links it repaired and what remains for you to review. The words of your Instructions stay intact; only their link destinations may change. If a file exists in both places with different content, nothing is changed and both paths are named: decide which copy to keep, remove or rename the other, and start again.
+If your project still keeps its Instructions in `_Config/`, or in `_Axis/` from before release 3.22 (`PROJECT.md`, `PLAN.md`, `INITIATIVES.md`, `TASKS.md`, `INSTRUCTIONS.md`, `SETTINGS.md`, `MINDSET.md`, `DIRECTIVES.md`), the first Main start after the update moves the existing files to `_Instructions/` before loading them, and `INSTRUCTIONS.md` arrives as `GUIDANCE.md`. Until that start, a session with a declared role (an Auxiliary Agent, Assistant or Observer) does not start in the project, so start your Main session first. From `_Config/` every file moves, your own included, and the folder is removed once it is empty; anything the move leaves, such as a hidden system file, stays there and is named. The file-only update never adds an absent project-owned file in any location, including when every copy is absent. Startup reports what it moved, which links it repaired and what remains for you to review. The words of your Guidance stay intact; only their link destinations may change. If a file exists in two places with different content, nothing is changed and both paths are named: decide which copy to keep, remove or rename the other, and start again.
 
-Finish any unfinished update on another computer before transferring the project, and receive the update on each computer before starting Axis there. Update a parent project before its nested projects: an older parent may not recognize a child whose files have moved. Restart an already-running Dashboard server. To go back, restore the checkpoint taken before the update and remove only the eight relocated files listed above from `_Config/` that the checkpoint did not track; preserve any other content there. Without Git, restore a backup.
+Finish any unfinished update on another computer before transferring the project, and receive the update on each computer before starting Axis there. A computer still on an older release with **Remote Freshness** set to `auto` can receive this update in the middle of its own start: that one start is interrupted and nothing is lost; to recover it, stop every other Axis session in the project and ask your Agent for the quiescent recovery in `_Axis/Resources/Lock-File.md`. The move was tested on copies of projects on one computer, without a second computer or a live chat channel. Update a parent project before its nested projects: an older parent may not recognize a child whose files have moved. Restart an already-running Dashboard server. To go back, first note the move receipts (each `Reference move` Log with reason `Project files to _Instructions`), because the restore removes them; then move every file in `_Instructions/` that the checkpoint taken before the update does not track to `_Trash/`, then restore that checkpoint and put back your own files: those the move brought from `_Config/` (each named in a move receipt) into `_Config/`, and anything that was in `_Instructions/` before the update into `_Instructions/`. Delete nothing. Without Git, restore a backup.
 
 When an old updater or pre-commit checker blocks an update, Axis loads a conditional bootstrap/recovery procedure. An exact known checker repair preserves staged, unstaged and untracked work, keeps ordinary commit checks, and does not itself complete adoption. Customized or unrecognized checkers remain held for review.
 
@@ -209,19 +224,19 @@ When an old updater or pre-commit checker blocks an update, Axis loads a conditi
 Yes. WSL or Git Bash unlocks the complete shell-backed feature set. Without a POSIX-like shell, the canonical file workflow still runs through the host's file tools; shell-dependent enhancements report the limitation and use their documented fallback where one exists.
 
 **Can I rename the `_Axis/` folder?**
-No - the implementation files for Axis reference its seven reserved folders (`_Axis/`, `_Config/`, `_Inbox/`, `_Memos/`, `_Temp/`, `_Trash/` and `_Wiki/`) literally. You can rename the parent folder holding the entire project, but do not rename those specific folders within it.
+No - the implementation files for Axis reference its seven reserved folders (`_Axis/`, `_Instructions/`, `_Inbox/`, `_Memos/`, `_Temp/`, `_Trash/` and `_Wiki/`) literally. You can rename the parent folder holding the entire project, but do not rename those specific folders within it.
 
 **Can I use my own README for my project?**
 Yes. The Axis README you see on GitHub is not part of the download, and a cloned copy is replaced during setup. Project Setup creates a README for your project; Axis refreshes only its bounded project-summary block during `^review`, `^save`, and outgoing `^git` checkpoints, and anything you write outside that block remains yours. Use `^help manual` or `^help <topic>` to browse this manual without loading all of it.
 
 **Can I use a different entry file?**
-No - use the `AGENTS.md`, `CLAUDE.md`, and/or `GEMINI.md` files provided by Axis. They are reserved Workflow machinery: `AGENTS.md` holds the instructions, and the other two contain only `@./AGENTS.md` plus a final newline. Put standing project or host guidance in `_Config/INSTRUCTIONS.md`; `^update` can then replace entry machinery without erasing your instructions.
+No - use the `AGENTS.md`, `CLAUDE.md`, and/or `GEMINI.md` files provided by Axis. They are reserved Workflow machinery: `AGENTS.md` holds the instructions, and the other two contain only `@./AGENTS.md` plus a final newline. Put standing project or host guidance in `_Instructions/GUIDANCE.md`; `^update` can then replace entry machinery without erasing your Guidance.
 
 **Can my project live in Dropbox, Google Drive, or OneDrive?**
 That can work, but Axis detects cloud-synced folders and disables parallel writes, which degrades performance (see [File Sharing](#file-sharing) and the Specification's [Known Limitations](/_Axis/SPECIFICATION.md#known-limitations-and-open-issues)). A plain local folder is better.
 
 **Where do Subprojects go?**
-Anywhere your organization puts them: a Subproject is any folder that is itself a complete Axis Project - carrying the standard entry files, `_Axis/` with its core control files, its Project file in `_Config/`, and `_Temp/`. Nest one inside `Clients/Acme/`, keep one at the project root - Axis recognizes it by what it carries, not by where it sits.
+Anywhere your organization puts them: a Subproject is any folder that is itself a complete Axis Project - carrying the standard entry files, `_Axis/` with its core control files, its Project file in `_Instructions/`, and `_Temp/`. Nest one inside `Clients/Acme/`, keep one at the project root - Axis recognizes it by what it carries, not by where it sits.
 
 **Can a Subproject contain its own Subprojects?**
 Yes. Nesting is recursive: any complete Axis Project inside another is that project's child. Each session inherits ordinary guidance from its nearest enclosing Axis Project. The ultimate parent has oversight over the entire nested tree by default, including grandchildren and deeper projects; work is relayed through the owning Mains.
@@ -246,14 +261,16 @@ For example, the text...
 
 | Command      | Purpose                                                                                                        |
 | ------------ | -------------------------------------------------------------------------------------------------------------- |
-| `^archive`   | Run the saved archiving policy, optionally changing it for future rounds.                                   |
+| `^archive`   | Show what is live, archived and in cold storage, then put finished material away by the saved level or by a rule User approves. |
 | `^audit`     | Run a read-only project audit - records, hygiene, delegation, coverage - and save the findings as a report.    |
 | `^axis` | Inspect or attach to an exactly bound project session. |
 | `^backup`    | Back up the entire project to a User-named location outside the project folder.                                |
 | `^board`     | Show what every Agent is doing - open work, questions between Agents, and overlaps. |
 | `^brief`     | Show the daily brief; `^brief me` for just what needs you, `^brief memo` to also save it as a Memo. |
+| `^clean`     | Take history and commentary out of the project's instruction text, keeping every rule, its condition and its exception; show the drafts with their sizes and install only what User approves. |
 | `^cx`        | Launch a Cross-Examination.                                                                                    |
 | `^dashboard` | Launch the Axis Dashboard in a browser.                                                                        |
+| `^doctor`    | Check the project's health, explain it in plain words, propose a treatment User can approve in part, run what is approved and report. |
 | `^feedback`  | Send a bug report, feature request or question OUTSIDE this project, to the Axis Workflow developers - prepared here, sent only on your word. |
 | `^followups` | Review the User's open Follow-Ups, or add, update, resolve, withdraw, or convert one.                          |
 | `^git`       | Save or receive project changes through safe, adaptive Git synchronization.                                    |
@@ -275,8 +292,11 @@ For example, the text...
 | `^profile`   | Select a Profile, change Settings, and draft a Mindset.                                                        |
 | `^refresh`   | Refresh the project - sweep stale state, resync records, and realign Plan with Tasks.                          |
 | `^reminders` | Review and manage the portable Reminder queue.                                                                 |
+| `^renew`    | Renew the project's Instructions with User: audit, interview, digests, clean drafts with an account, a challenge of the drafts, User's approval, and installation behind a checkpoint. |
+| `^repair`    | Mend the project's records without changing their meaning: record names, indexes, links, finished Follow-Ups and Reminders, the form of the Instructions' entries and the Wiki; report stray files. |
 | `^review`    | Write a Review - a dated report on the project's state, saved as a Memo in `_Memos/`.                          |
 | `^resume`    | Pick up where project left off - load latest Snapshot, Tasks, recent Logs.                                     |
+| `^retrieve`  | Find something that was put away - in the Archive, in cold storage or in an older archive place - and bring it back on User's word. |
 | `^save`      | Sync workflow and save a Snapshot.                                                                             |
 | `^schedule` | Create, inspect and control portable schedules. |
 | `^settings`  | Step through and potentially adjust each setting.                                                              |
@@ -288,6 +308,7 @@ For example, the text...
 | `^trash`     | Empty `_Trash/` on demand - everything, or item by item.                                                       |
 | `^undo`      | Roll back recent changes to a checkpoint - confirm the target, checkpoint the current state, then restore.     |
 | `^update`    | Update Axis Workflow machinery to an official release while preserving project state and local customizations. |
+| `^validate`  | Question the project's rules: find contradictions, rules at cross purposes, rules, Settings, Directives and Tasks no longer needed, rules that block progress and holds with no condition for reopening; bring each to User with a recommendation and apply only what User decides. |
 | `^wiki`      | Set up, update, and/or maintain the Wiki.                                                                      |
 
 `^upgrade` works as another name for `^update`, and `^restore` as another name for `^resume`.
@@ -375,7 +396,7 @@ Type `^feedback` to report a bug, request a feature or ask a question. Your Agen
 
 Use an Initiative when several Tasks pursue one shared outcome. For example, a Plan to grow a service might include an Initiative to improve first-time setup, with separate Tasks to investigate delays, make a change, and check the result. The Plan holds priorities, the Initiative holds shared scope and current phase, and Tasks hold the actual work.
 
-Ask your Agent to create or update an Initiative, or use `^plan` and `^tasks`. Its shared record lives in `_Config/INITIATIVES.md`; Tasks can link to it with an optional `initiative:` key. The Dashboard shows an Initiative link beside linked Tasks. Small projects can keep using only their Plan and Tasks. A completed Task does not automatically mean the shared outcome is achieved.
+Ask your Agent to create or update an Initiative, or use `^plan` and `^tasks`. Its shared record lives in `_Instructions/INITIATIVES.md`; Tasks can link to it with an optional `initiative:` key. The Dashboard shows an Initiative link beside linked Tasks. Small projects can keep using only their Plan and Tasks. A completed Task does not automatically mean the shared outcome is achieved.
 
 ### Wiki
 
@@ -407,7 +428,7 @@ The Wiki can include images. Saving attachments locally makes them available eve
 
 ### Settings
 
-The Axis Workflow follows a set of tunable parameters in [Settings](/_Config/SETTINGS.md). Each Setting controls one aspect of how the Agent reasons, communicates, or manages the project. The easiest way to change Settings is to **select a Profile**, but you can also edit Settings one-by-one by directly editing [`_Config/SETTINGS.md`](/_Config/SETTINGS.md) or by requesting help from your Agent.
+The Axis Workflow follows a set of tunable parameters in [Settings](/_Instructions/SETTINGS.md). Each Setting controls one aspect of how the Agent reasons, communicates, or manages the project. The easiest way to change Settings is to **select a Profile**, but you can also edit Settings one-by-one by directly editing [`_Instructions/SETTINGS.md`](/_Instructions/SETTINGS.md) or by requesting help from your Agent.
 
 The behavioral controls are **Reasoning** (depth), **Exploration** (alternatives), **Eagerness** (accommodation of your framing), **Skepticism** (questioning the Agent's own claims), **Familiarity** (tone), **Verbosity** (amount of explanation), **Simplicity**, **Precision** and **Generalization** (solution tradeoffs), **Rigor** (verification), **Creativity** (novelty), **Transparency** (record detail), and **Budget** (discretionary effort). Use `^settings` to review their ranges and values. These guide behavior; they do not directly set the host model's API parameters.
 
@@ -437,9 +458,33 @@ A link into another project produces a warning and a Log; it does not block your
 
 ### Archiving policy and cold history
 
-`^archive` runs the saved policy. `^archive Never`, `^archive Default` and `^archive Aggressive` also save that choice for later rounds; `--dry-run` previews without changing anything. Default keeps terminal work active for 30 days, Aggressive for 7. Tasks and other records archive into their own family’s `Archive/` folder, with directory listings as the history index. Active/blocked work stays active.
+Finished material goes to one of two places, for three reasons: the project and its Git repository stay small, daily work does not read through old records, and old records can live on a drive that is not always connected. **The Archive** is inside the project: each kind of record has its own `Archive/` folder (`_Axis/Logs/Archive/`, `_Memos/Archive/`), which agents do not read in their daily work apart from the few checks named below. **Cold storage** is a folder you choose outside the project, on another drive or in a cloud folder: old archived records are copied there, checked, and only then removed from the project. A catalog stays in the project, so Axis can tell you what is in cold storage and where, even when that drive is not connected.
 
-Cold storage moves eligible old bodies and bulky closed diagnostics outside the project and Git. Small local catalogs preserve identities and retrieval locations even when the device is offline. Copies are hash-checked and catalogued before their sources retire. An unavailable drive leaves local sources intact. Cloud sync is distinguished from verified remote upload. Never disables history moves, including overflow, but not disposal of completed temporary recovery. Git or backups provide historical undo; a temporary update or merge recovery folder protects only the unfinished operation through validated startup. No archiving level rewrites Git history.
+When you ask about the past or ask for a deep audit, an agent reads what was put away where it lies: the Archive directly, and cold storage in its folder when that drive or folder is connected. Nothing is copied back to be read, and nothing read is changed. When the drive is not connected, the agent says so, tells you from the catalog what is there, and carries on. A few checks also open files in the Archive: the link check, the default `^audit`, `^status` when the newest Review is archived, and, while your Guidance waits to be sorted, the start-up offer to sort it; the programs that coordinate an Axis Team of Agents also read archived coordination records. None of them reads cold storage, with one exception: if your cold storage is an Archive Location folder from an earlier release, the link check and `^audit` still read that folder when it is connected, until its Setting is retired.
+
+`^archive` first shows what is live, archived and in cold storage, and what it would move. It runs your saved level: Default puts finished work away after 30 days (Logs after 90), Aggressive after 7 (Logs after 30), Never moves nothing. `^archive Never`, `^archive Default` and `^archive Aggressive` also save that choice; `--dry-run` only shows. For a one-off clear-out, give a rule, such as "everything closed before 1 November that the Instructions do not mention", and approve the plan it shows; Axis then moves exactly that plan. Open work, anything on the keep-list (`_Axis/Archive-Holds.json`) and anything a rule says to keep stay where they are. When old records are ready for cold storage, `^archive` says so and, on your yes, guides you through choosing the folder. If the project still has an Archive Location from an earlier release, `^archive` offers to catalog that folder where it is and make it your cold storage, and then to retire the Archive Location and Archive in Git Settings; each step waits for your yes. Every record `^archive` moves gets its own receipt Log, so a first clear-out of a long-running project can add thousands of Logs; the plan `^archive` shows first says how many.
+
+`^retrieve` is for the rare case when you want something back in the project: it finds an item by words, dates or identity across the Archive, cold storage and older archive folders, and brings it back only when you say so: from the Archive to its live folder, or from cold storage into the Archive. Axis never deletes cold storage. An unavailable drive leaves local copies in place, and cloud sync is not treated as a verified upload. No archiving level rewrites Git history: Git and backups still hold earlier versions, and a temporary update or merge recovery folder protects only the unfinished operation through validated startup.
+
+### Project maintenance
+
+A project that runs for months gathers finished work, old records, broken links and rules written for situations that have passed. Type `^doctor`, or ask "is this project healthy?", and your Agent checks the project, tells you in plain words what it found and what each finding costs you, and proposes a treatment. You approve all of it, part of it or none; nothing changes before you answer. `^doctor check` shows the diagnosis and stops.
+
+The diagnosis covers what an agent reads when it starts, the size of each file of your Instructions and how much history they carry, records live and archived, finished work never put away, open Tasks by age, large files, scratch and trash, the state of the archive, and stray files. The treatment names the commands that would help, in this order: `^repair` mends links, record names, indexes and the form of the Instructions' entries without changing their meaning; `^archive` puts old material away; `^clean` takes history and commentary out of the Instructions; `^validate` brings you the rules, Settings and Tasks that may no longer fit; `^renew` renews the Instructions with you when the lighter steps would not be enough; a closing sweep through `^refresh` clears old session records, scratch and expired trash. Each step comes with its effort, its risk and how to undo it. You can also call any of these commands directly.
+
+Nothing is lost: what leaves goes to Git history, the trash or the Archive, and a checkpoint is taken first. Files that programs, schedules or records still read stay where they are; the keep-list in `_Axis/Archive-Holds.json` names them, and you may add to it. One agent treats a small project; a large one, with Instructions over about 100 KB or more than about 50 open Tasks, may use helpers or an Axis Team of Agents where your AI host can start them, and the plan says which. Every run except a `check` ends with one Log and writes a Memo when you have something to decide; a run that changes something also keeps its measures, drafts and account in a folder under `Maintenance/`. The optional `project-health.py` helper only speeds up the measuring; every step works without Python.
+
+The maintenance commands are first versions, and none has been run by another user: `^doctor`, `^clean`, `^validate` and `^archive` have each been followed by hand once, on one project, as far as the plan each shows, and no trial moved, installed or applied anything; `^renew` is modelled on a renewal done by hand; `^repair` and `^retrieve` have not been tried. Read each plan before you approve it.
+
+### Keeping the Instructions clear
+
+The Instructions are the files in `_Instructions/` that tell every agent what your project is for and how to work on it. Over months they collect dates, stories of old decisions, permissions that have run out and rules made for situations that have passed. Three commands keep them clear. You can also just ask, for example "clean up the instructions" or "which rules no longer fit?"; a request to start the Instructions afresh goes to `^doctor` first, which proposes `^renew` when the lighter steps would not be enough.
+
+- `^clean` takes out history and commentary: dates, the story behind a rule, links given as justification, rules stated twice. It keeps every rule, when it applies and its exceptions, and never changes what a rule means. It shows each cleaned file with its size before and after, and installs only what you approve. Everything removed is listed with its source in the run's folder under `Maintenance/`, so a rule can still be traced; the checkpoint taken before installing keeps the earlier text.
+- `^validate` questions the rules: contradictions, rules that pull against each other, rules, Settings, Directives and Tasks no longer needed, rules that hold up work, and holds that never say when they end. The twelve strongest items come first, each with the rule in its own words, where it is, why it may no longer fit, where it came from and a recommendation: keep, change (with the exact new text), retire or park; the rest follow under Details. Nothing changes until you decide, and your own `GUIDANCE.md` changes only with your approval of its exact new text.
+- `^renew` renews the Instructions with you. It checks the project, asks a few questions about what the project is for now and how deep to go, and then works at one of three depths: **tidy** runs `^clean` and `^validate`; **redraft** writes fresh drafts of every file from summaries of what still binds; **restart** also moves old records out through `^archive`. An agent that did not write the drafts challenges them (where your AI host cannot start a second agent, the same agent does this as a separate pass and the account says it was not independent), and you see an account of what changes, what is kept and what stays your decision before anything is installed. A checkpoint is taken first, so the change can be undone.
+
+On a large project `^validate` and `^renew` may use an Axis Team of Agents; the command says which it chose and why. A rule made for a passing situation can end with a line `Review when: ...`; the next `^validate` after that condition is met brings it back to you.
 
 ### Supervising Child Projects
 
@@ -478,7 +523,7 @@ The parent moves `1099-INT.pdf` into `Taxes/_Inbox/`, writes the order down, and
 - **Binding.** A child carries out a checked order, refers it back to you (for example when it needs your answer), or declines it for a stated reason such as an expired order or an unsafe state. It never quietly ignores it. For that task the order outranks the child's own standing instructions; the child reports any conflict. It never moves a secret out of the child or changes which session is in charge there.
 - **Changes that can't be undone** exactly, pushing, publishing, spending money, or loosening a safeguard are listed for your approval before the child starts, and never go to `all` children at once. Your approval in the parent counts as your confirmation in the child.
 - **`all`** shows you the exact order, the children and how many sessions it will start, then runs one child first and the rest one at a time. A failure in that first child stops the run.
-- **Filing to children automatically.** When you drop a document into the parent's `_Inbox/` and it clearly belongs to one child, the parent delivers it to that child's `_Inbox/`. If you have written a standing instruction in the parent's `_Config/INSTRUCTIONS.md`, for example "tax documents go to Taxes, which files them and updates the estimate", the parent issues that order itself, for tasks that can be undone, right after it greets you. Otherwise it suggests the `^^do` and offers to write such an instruction for you, so the next one routes on its own.
+- **Filing to children automatically.** When you drop a document into the parent's `_Inbox/` and it clearly belongs to one child, the parent delivers it to that child's `_Inbox/`. If you have written a standing instruction in the parent's `_Instructions/GUIDANCE.md`, for example "tax documents go to Taxes, which files them and updates the estimate", the parent issues that order itself, for tasks that can be undone, right after it greets you. Otherwise it suggests the `^^do` and offers to write such an instruction for you, so the next one routes on its own.
 - **Each child decides** how far its parent may direct it with the **Parent Authority** Setting: `direct` (the default) or `advise`, where orders become requests the child may decline. Use `advise` for a child someone else runs. Only you, working in the child, can raise it back to `direct`.
 - **Know the limit.** These are instructions the agents follow, not locks. An agent that was tricked into misbehaving in the parent could send an order you never gave, and the child could not tell. Recovery is the child's checkpoint: roll back to it.
 
@@ -831,7 +876,7 @@ Beyond Main and Auxiliary, you can give a channel (a terminal, a desktop app, or
 
 - **Assistant** - your own agent, called Axel, on the channels you assign to it. Each channel's row in your channel table makes it private or shared, and the row, not the role name, decides the Assistant's rights there:
   - **On a private channel** (read scope `project`) only you write. It reads the project and answers, keeps its own notes, ideas and drafts, and asks Main for anything else. It never touches the Plan, Tasks, Settings, Follow-Ups or Secrets, and it asks you before sending any message beyond its own replies.
-  - **On a shared channel** (a list of folders) it serves you and the people you name. It reads only those folders, never your Secrets, Instructions, Memos or records, and has no web tools; it sends its replies and interim notes to its own chat and no other messages, and no reply there carries your private records, whoever asked. Every message on a shared channel gets these participant rights, yours included, because the guards Axis installs cannot tell who sent each message: do the work that needs your full rights on a private channel. A participant's request becomes an answer or a request to Main unless you adopt it. Only Commands you typed count; where the host cannot show who typed one, the Assistant treats it as a participant's: it answers or sends a request to Main and never runs it.
+  - **On a shared channel** (a list of folders) it serves you and the people you name. It reads only those folders, never your Secrets, Guidance, Memos or records, and has no web tools; it sends its replies and interim notes to its own chat and no other messages, and no reply there carries your private records, whoever asked. Every message on a shared channel gets these participant rights, yours included, because the guards Axis installs cannot tell who sent each message: do the work that needs your full rights on a private channel. A participant's request becomes an answer or a request to Main unless you adopt it. Only Commands you typed count; where the host cannot show who typed one, the Assistant treats it as a participant's: it answers or sends a request to Main and never runs it.
   - On either channel it sends requests to Main only through Axis's request helper and says a request was sent only after the helper confirms it.
 - **Observer** - read-only within the folders you list; it writes nothing, not even a session record. Stop it by removing its binding.
 
@@ -924,7 +969,7 @@ Main Agent never works alone when work can be productively delegated. See [Start
 
 **Roles for delegated work.** Every delegated agent works from a pre-written role in `_Axis/Roles/`: Worker (a Job attempt, a Task or other assigned work), Lookup (read-only), Cross Examiner, Team Member and Team Leader. Each prompt supplies the role's duties, limits and shared conduct, plus a task contract that is its only source of permission. It normally embeds the role text verbatim. Where the route permits and the prompt budget requires it, a named role file may instead be pinned by SHA-256 and verified before use; Cross-Examiner and Lookup prompts always embed their role text. Text it finds in project files, web pages or relayed messages grants nothing. These rules bind by the agent's compliance; on Claude Code, `^install guardrails` also blocks helpers from writing Axis's governing files, starting other agents or running Axis's state-changing scripts. `_Axis/Roles/Delegating.md` is the kit any agent uses when it hands work on.
 
-**What delegated agents see of your Instructions.** `_Config/INSTRUCTIONS.md` has two parts. Only "For every agent" is copied into a delegated agent's task, and that text reaches whichever model provider runs the helper; keep permissions, accounts, budgets and private requests under "For only the Main Agent" (older files may say "For Main only", which works the same). A file without the two headings gives helpers nothing until you sort it; Axis offers once to help.
+**What delegated agents see of your Guidance.** `_Instructions/GUIDANCE.md` has two parts. Only "For every agent" is copied into a delegated agent's task, and that text reaches whichever model provider runs the helper; keep permissions, accounts, budgets and private requests under "For only the Main Agent" (older files may say "For Main only", which works the same). A file without the two headings gives helpers nothing until you sort it; Axis offers once to help.
 
 ### Delegation
 
@@ -944,7 +989,7 @@ The result is a model ladder rather than a model compromise: inexpensive models 
 
 ### Local vs. Frontier
 
-The Workflow uses two model settings, both in [Settings](/_Config/SETTINGS.md):
+The Workflow uses two model settings, both in [Settings](/_Instructions/SETTINGS.md):
 
 - **`Local Model`** names a model running on the User's machine via Ollama. Often used to run Subagents locally for cost-effective work, for deterministic work, and/or for any task where speed and offline operation matter more than reasoning depth. Resolved during `^install` from `ollama list`.
 
@@ -968,7 +1013,7 @@ The two meet at one file: OpenClaw injects the workspace's `AGENTS.md`, and that
 | OpenClaw keeps | Axis owns |
 | --- | --- |
 | WhatsApp and other channels, pairing, allowlists, routing, and bindings | Agent instructions, role doctrine, and behavior |
-| Agent/session launching, tracking, stopping, and restarting | Personality and stance through `_Config/MINDSET.md` |
+| Agent/session launching, tracking, stopping, and restarting | Personality and stance through `_Instructions/MINDSET.md` |
 | Directed session-message delivery | Persistent memory through Notes and project files |
 | Explicit cron jobs and scheduled wakeups | Portable schedule intent and supervision policy |
 | Operational transcripts and same-session compaction | Messages as the authoritative inter-agent message |
@@ -1010,7 +1055,7 @@ The hardening keeps `AGENTS.md` injection and disables the competing layers:
 
 The explicit Axis tool surface retains filesystem/runtime access, agent and session control, messaging, cron, status, and User interaction. Extra tools are opt-in per Project. Required channel and model-provider plugins stay enabled; Axis never disables all plugins or adds a broad plugin allowlist merely to silence a warning.
 
-Do not create OpenClaw persona or memory files for an Axis agent. Put standing project guidance in `_Config/INSTRUCTIONS.md`, conversational stance in `_Config/MINDSET.md`, User/project facts in the owning project records, and persistent memory in Axis Notes. Channel display metadata may still provide a name or avatar, but it supplies no behavior, memory, role, or authority.
+Do not create OpenClaw persona or memory files for an Axis agent. Put standing project guidance in `_Instructions/GUIDANCE.md`, conversational stance in `_Instructions/MINDSET.md`, User/project facts in the owning project records, and persistent memory in Axis Notes. Channel display metadata may still provide a name or avatar, but it supplies no behavior, memory, role, or authority.
 
 If legacy persona or memory files already exist, Axis checks only their existence and asks before moving them intact to `_Trash/OpenClaw-Legacy/`. A leftover `TOOLS.md` matters most: OpenClaw's repair command (`openclaw doctor --fix`, which also runs during OpenClaw updates) merges it into `AGENTS.md`, which would edit the Axis entry file, so Axis moves it first and treats every repair run and update as a change you approve. It never reads them merely to harden the profile and never edits OpenClaw's SQLite state. For a previously personal or mixed installation, a fresh dedicated Axis profile is safer than trying to clean a shared memory index. The User decides whether old profile state and transcripts are archived or purged.
 
@@ -1088,7 +1133,7 @@ Copyright 2026 Kenneth A. Younge. All rights reserved except as expressly licens
 ## Topic Index
 
 <!-- BEGIN GENERATED: topic-index -->
-123 topics covered in this document, in alphabetical order. The [Help Index](/_Axis/HELPINDEX.md) lists every topic across the Axis documents with the words people use for it; in a project, `^help <topic>` searches it.
+125 topics covered in this document, in alphabetical order. The [Help Index](/_Axis/HELPINDEX.md) lists every topic across the Axis documents with the words people use for it; in a project, `^help <topic>` searches it.
 
 | Topic | In this manual |
 | --- | --- |
@@ -1107,6 +1152,7 @@ Copyright 2026 Kenneth A. Younge. All rights reserved except as expressly licens
 | Channel | [Assistants and Observers](#assistants-and-observers) |
 | Checked session tools | [Checked session tools](#checked-session-tools) |
 | Checking for newer work at startup | [Optional Startup Check](#optional-startup-check) |
+| Cleaning and renewing the Instructions | [Keeping the Instructions clear](#keeping-the-instructions-clear) |
 | Combining and splitting projects | [Combining projects](#combining-projects) |
 | Commands | [Everyday Use](#everyday-use); [Commands](#commands) |
 | Context Management | [Settings](#settings) |
@@ -1121,7 +1167,7 @@ Copyright 2026 Kenneth A. Younge. All rights reserved except as expressly licens
 | Delegation and model routing | [Delegation](#delegation) |
 | Desktop to laptop and back | [Desktop → Laptop → Desktop](#desktop--laptop--desktop) |
 | Directing a child project | [Directing a child project](#directing-a-child-project) |
-| Directives and standing instructions | [How Axis Works](#how-axis-works); [FAQ](#faq) |
+| Directives and Guidance | [How Axis Works](#how-axis-works); [FAQ](#faq) |
 | Encrypted Secrets between computers | [Encrypted Secrets Between Computers](#encrypted-secrets-between-computers) |
 | Entry files | [FAQ](#faq); [Porting between AI Platforms](#porting-between-ai-platforms) |
 | Environment declarations | [Porting between AI Platforms](#porting-between-ai-platforms) |
@@ -1143,6 +1189,7 @@ Copyright 2026 Kenneth A. Younge. All rights reserved except as expressly licens
 | Inbox | [Inbox](#inbox) |
 | Installing Axis | [Setup](#setup) |
 | Installing optional tools | [Integrations](#integrations); [Add-ons](#add-ons) |
+| Instructions folder and relocation | [Setup](#setup); [FAQ](#faq) |
 | Jobs and their limits | [An Axis Team of Agents and its Jobs](#an-axis-team-of-agents-and-its-jobs) |
 | Keeping links valid | [Keeping Links Valid](#keeping-links-valid) |
 | License | [License](#license) |
@@ -1169,8 +1216,8 @@ Copyright 2026 Kenneth A. Younge. All rights reserved except as expressly licens
 | Portability | [Working Across Tools and Machines](#working-across-tools-and-machines); [Portability](#portability) |
 | Principles, Rules, Practices and Resources | [How Axis Works](#how-axis-works) |
 | Private and shared channels | [Assistants and Observers](#assistants-and-observers) |
-| Project configuration files and relocation | [FAQ](#faq) |
 | Project file and project README | [How Axis Works](#how-axis-works); [FAQ](#faq) |
+| Project health and maintenance | [Project maintenance](#project-maintenance) |
 | Project identity and placement | [An Axis Team of Agents and its Jobs](#an-axis-team-of-agents-and-its-jobs) |
 | Prompt envelope | [Porting between AI Platforms](#porting-between-ai-platforms) |
 | Protected and hidden content | [Setup](#setup) |

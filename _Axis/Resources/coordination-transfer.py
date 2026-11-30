@@ -24,7 +24,7 @@ SID = re.compile(r'\d{4}(?:\.\d{2}){5}\.\d{3}Z\Z')
 STAGES = ('prepared', 'copied-and-verified', 'destination-accepted', 'source-retired')
 ANCHORS = ('AGENTS.md', 'CLAUDE.md', 'GEMINI.md', '_Axis/MANIFEST.md', '_Axis/PRACTICES.md', '_Axis/RULES.md')
 # The brief identifies a project in either place; parent and child may differ.
-BRIEFS = ('_Config/PROJECT.md', '_Axis/PROJECT.md')
+BRIEFS = ('_Instructions/PROJECT.md', '_Config/PROJECT.md', '_Axis/PROJECT.md')
 
 
 class TransferError(ValueError):

@@ -38,7 +38,7 @@ _FORMAT_SPEC.loader.exec_module(_FORMAT)
 # BEGIN GENERATED: role-table
 # Compiled from _Axis/Roles/ at release; edit the role files, never this region.
 ROLE_TABLE=(
-    {'name': 'Main', 'cls': 'session', 'subject': 'Main: session', 'match': 'exact', 'shape': 'exact4', 'created_by': 'claim', 'exclusive': True, 'version_bound': True, 'reply_frame': True, 'blocks_save': False, 'survey': None, 'survey_key': None, 'notice': None, 'issuer': 'main', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': None, 'guard': None, 'reference_word': 'Main', 'log_by': 'Main Agent', 'title': 'Main Agent', 'plural': 'Main Agents', 'short': 'Main', 'article': 'the', 'serves': 'User', 'file': 'Main', 'families': 'all', 'recovery': ('@core', '@role', '_Config/INSTRUCTIONS.md', '_Config/MINDSET.md', '_Config/DIRECTIVES.md', '@overlay', '@state')},
+    {'name': 'Main', 'cls': 'session', 'subject': 'Main: session', 'match': 'exact', 'shape': 'exact4', 'created_by': 'claim', 'exclusive': True, 'version_bound': True, 'reply_frame': True, 'blocks_save': False, 'survey': None, 'survey_key': None, 'notice': None, 'issuer': 'main', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': None, 'guard': None, 'reference_word': 'Main', 'log_by': 'Main Agent', 'title': 'Main Agent', 'plural': 'Main Agents', 'short': 'Main', 'article': 'the', 'serves': 'User', 'file': 'Main', 'families': 'all', 'recovery': ('@core', '@role', '_Instructions/GUIDANCE.md', '_Instructions/MINDSET.md', '_Instructions/DIRECTIVES.md', '@overlay', '@state')},
     {'name': 'Auxiliary', 'cls': 'session', 'subject': 'Auxiliary: ', 'match': 'prefix', 'shape': 'single-session-line', 'created_by': 'helper', 'exclusive': False, 'version_bound': True, 'reply_frame': True, 'blocks_save': False, 'survey': 'list', 'survey_key': 'fresh_auxiliary', 'notice': 'An Auxiliary Agent is serving this project ({id}).', 'issuer': 'worker', 'proposal_owner': True, 'proposal_issuer': 'auxiliary', 'submit_schema': 'axis.external-submission/v1', 'guard': {'config_key': 'externalAgents', 'flag': '--external', 'block_spawn': True, 'new_files': ('subfolders', '_Axis/Submissions/', '_Temp/')}, 'reference_word': 'Auxiliary', 'log_by': 'Auxiliary Agent', 'title': 'Auxiliary Agent', 'plural': 'Auxiliary Agents', 'short': 'Auxiliary', 'article': 'an', 'serves': 'User', 'file': 'Auxiliary', 'families': ('Ideas', 'Logs', 'Notes'), 'recovery': ('@core', '@role', '_Axis/Practices/Agents.md > Auxiliary Agent', '@state')},
     {'name': 'Assistant', 'cls': 'session', 'subject': 'Assistant: ', 'match': 'prefix', 'shape': 'single-session-line', 'created_by': 'helper', 'exclusive': False, 'version_bound': True, 'reply_frame': True, 'blocks_save': False, 'survey': 'list', 'survey_key': 'fresh_assistant', 'notice': 'An Assistant is serving this project ({id}).', 'issuer': 'worker', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': 'axis.external-submission/v1', 'guard': {'config_key': 'assistantAgents', 'flag': None, 'block_spawn': False, 'new_files': ('subfolders', '_Axis/Submissions/', '_Temp/')}, 'reference_word': 'Assistant', 'log_by': 'Assistant', 'title': 'Assistant', 'plural': 'Assistants', 'short': 'Assistant', 'article': 'an', 'serves': 'User', 'file': 'Assistant', 'families': ('Ideas', 'Logs', 'Notes'), 'recovery': ('@core', '@role', '@state')},
     {'name': 'GroupAgent', 'cls': 'session', 'subject': 'Group Agent: ', 'match': 'prefix', 'shape': 'single-session-line', 'created_by': 'helper', 'exclusive': False, 'version_bound': True, 'reply_frame': True, 'blocks_save': False, 'survey': 'list', 'survey_key': 'fresh_groupagent', 'notice': 'An Assistant on a shared channel is serving this project ({id}).', 'issuer': 'worker', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': 'axis.external-submission/v1', 'guard': {'config_key': 'groupAgents', 'flag': None, 'block_spawn': True, 'new_files': ('subfolders', '_Axis/Submissions/', '_Temp/')}, 'reference_word': 'GroupAgent', 'log_by': 'Assistant', 'title': 'Assistant on a shared channel', 'plural': 'Assistants on shared channels', 'short': 'Assistant', 'article': 'an', 'serves': 'User and named participants', 'file': 'Assistant', 'families': ('Ideas', 'Logs', 'Notes'), 'recovery': ('@core', '@role', '@state')},
@@ -276,7 +276,8 @@ def read_record(path):
         need(not stat.S_ISLNK(info.st_mode), 'unsafe-path', current)
         if current != absolute:
             need(stat.S_ISDIR(info.st_mode), 'unsafe-path', current)
-    fd = os.open(absolute, os.O_RDONLY | os.O_NOFOLLOW)
+    # Non-blocking open: a pipe or device with a record's name is refused by the regular-file check, never waited on.
+    fd = os.open(absolute, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     try:
         raw = _START.read_fd(fd, str(path), MAX_RECORD)
     except _START.Fault as exc:
@@ -897,10 +898,89 @@ def delegation_module():
     return _DELEGATION
 
 
+# An entry in a record folder that is not a record is never read: it is named once per run on stderr and in the
+# command's result, and the work continues. Anything with a record's name keeps every check.
+SYSTEM_FILES = frozenset({'.ds_store', 'thumbs.db', 'ehthumbs.db', 'desktop.ini', '.localized', 'icon\r', '.directory'})
+EDITOR_SUFFIXES = ('~', '.swp', '.swo', '.swx', '.bak', '.orig', '.rej', '.tmp')
+_IGNORED = {}
+
+
+def stray_kind(path):
+    """What a person would call an entry that is not a record."""
+    try: info = os.lstat(path)
+    except OSError: return 'file'
+    name = Path(path).name
+    if stat.S_ISLNK(info.st_mode): return 'link'
+    if stat.S_ISDIR(info.st_mode): return 'folder'
+    if not stat.S_ISREG(info.st_mode): return 'special file'
+    if name.casefold() in SYSTEM_FILES or name.startswith('._'): return 'system file'
+    if name.casefold().endswith(EDITOR_SUFFIXES) or name.startswith(('.#', '~$')) or (len(name) > 1 and name[0] == name[-1] == '#'): return 'editor file'
+    return 'file'
+
+
+def ignore(root, path):
+    """Skip one entry that is not a record; report it the first time this run meets it."""
+    key = os.path.abspath(path)
+    if key in _IGNORED: return
+    entry = [stray_kind(path)]
+    if _IGNORED.setdefault(key, entry) is not entry: return
+    try: print('Axis coordination ignored ' + os.path.relpath(key, root).replace(os.sep, '/') + ' (' + entry[0] + '): not a record; it was not read or changed.', file=sys.stderr)
+    except (OSError, ValueError): pass
+
+
+def _placeholder(path):
+    """The shipped empty `.gitkeep`, which belongs in a record folder and is not reported."""
+    if path.name != '.gitkeep': return False
+    try: info = path.lstat()
+    except FileNotFoundError: return False
+    return stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_size == 0
+
+
 def message_paths():
     spec = importlib.util.spec_from_file_location('axis_message_paths', Path(__file__).with_name('message-paths.py'))
     module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
+    module.folders, module.paths = _message_scans(module)
     return module
+
+
+def _message_scans(module):
+    """message-paths.py scans, except that an entry that is not a record or a Message folder is ignored and reported."""
+    ID, directory = module.ID, module.directory
+
+    def folders(root, team=None, archived=True):
+        base = Path(root) / '_Axis/Messages'
+        if not base.exists(): return
+        directory(base)
+        yield base  # legacy fallback, including unresolved records left by adoption
+        for prefix in [base] + ([base / 'Archive'] if archived else []):
+            if not prefix.exists(): continue
+            directory(prefix)
+            individual = prefix / 'Individual'
+            if individual.exists(): yield directory(individual)
+            teams = prefix / 'Teams'
+            if teams.exists():
+                directory(teams)
+                for path in ([teams / team] if team else sorted(teams.iterdir())):
+                    if not path.exists(): continue
+                    if ID.fullmatch(path.name): yield directory(path)
+                    elif team: raise ValueError('invalid Message Team directory')
+                    elif not _placeholder(path): ignore(root, path)
+            if prefix != base: yield prefix  # previous flat family archive
+
+    def paths(root, team=None, archived=True):
+        seen = set(); base = Path(root) / '_Axis/Messages'
+        layout = {base: {'Individual', 'Teams', 'Archive'}, base / 'Archive': {'Individual', 'Teams'}}
+        for folder in folders(root, team, archived):
+            for path in sorted(folder.iterdir()):
+                name = path.name
+                if name.endswith('.md') and ID.fullmatch(name[:-3]):
+                    info = path.lstat()
+                    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1: raise ValueError('unsafe Message record')
+                    if path not in seen: seen.add(path); yield path
+                elif path.is_dir() and not path.is_symlink() and (ID.fullmatch(name) or name in layout.get(folder, ())): continue
+                elif not _placeholder(path): ignore(root, path)
+
+    return folders, paths
 
 
 def envelope_module():
@@ -1048,6 +1128,7 @@ class Store:
                 cap = int(configured) if isinstance(configured, str) and configured.isascii() and configured.isdigit() and 1 <= int(configured) <= 100 else 10
                 live = 0
                 for marker in self.path('_Axis/Agents', kind='directory').glob('*.md'):
+                    if not _START.ID.fullmatch(marker.stem): ignore(self.root, marker); continue
                     identity(marker.stem)
                     checked = self.path('_Axis/Agents/' + marker.name)
                     if not checked.with_suffix('.kill').exists() and time.time() - checked.stat().st_mtime < 3600: live += 1
@@ -1730,6 +1811,12 @@ class Store:
         try:yield
         finally:self._operation_records=None
 
+    def ignored(self):
+        """Entries of this project's record folders that this run ignored because they are not records."""
+        prefix = os.path.join(os.path.abspath(self.root), '')
+        return [{'path': os.path.relpath(key, prefix).replace(os.sep, '/'), 'kind': entry[0]}
+                for key, entry in sorted(_IGNORED.items()) if key.startswith(prefix)]
+
     def records(self, family, team=None, archived=True):
         cache=getattr(self,'_operation_records',None);key=(family,team,archived)
         if cache is not None and key in cache:return copy.deepcopy(cache[key])
@@ -1748,15 +1835,15 @@ class Store:
             candidates = self._message_paths(team,archived) if family == 'Messages' else sorted(folder.iterdir())
             for path in candidates:
                 if path.name == 'Archive' and path.is_dir(): continue
-                if path.name == '.gitkeep':
-                    info = path.lstat()
-                    need(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_size == 0, 'unexpected-record-file', path.name)
+                name = path.name
+                if not (name.endswith('.md') and _START.ID.fullmatch(name[:-3])
+                        or family == 'Teams' and _START.ID.fullmatch(name) and path.is_dir()):
+                    if not _placeholder(path): ignore(self.root, path)
                     continue
                 if path.is_dir() and family in {'Teams','Messages'}:
                     self.path(path.relative_to(self.root).as_posix(), kind='directory'); identity(path.name)
                     need((folder/(path.name+'.md')).is_file(), 'support-owner-missing', path.name)
                     continue
-                need(path.suffix == '.md', 'unexpected-record-file', path.name)
                 identity(path.stem)
                 # A cooperating publisher owns its timestamp claim until the
                 # exclusive record write/readback finishes. Never treat an
@@ -2794,9 +2881,12 @@ class Store:
     def workspace_read(self, team, job, attempt, epoch, slot, path, revision=None):
         _, view, _, _, _ = self._direct_context(team, job, attempt, epoch)
         need(slot in view['members'], 'member-slot')
+        published = None
         if revision is not None:
-            workspace_token(revision); self.artifact_check(team, slot, revision, _view=view)
+            workspace_token(revision); checked = self.artifact_check(team, slot, revision, _view=view)
+            published = {checked['attachment']['path']} | {entry['path'] for entry in checked['manifest']['files']}
         name = self._work_name(team, slot, path, 'work' if revision is None else 'artifacts/' + revision)
+        need(published is None or name in published, 'artifact-membership')
         raw = self._file_bytes(name)
         return {'path': name, 'bytes': len(raw), 'sha256': digest(raw), 'content_base64': base64.b64encode(raw).decode()}
 
@@ -2861,7 +2951,11 @@ class Store:
         for directory, dirs, files in os.walk(self.path(base, kind='directory'), followlinks=False):
             for name in dirs:
                 self.path(str((Path(directory)/name).relative_to(self.root)), kind='directory')
-            for name in files: actual.add(str((Path(directory)/name).relative_to(self.root)))
+            for name in files:
+                found = Path(directory)/name; relative = str(found.relative_to(self.root))
+                # Operating-system metadata a file browser leaves in a published folder is never part of the artifact.
+                if relative not in names and stray_kind(found) == 'system file': ignore(self.root, found); continue
+                actual.add(relative)
         need(actual == names, 'artifact-membership')
         return {'status': 'verified', 'manifest': manifest, 'attachment': reference, 'publication': publications[0]['id']}
 
@@ -3555,6 +3649,7 @@ def main(argv=None):
     for name in ('team', 'admit', 'message', 'event', 'disposition', 'capture-result', 'amend-budget', 'extend-native-budget', 'native-budget-state', 'team-inbox', 'team-message', 'observe-message', 'team-checkpoint', 'workspace-init', 'workspace-read', 'workspace-write', 'workspace-delete', 'artifact-publish', 'artifact-check', 'review-changes', 'freeze-team-allocation', 'revise-team-allocation', 'settle-team-allocation', 'archive-team-messages'):
         command = sub.add_parser(name); command.add_argument('--input', default='-')
     args = parser.parse_args(argv)
+    store = None
     try:
         store = Store(args.root, args.session)
         if args.command == 'initialize': result = store.initialize()
@@ -3587,11 +3682,14 @@ def main(argv=None):
             elif args.command == 'disposition': result = store.disposition(**value)
             elif args.command == 'capture-result': result = store.capture_result(**value)
             else: result = store.event(**value)
+        if isinstance(result, dict) and store.ignored(): result = dict(result, ignored=store.ignored())
         print(json.dumps(result, ensure_ascii=False, sort_keys=True))
         if isinstance(result, dict) and result.get('status') == 'budget-held': return 3
         return 1 if isinstance(result, dict) and result.get('status') == 'held' else 0
     except (CoordinationError, _START.Fault, OSError, ValueError, KeyError, TypeError) as exc:
-        print(json.dumps({'status': 'error', 'code': getattr(exc, 'code', 'input-or-io'), 'path': getattr(exc, 'path', '')}, sort_keys=True))
+        failure = {'status': 'error', 'code': getattr(exc, 'code', 'input-or-io'), 'path': getattr(exc, 'path', '')}
+        if store is not None and store.ignored(): failure['ignored'] = store.ignored()
+        print(json.dumps(failure, sort_keys=True))
         return 1
 
 

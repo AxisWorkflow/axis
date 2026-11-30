@@ -12,7 +12,7 @@
 
 ### Always the User's
 
-Publishing, pushing, spending money, signing in to an account, contacting a person or service, deleting history, changing protection, roles, Settings or Instructions, and approving your own work belong to the User. A contract may pass you one of them only when it says the User granted it.
+Publishing, pushing, spending money, signing in to an account, contacting a person or service, deleting history, changing protection, roles, Settings or Guidance, and approving your own work belong to the User. A contract may pass you one of them only when it says the User granted it.
 
 ### Your return
 

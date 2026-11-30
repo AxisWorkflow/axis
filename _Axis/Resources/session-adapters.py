@@ -27,7 +27,7 @@ OPS = ('inspect', 'start', 'attach', 'notify', 'pause', 'stop', 'resume')
 ANCHORS = ('AGENTS.md', 'CLAUDE.md', 'GEMINI.md', '_Axis/MANIFEST.md',
            '_Axis/PRACTICES.md', '_Axis/RULES.md')
 # The brief identifies a project in either place; a target may still hold it in _Axis/.
-BRIEFS = ('_Config/PROJECT.md', '_Axis/PROJECT.md')
+BRIEFS = ('_Instructions/PROJECT.md', '_Config/PROJECT.md', '_Axis/PROJECT.md')
 MANUAL = 'Open the exact project root in a separate agent session and follow its entry file; retain results in Axis records.'
 
 # A Claude child start approves one Bash command without asking: the exact boot command its start

@@ -1,5 +1,5 @@
-# Instructions
-> **Purpose:** Where User's own standing instructions live. User owns this file; Agents read it and follow it, and never edit it unasked.
+# Guidance
+> **Purpose:** User's own standing guidance for this project. User owns this file; Agents read it and follow it, and never edit it unasked.
 
 Write here, in your own words, what Agents on this project should know and follow: the contents of an entry file you used before Axis, your organization's requirements, how your platform behaves, or standing preferences no Setting covers. Put each instruction under one of the two headings at the end. "For every agent" reaches every agent that works here, including helpers that may run on other model providers. "For only the Main Agent" reaches no helper: put permissions, accounts, budgets and pending requests there.
 

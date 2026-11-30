@@ -26,7 +26,7 @@ except ImportError:
 # BEGIN GENERATED: role-table
 # Compiled from _Axis/Roles/ at release; edit the role files, never this region.
 ROLE_TABLE=(
-    {'name': 'Main', 'cls': 'session', 'subject': 'Main: session', 'match': 'exact', 'shape': 'exact4', 'created_by': 'claim', 'exclusive': True, 'version_bound': True, 'reply_frame': True, 'blocks_save': False, 'survey': None, 'survey_key': None, 'notice': None, 'issuer': 'main', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': None, 'guard': None, 'reference_word': 'Main', 'log_by': 'Main Agent', 'title': 'Main Agent', 'plural': 'Main Agents', 'short': 'Main', 'article': 'the', 'serves': 'User', 'file': 'Main', 'families': 'all', 'recovery': ('@core', '@role', '_Config/INSTRUCTIONS.md', '_Config/MINDSET.md', '_Config/DIRECTIVES.md', '@overlay', '@state')},
+    {'name': 'Main', 'cls': 'session', 'subject': 'Main: session', 'match': 'exact', 'shape': 'exact4', 'created_by': 'claim', 'exclusive': True, 'version_bound': True, 'reply_frame': True, 'blocks_save': False, 'survey': None, 'survey_key': None, 'notice': None, 'issuer': 'main', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': None, 'guard': None, 'reference_word': 'Main', 'log_by': 'Main Agent', 'title': 'Main Agent', 'plural': 'Main Agents', 'short': 'Main', 'article': 'the', 'serves': 'User', 'file': 'Main', 'families': 'all', 'recovery': ('@core', '@role', '_Instructions/GUIDANCE.md', '_Instructions/MINDSET.md', '_Instructions/DIRECTIVES.md', '@overlay', '@state')},
     {'name': 'Auxiliary', 'cls': 'session', 'subject': 'Auxiliary: ', 'match': 'prefix', 'shape': 'single-session-line', 'created_by': 'helper', 'exclusive': False, 'version_bound': True, 'reply_frame': True, 'blocks_save': False, 'survey': 'list', 'survey_key': 'fresh_auxiliary', 'notice': 'An Auxiliary Agent is serving this project ({id}).', 'issuer': 'worker', 'proposal_owner': True, 'proposal_issuer': 'auxiliary', 'submit_schema': 'axis.external-submission/v1', 'guard': {'config_key': 'externalAgents', 'flag': '--external', 'block_spawn': True, 'new_files': ('subfolders', '_Axis/Submissions/', '_Temp/')}, 'reference_word': 'Auxiliary', 'log_by': 'Auxiliary Agent', 'title': 'Auxiliary Agent', 'plural': 'Auxiliary Agents', 'short': 'Auxiliary', 'article': 'an', 'serves': 'User', 'file': 'Auxiliary', 'families': ('Ideas', 'Logs', 'Notes'), 'recovery': ('@core', '@role', '_Axis/Practices/Agents.md > Auxiliary Agent', '@state')},
     {'name': 'Assistant', 'cls': 'session', 'subject': 'Assistant: ', 'match': 'prefix', 'shape': 'single-session-line', 'created_by': 'helper', 'exclusive': False, 'version_bound': True, 'reply_frame': True, 'blocks_save': False, 'survey': 'list', 'survey_key': 'fresh_assistant', 'notice': 'An Assistant is serving this project ({id}).', 'issuer': 'worker', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': 'axis.external-submission/v1', 'guard': {'config_key': 'assistantAgents', 'flag': None, 'block_spawn': False, 'new_files': ('subfolders', '_Axis/Submissions/', '_Temp/')}, 'reference_word': 'Assistant', 'log_by': 'Assistant', 'title': 'Assistant', 'plural': 'Assistants', 'short': 'Assistant', 'article': 'an', 'serves': 'User', 'file': 'Assistant', 'families': ('Ideas', 'Logs', 'Notes'), 'recovery': ('@core', '@role', '@state')},
     {'name': 'GroupAgent', 'cls': 'session', 'subject': 'Group Agent: ', 'match': 'prefix', 'shape': 'single-session-line', 'created_by': 'helper', 'exclusive': False, 'version_bound': True, 'reply_frame': True, 'blocks_save': False, 'survey': 'list', 'survey_key': 'fresh_groupagent', 'notice': 'An Assistant on a shared channel is serving this project ({id}).', 'issuer': 'worker', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': 'axis.external-submission/v1', 'guard': {'config_key': 'groupAgents', 'flag': None, 'block_spawn': True, 'new_files': ('subfolders', '_Axis/Submissions/', '_Temp/')}, 'reference_word': 'GroupAgent', 'log_by': 'Assistant', 'title': 'Assistant on a shared channel', 'plural': 'Assistants on shared channels', 'short': 'Assistant', 'article': 'an', 'serves': 'User and named participants', 'file': 'Assistant', 'families': ('Ideas', 'Logs', 'Notes'), 'recovery': ('@core', '@role', '@state')},
@@ -43,16 +43,19 @@ ROLE_TABLE=(
 ROLE_LEDGER={'issuers': ('auxiliary', 'external', 'main', 'worker'), 'submission_schemas': ('axis.external-submission/v1', 'axis.external-submission/v2'), 'proposal_member_subject': 'Subagent: External proposal Team', 'survey_keys': ('fresh_assistant', 'fresh_auxiliary', 'fresh_external', 'fresh_groupagent', 'orphan_subagents'), 'proposal_owners': (('External:', 'external'), ('Auxiliary:', 'auxiliary')), 'log_by': ('Assistant', 'Auxiliary Agent', 'External Agent', 'Group Agent', 'Main Agent'), 'role_aliases': {'external': 'Auxiliary', 'general': 'Worker'}}
 # END GENERATED: role-table
 # BEGIN GENERATED: project-files
-PROJECT_FILES=('PROJECT.md','PLAN.md','INITIATIVES.md','TASKS.md','INSTRUCTIONS.md','SETTINGS.md','MINDSET.md','DIRECTIVES.md')
+PROJECT_FILES=('PROJECT.md','PLAN.md','INITIATIVES.md','TASKS.md','GUIDANCE.md','SETTINGS.md','MINDSET.md','DIRECTIVES.md')
 def project_file(root,name):
-    """Path of project file NAME: in _Config/ once moved, in _Axis/ before. Two differing copies are an error, never a choice."""
+    """Path of project file NAME: in _Instructions/ once moved; before, in _Config/ or _Axis/, where GUIDANCE.md was
+    INSTRUCTIONS.md. Newest place first; two differing copies are an error, never a choice."""
     import pathlib
     if name not in PROJECT_FILES:raise ValueError('not a project file: '+str(name))
-    new=pathlib.Path(root)/'_Config'/name;old=pathlib.Path(root)/'_Axis'/name
-    if new.is_file() and old.is_file() and new.read_bytes()!=old.read_bytes():raise ValueError('project file differs between _Config and _Axis: '+name)
-    return new if new.is_file() or not old.is_file() else old
+    old='INSTRUCTIONS.md' if name=='GUIDANCE.md' else name;base=pathlib.Path(root)
+    places=[base/'_Instructions'/name,base/'_Config'/old,base/'_Axis'/old];found=[p for p in places if p.is_file()]
+    for p in found[1:]:
+        if p.read_bytes()!=found[0].read_bytes():raise ValueError('project file differs between '+found[0].relative_to(base).as_posix()+' and '+p.relative_to(base).as_posix()+': '+name)
+    return found[0] if found else places[0]
 def project_name(root,name):
-    """Project-relative name of project file NAME, by the same rule: `_Config/NAME` or `_Axis/NAME`."""
+    """Project-relative name of project file NAME, by the same rule: `_Instructions/NAME`, else its earlier place."""
     import pathlib
     return project_file(root,name).relative_to(pathlib.Path(root)).as_posix()
 # END GENERATED: project-files
@@ -235,7 +238,7 @@ FAMILIES = ('Agents','Audit','CX','Followups','Ideas','Logs','Notes','Reminders'
 # Reviews/ arrives with the first ^review on projects updated from 2.00; Status/ is the pre-2.01 name it replaces.
 OPTIONAL_FAMILIES = ('Reviews','Status','Teams','Messages','Jobs','Schedules','ColdStorage')
 # The inspected indexes: (family, index file, prefix of its links to the records under _Axis/).
-INDEXES = (('Tasks','_Config/TASKS.md','../_Axis/'),('Snapshots','_Axis/SNAPSHOTS.md',''))
+INDEXES = (('Tasks','_Instructions/TASKS.md','../_Axis/'),('Snapshots','_Axis/SNAPSHOTS.md',''))
 CAPS = ('model','host-spawn','host-parallel','host-shell','host-local-llm','host-cloud-sync','host-storage')
 OWNER_KEYS = {'schema','kind','token','session','host','phase','starting_log','started_log'}
 
@@ -302,8 +305,8 @@ def write_fd(fd, data):
     os.fsync(fd)
 
 def no_settings(error):
-    """The project has no Settings file in either place (the either-place rule then names the new one). Only this reads as a default."""
-    return error.code=='missing_path' and error.path=='_Config/SETTINGS.md'
+    """The project has no Settings file in any place (the either-place rule then names the new one). Only this reads as a default."""
+    return error.code=='missing_path' and error.path=='_Instructions/SETTINGS.md'
 
 def archive_root(startup):
     """Resolve [Settings > Archive Location] read-only: (project-relative root, None), (None, absolute or home-relative root), or (None, None) when unavailable."""
@@ -374,7 +377,7 @@ class Startup:
         """Project-relative name of project file NAME by the either-place rule; two differing copies are a Fault, never a choice."""
         need(name in PROJECT_FILES,'project_file',name)
         try:return project_name(self.root,name)
-        except ValueError:raise Fault('project_file_conflict','_Config/'+name) from None
+        except ValueError:raise Fault('project_file_conflict','_Instructions/'+name) from None
 
     def merge_access(self):
         # Source-side maintenance retires all writing authority, including a previously booted session.
@@ -1087,9 +1090,13 @@ class Admission(Startup):
         need(launched is None or launched.strip()==surface,'declared_surface_mismatch','AXIS_SURFACE')
         need(isinstance(host,str) and host.strip()==host and 0<len(host)<=120 and all(ord(c)>=32 for c in host),'host')
         self.merge_access();scope=None
-        # No declared role, an Observer included, is admitted while an update waits for adoption or a project file is still in _Axis/: a Main starts first.
+        # No declared role, an Observer included, is admitted while an update waits for adoption or a project file is still in
+        # an earlier place (_Config/ or _Axis/, by the name it had there): a Main starts first and moves it into _Instructions/.
         need(not self.update_waiting(),'update_pending','_Axis/Updates')
-        for name in PROJECT_FILES:need(not os.path.lexists(self.root/'_Axis'/name),'project_files_unmoved','_Axis/'+name)
+        for name in PROJECT_FILES:
+            for folder in ('_Config','_Axis'):
+                old=folder+'/'+('INSTRUCTIONS.md' if name=='GUIDANCE.md' else name)
+                need(not os.path.lexists(self.root/old),'project_files_unmoved',old)
         if cause=='declared':
             # Channel hosts keep the 3.15 Auxiliary declaration, with or without a surface, until Round B2 asks each chat its role.
             legacy=legacy_channel and row['name']=='Auxiliary'

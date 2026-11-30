@@ -30,7 +30,7 @@ HOUR = 3600
 AGENT_ENV = ('CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'AI_AGENT', 'CLAUDE_CODE_EXECPATH', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_PID',
              'CODEX_SANDBOX', 'CODEX_SANDBOX_NETWORK_DISABLED', 'CODEX_THREAD_ID', 'GEMINI_CLI', 'ANTIGRAVITY_AGENT', 'GROK_AGENT',
              'OPENCLAW_SESSION_KEY', 'OPENCLAW_AGENT_ID', 'AXIS_AGENT_SESSION', 'AXIS_ROLE', 'AXIS_SURFACE', 'AXIS_READ_SCOPE')
-ANCHORS = ('_Config/PROJECT.md', '_Axis/PROJECT.md')  # the brief, in either place
+ANCHORS = ('_Instructions/PROJECT.md', '_Config/PROJECT.md', '_Axis/PROJECT.md')  # the brief, in any of its places
 ACTIONS = {'retire': ('retire', 'stop', 'restart'), 'start': ('start', 'restart')}
 
 

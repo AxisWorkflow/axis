@@ -12,7 +12,7 @@ from pathlib import Path
 # BEGIN GENERATED: role-table
 # Compiled from _Axis/Roles/ at release; edit the role files, never this region.
 ROLE_TABLE=(
-    {'name': 'Main', 'cls': 'session', 'subject': 'Main: session', 'match': 'exact', 'shape': 'exact4', 'created_by': 'claim', 'exclusive': True, 'version_bound': True, 'reply_frame': True, 'blocks_save': False, 'survey': None, 'survey_key': None, 'notice': None, 'issuer': 'main', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': None, 'guard': None, 'reference_word': 'Main', 'log_by': 'Main Agent', 'title': 'Main Agent', 'plural': 'Main Agents', 'short': 'Main', 'article': 'the', 'serves': 'User', 'file': 'Main', 'families': 'all', 'recovery': ('@core', '@role', '_Config/INSTRUCTIONS.md', '_Config/MINDSET.md', '_Config/DIRECTIVES.md', '@overlay', '@state')},
+    {'name': 'Main', 'cls': 'session', 'subject': 'Main: session', 'match': 'exact', 'shape': 'exact4', 'created_by': 'claim', 'exclusive': True, 'version_bound': True, 'reply_frame': True, 'blocks_save': False, 'survey': None, 'survey_key': None, 'notice': None, 'issuer': 'main', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': None, 'guard': None, 'reference_word': 'Main', 'log_by': 'Main Agent', 'title': 'Main Agent', 'plural': 'Main Agents', 'short': 'Main', 'article': 'the', 'serves': 'User', 'file': 'Main', 'families': 'all', 'recovery': ('@core', '@role', '_Instructions/GUIDANCE.md', '_Instructions/MINDSET.md', '_Instructions/DIRECTIVES.md', '@overlay', '@state')},
     {'name': 'Auxiliary', 'cls': 'session', 'subject': 'Auxiliary: ', 'match': 'prefix', 'shape': 'single-session-line', 'created_by': 'helper', 'exclusive': False, 'version_bound': True, 'reply_frame': True, 'blocks_save': False, 'survey': 'list', 'survey_key': 'fresh_auxiliary', 'notice': 'An Auxiliary Agent is serving this project ({id}).', 'issuer': 'worker', 'proposal_owner': True, 'proposal_issuer': 'auxiliary', 'submit_schema': 'axis.external-submission/v1', 'guard': {'config_key': 'externalAgents', 'flag': '--external', 'block_spawn': True, 'new_files': ('subfolders', '_Axis/Submissions/', '_Temp/')}, 'reference_word': 'Auxiliary', 'log_by': 'Auxiliary Agent', 'title': 'Auxiliary Agent', 'plural': 'Auxiliary Agents', 'short': 'Auxiliary', 'article': 'an', 'serves': 'User', 'file': 'Auxiliary', 'families': ('Ideas', 'Logs', 'Notes'), 'recovery': ('@core', '@role', '_Axis/Practices/Agents.md > Auxiliary Agent', '@state')},
     {'name': 'Assistant', 'cls': 'session', 'subject': 'Assistant: ', 'match': 'prefix', 'shape': 'single-session-line', 'created_by': 'helper', 'exclusive': False, 'version_bound': True, 'reply_frame': True, 'blocks_save': False, 'survey': 'list', 'survey_key': 'fresh_assistant', 'notice': 'An Assistant is serving this project ({id}).', 'issuer': 'worker', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': 'axis.external-submission/v1', 'guard': {'config_key': 'assistantAgents', 'flag': None, 'block_spawn': False, 'new_files': ('subfolders', '_Axis/Submissions/', '_Temp/')}, 'reference_word': 'Assistant', 'log_by': 'Assistant', 'title': 'Assistant', 'plural': 'Assistants', 'short': 'Assistant', 'article': 'an', 'serves': 'User', 'file': 'Assistant', 'families': ('Ideas', 'Logs', 'Notes'), 'recovery': ('@core', '@role', '@state')},
     {'name': 'GroupAgent', 'cls': 'session', 'subject': 'Group Agent: ', 'match': 'prefix', 'shape': 'single-session-line', 'created_by': 'helper', 'exclusive': False, 'version_bound': True, 'reply_frame': True, 'blocks_save': False, 'survey': 'list', 'survey_key': 'fresh_groupagent', 'notice': 'An Assistant on a shared channel is serving this project ({id}).', 'issuer': 'worker', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': 'axis.external-submission/v1', 'guard': {'config_key': 'groupAgents', 'flag': None, 'block_spawn': True, 'new_files': ('subfolders', '_Axis/Submissions/', '_Temp/')}, 'reference_word': 'GroupAgent', 'log_by': 'Assistant', 'title': 'Assistant on a shared channel', 'plural': 'Assistants on shared channels', 'short': 'Assistant', 'article': 'an', 'serves': 'User and named participants', 'file': 'Assistant', 'families': ('Ideas', 'Logs', 'Notes'), 'recovery': ('@core', '@role', '@state')},
@@ -30,16 +30,19 @@ ROLE_LEDGER={'issuers': ('auxiliary', 'external', 'main', 'worker'), 'submission
 # END GENERATED: role-table
 
 # BEGIN GENERATED: project-files
-PROJECT_FILES=('PROJECT.md','PLAN.md','INITIATIVES.md','TASKS.md','INSTRUCTIONS.md','SETTINGS.md','MINDSET.md','DIRECTIVES.md')
+PROJECT_FILES=('PROJECT.md','PLAN.md','INITIATIVES.md','TASKS.md','GUIDANCE.md','SETTINGS.md','MINDSET.md','DIRECTIVES.md')
 def project_file(root,name):
-    """Path of project file NAME: in _Config/ once moved, in _Axis/ before. Two differing copies are an error, never a choice."""
+    """Path of project file NAME: in _Instructions/ once moved; before, in _Config/ or _Axis/, where GUIDANCE.md was
+    INSTRUCTIONS.md. Newest place first; two differing copies are an error, never a choice."""
     import pathlib
     if name not in PROJECT_FILES:raise ValueError('not a project file: '+str(name))
-    new=pathlib.Path(root)/'_Config'/name;old=pathlib.Path(root)/'_Axis'/name
-    if new.is_file() and old.is_file() and new.read_bytes()!=old.read_bytes():raise ValueError('project file differs between _Config and _Axis: '+name)
-    return new if new.is_file() or not old.is_file() else old
+    old='INSTRUCTIONS.md' if name=='GUIDANCE.md' else name;base=pathlib.Path(root)
+    places=[base/'_Instructions'/name,base/'_Config'/old,base/'_Axis'/old];found=[p for p in places if p.is_file()]
+    for p in found[1:]:
+        if p.read_bytes()!=found[0].read_bytes():raise ValueError('project file differs between '+found[0].relative_to(base).as_posix()+' and '+p.relative_to(base).as_posix()+': '+name)
+    return found[0] if found else places[0]
 def project_name(root,name):
-    """Project-relative name of project file NAME, by the same rule: `_Config/NAME` or `_Axis/NAME`."""
+    """Project-relative name of project file NAME, by the same rule: `_Instructions/NAME`, else its earlier place."""
     import pathlib
     return project_file(root,name).relative_to(pathlib.Path(root)).as_posix()
 # END GENERATED: project-files
@@ -198,7 +201,7 @@ def completed_receipt(e):
     keys={'schema','transaction','session','from_version','to_version','target_commit','plan_sha256','authorization','engine_sha256','git_checkpoints','unrelated_changes','outcome','completed','trash'}
     if set(value)-{'harmonization_sha256','reconciled'}!=keys or value['schema']!=2 or value['transaction']!=e.name or value['outcome'] not in ('consumed','rolled-back'):raise ValueError('invalid completed update receipt')
     bound=value.get('reconciled',{})
-    live=lambda n:n in ('_Axis/PLAN.md','_Axis/INITIATIVES.md','_Axis/TASKS.md','_Axis/SNAPSHOTS.md','_Axis/PROJECT.md','_Axis/SETTINGS.md','_Axis/MINDSET.md','_Axis/DIRECTIVES.md','_Axis/ENVIRONMENT.md','_Config/PLAN.md','_Config/INITIATIVES.md','_Config/TASKS.md','_Config/PROJECT.md','_Config/SETTINGS.md','_Config/MINDSET.md','_Config/DIRECTIVES.md') or bool(re.fullmatch(r'_Axis/(?:Tasks|Followups)/\d{4}(?:\.\d{2}){5}\.\d{3}Z\.md',n))
+    live=lambda n:n in ('_Axis/PLAN.md','_Axis/INITIATIVES.md','_Axis/TASKS.md','_Axis/SNAPSHOTS.md','_Axis/PROJECT.md','_Axis/SETTINGS.md','_Axis/MINDSET.md','_Axis/DIRECTIVES.md','_Axis/ENVIRONMENT.md','_Config/PLAN.md','_Config/INITIATIVES.md','_Config/TASKS.md','_Config/PROJECT.md','_Config/SETTINGS.md','_Config/MINDSET.md','_Config/DIRECTIVES.md','_Instructions/PLAN.md','_Instructions/INITIATIVES.md','_Instructions/TASKS.md','_Instructions/PROJECT.md','_Instructions/SETTINGS.md','_Instructions/MINDSET.md','_Instructions/DIRECTIVES.md') or bool(re.fullmatch(r'_Axis/(?:Tasks|Followups)/\d{4}(?:\.\d{2}){5}\.\d{3}Z\.md',n))
     if 'reconciled' in value and (value['outcome']!='consumed' or not isinstance(bound,dict) or not bound or any(not isinstance(v,dict) or not live(n) or set(v)-{'path'}!={'sha256','bytes'} or not re.fullmatch('[0-9a-f]{64}',str(v['sha256'])) or type(v['bytes']) is not int or v.get('path',n) not in ((n,'_Axis/Followups/Archive/'+n.rsplit('/',1)[-1],'_Axis/Archive/Followups/'+n.rsplit('/',1)[-1]) if n.startswith('_Axis/Followups/') else (n,)) for n,v in bound.items())):raise ValueError('invalid completed reconciliation binding')
     ident=r'\d{4}(?:\.\d{2}){5}\.\d{3}Z'
     if not re.fullmatch(ident,value['session']) or not re.fullmatch(r'_Trash/\d{4}-\d{2}-\d{2}--Update-'+re.escape(e.name),value['trash']):raise ValueError('invalid completion identity')
@@ -363,7 +366,7 @@ def sync_directives():
     # Default Directives (2.04, User decision 2026-10-04): append each Directive shipped in the managed
     # Resources/Default-Directives.md that the project's DIRECTIVES.md lacks, unless the project opts out with
     # <!-- axis:omit-directive: {name} -->. Existing Directives are never edited, reordered or removed.
-    src=R/'Default-Directives.md';dst=root/'_Config/DIRECTIVES.md'
+    src=R/'Default-Directives.md';dst=root/'_Instructions/DIRECTIVES.md'
     if not src.is_file() or not dst.is_file() or src.is_symlink() or dst.is_symlink():return []
     def sections(text):
         parts=re.split(r'(?m)^(?=## )',text);return [(x.splitlines()[0][3:].strip(),x.rstrip('\n')+'\n') for x in parts if x.startswith('## ')]
@@ -377,8 +380,8 @@ def sync_directives():
     return [n for n,_ in add]
 
 def instructions_unsorted():
-    """User text in INSTRUCTIONS.md with no "For every agent" heading, and no sorting Follow-Up raised before."""
-    f=root/'_Config/INSTRUCTIONS.md'
+    """User text in the Guidance with no "For every agent" heading, and no sorting Follow-Up raised before."""
+    f=root/'_Instructions/GUIDANCE.md'
     if not f.is_file() or f.is_symlink() or f.stat().st_size>262144:return False
     text=f.read_text(encoding='utf-8',errors='replace')
     # Same verdict as the delegation helper: one "For every agent" heading, no Main-only text inside it.
@@ -389,13 +392,16 @@ def instructions_unsorted():
     except ValueError:return False
     except Exception:
         if len(re.findall(r'(?mi)^ {0,3}#{1,6}\s+For every agent\b',text))==1:return False
-    body=text.split('\n## Your instructions',1)[1] if '\n## Your instructions' in text else '\n'.join(text.split('\n')[2:])
+    head=next((h for h in ('\n## Your guidance','\n## Your instructions') if h in text),None)
+    body=text.split(head,1)[1] if head else '\n'.join(text.split('\n')[2:])
     if not [x for x in body.split('\n')[1:] if x.strip() and not re.fullmatch(r'\*\(Empty[^\n]*\)\*',x.strip())]:return False
     for folder in (root/'_Axis/Followups',root/'_Axis/Followups/Archive',root/'_Axis/Archive/Followups'):
         for q in (folder.glob('*.md') if folder.is_dir() and not folder.is_symlink() else []):
             try:
                 with open(q,encoding='utf-8',errors='replace') as h:
-                    if 'Sort your Instructions' in h.readline():return False
+                    # The subject before the Guidance had its name counts too.
+                    first=h.readline()
+                    if 'Sort your Guidance' in first or 'Sort your Instructions' in first:return False
             except OSError:continue
     return True
 
@@ -474,7 +480,7 @@ def first_boot():
 def memo_zone():
     # Memo dates use [Settings > Project Time Zone], or the host's local zone when it is Unknown or unusable.
     try:
-        v=re.search(r'^\*\*Value:\*\* (\S+)\s*$',(root/'_Config/SETTINGS.md').read_text().split('### Project Time Zone',1)[1].split('###',1)[0],re.M).group(1)
+        v=re.search(r'^\*\*Value:\*\* (\S+)\s*$',(root/'_Instructions/SETTINGS.md').read_text().split('### Project Time Zone',1)[1].split('###',1)[0],re.M).group(1)
         if v not in ('Unknown',):
             from zoneinfo import ZoneInfo
             return ZoneInfo(v)
@@ -549,20 +555,34 @@ def inbox_items():
     except OSError:return []
 
 # config-move:begin
-# The move of the eight project files from _Axis/ to _Config/ (3.22). config_look() only reads; boot calls it before
-# the claim. move_config() is the step: under the startup admission, after adoption is consumed and before the
-# coordination layout. Any failure inside the step ends the start as interrupted: no READY on a mixed layout.
-CONFIG_ORDER=('SETTINGS.md','INSTRUCTIONS.md','MINDSET.md','DIRECTIVES.md','PROJECT.md','PLAN.md','INITIATIVES.md','TASKS.md')
+# The move of the project files into _Instructions/: from _Config/ (releases 3.22 to 3.26) or straight from _Axis/
+# (before 3.22). config_look() only reads; boot calls it before the claim. move_config() is the step: under the startup
+# admission, after adoption is consumed and before the coordination layout. Any failure inside the step ends the start
+# as interrupted: no READY on a mixed layout.
+CONFIG_ORDER=('SETTINGS.md','GUIDANCE.md','MINDSET.md','DIRECTIVES.md','PROJECT.md','PLAN.md','INITIATIVES.md','TASKS.md')
 CONFIG_FLAG='_Axis/Flags/config-move'
-CONFIG_TEMP='.axis-config-move'
-# An old path of one of the eight written as text: not part of a longer path. In CONFIG_CORRECTED the step corrects it.
-CONFIG_MENTION=re.compile(r'(?<![\w./-])_Axis/(?:'+'|'.join(re.escape(n) for n in PROJECT_FILES)+r')(?![\w-])')
+# The progress a sign of an unfinished step holds belongs to this move; a sign written by the move to _Config/ holds none.
+CONFIG_SCHEMA='instructions'
+# An earlier path of one of the eight written as text, `_Axis/NAME` or `_Config/NAME` by the name it had there (GUIDANCE.md
+# was INSTRUCTIONS.md): not part of a longer path. In CONFIG_CORRECTED the step corrects it.
+CONFIG_MENTION=re.compile(r'(?<![\w./-])(_Axis|_Config)/('+'|'.join(re.escape('INSTRUCTIONS.md' if n=='GUIDANCE.md' else n) for n in PROJECT_FILES)+r')(?![\w-])')
 CONFIG_CORRECTED=('DIRECTIVES.md','SETTINGS.md')
 class ConfigMove(Exception):pass
 # config-look:begin
 # The same text in boot.py and update-transaction.py; change both together.
+CONFIG_HOME='_Instructions'
+# The earlier places of the project files, newest first: _Config/ (releases 3.22 to 3.26) and _Axis/ (before 3.22).
+CONFIG_EARLIER=('_Config','_Axis')
+CONFIG_TEMP='.axis-config-move'
+def config_old(name):
+    """The name project file NAME had in _Config/ and _Axis/: GUIDANCE.md was INSTRUCTIONS.md."""
+    return 'INSTRUCTIONS.md' if name=='GUIDANCE.md' else name
+def config_target(rel):
+    """Where a path under _Config/ arrives: the same place in _Instructions/, INSTRUCTIONS.md arriving as GUIDANCE.md."""
+    parts=rel.split('/')[1:]
+    return '/'.join([CONFIG_HOME]+(['GUIDANCE.md'] if parts==['INSTRUCTIONS.md'] else parts))
 def config_receipts(root):
-    """Move receipts on record for the eight project files: (Log, source, target, sha256), oldest first in each folder."""
+    """Move receipts on record that lead into _Config/ or _Instructions/: (Log, source, target, sha256), oldest first in each folder."""
     import json,os,re
     found=[]
     for folder in ('_Axis/Archive/Logs','_Axis/Logs/Archive','_Axis/Logs'):
@@ -581,60 +601,139 @@ def config_receipts(root):
             except ValueError:continue
             if not isinstance(value,dict) or value.get('kind')!='move':continue
             source,target=value.get('source'),value.get('target')
-            if any((source,target)==('_Axis/'+name,'_Config/'+name) for name in PROJECT_FILES):found.append((folder+'/'+n,source,target,value.get('sha256')))
+            if isinstance(source,str) and isinstance(target,str) and source.startswith(('_Config/','_Axis/')) and target.startswith((CONFIG_HOME+'/','_Config/')):
+                found.append((folder+'/'+n,source,target,value.get('sha256')))
     return found
 
 def config_look(root):
-    """Read-only look at the eight project files before their move from _Axis/ to _Config/: the state of each
-    (absent, move, done, redundant, conflict), every conflict with its path and what to do, and the sign of an
-    unfinished move. It writes nothing."""
+    """Read-only look before the move of the project files into _Instructions/ from _Config/ or _Axis/: the state of
+    each of the eight (absent, move, done, redundant, conflict) with where it comes from, every other file of _Config/,
+    the entries the move leaves where they are (strays), every conflict with its path and what to do, and the sign of
+    an unfinished move. It writes nothing."""
     import hashlib,os,stat,subprocess
-    root=str(root);files={};conflicts=[];different=[];folder=False
-    def status(*parts):
-        try:return os.lstat(os.path.join(root,*parts))
+    root=str(root);files={};places={};others=[];folders=[];strays=[];conflicts=[];different=[]
+    def status(rel):
+        try:return os.lstat(os.path.join(root,*rel.split('/')))
         except (FileNotFoundError,NotADirectoryError):return None
-    def data(*parts):
-        with open(os.path.join(root,*parts),'rb') as stream:return stream.read()
-    names=os.listdir(root)
-    if '_Config' in names:
-        folder=stat.S_ISDIR(status('_Config').st_mode)
-        if not folder:conflicts.append({'kind':'folder','path':'_Config','advice':'`_Config` exists and is not a plain folder, and Axis keeps the project files in a folder of that name: rename or remove it'})
-    else:
-        other=sorted(n for n in names if n.casefold()=='_config')
-        if other:conflicts.append({'kind':'letter-case','path':other[0],'advice':f'`{other[0]}` differs from `_Config` only in letter case: rename it to `_Config` to hold the project files, or to another name'})
+    def data(rel):
+        with open(os.path.join(root,*rel.split('/')),'rb') as stream:return stream.read()
+    def same(a,b):return os.path.getsize(os.path.join(root,a))==os.path.getsize(os.path.join(root,b)) and data(a)==data(b)
+    names=os.listdir(root);usable={'_Axis':True}
+    for folder in (CONFIG_HOME,'_Config'):
+        usable[folder]=False
+        if folder in names:
+            info=status(folder);usable[folder]=stat.S_ISDIR(info.st_mode)
+            if not usable[folder]:
+                what='a link' if stat.S_ISLNK(info.st_mode) else 'not a plain folder'
+                role='keeps the project files in' if folder==CONFIG_HOME else 'moves the project files out of'
+                conflicts.append({'kind':'folder','path':folder,'advice':f'`{folder}` is {what}, and Axis {role} a folder of that name: rename or remove it'})
+        else:
+            other=sorted(n for n in names if n.casefold()==folder.casefold())
+            role='to hold the project files' if folder==CONFIG_HOME else 'so that its files move into _Instructions/'
+            if other:conflicts.append({'kind':'letter-case','path':other[0],'advice':f'`{other[0]}` differs from `{folder}` only in letter case: rename it to `{folder}` {role}, or to another name'})
+    # The eight, at their three places, newest first.
     for name in PROJECT_FILES:
-        old=status('_Axis',name);new=status('_Config',name) if folder else None;plain=True
-        for where,info in (('_Axis',old),('_Config',new)):
-            if info is not None and not stat.S_ISREG(info.st_mode):
-                plain=False;what='a link' if stat.S_ISLNK(info.st_mode) else 'not a plain file'
-                conflicts.append({'kind':'not-plain','path':where+'/'+name,'advice':f'`{where}/{name}` is {what}: replace it with a plain file that holds the content'})
-        if not plain:files[name]='conflict'
-        elif old is None:files[name]='absent' if new is None else 'done'
-        elif new is None:files[name]='move'
-        elif old.st_size==new.st_size and data('_Axis',name)==data('_Config',name):files[name]='redundant'
-        else:files[name]='conflict';different.append(name)
+        where=[CONFIG_HOME+'/'+name]+[f+'/'+config_old(name) for f in CONFIG_EARLIER];present=[];plain=True
+        for rel in where:
+            info=status(rel) if usable[rel.split('/')[0]] else None
+            if info is None:continue
+            real=[n for n in os.listdir(os.path.join(root,rel.split('/')[0])) if n.casefold()==rel.split('/')[1].casefold()]
+            if rel.split('/')[1] not in real:
+                plain=False;conflicts.append({'kind':'letter-case','path':rel.split('/')[0]+'/'+real[0],'advice':f"`{rel.split('/')[0]}/{real[0]}` differs from `{rel}` only in letter case and is not that file: rename it"});continue
+            if stat.S_ISREG(info.st_mode):present.append(rel);continue
+            plain=False;what='a link' if stat.S_ISLNK(info.st_mode) else 'not a plain file'
+            conflicts.append({'kind':'not-plain','path':rel,'advice':f'`{rel}` is {what}: replace it with a plain file that holds the content'})
+        place={'source':None,'old':[],'rule':None};places[name]=place
+        if not plain:files[name]='conflict';continue
+        if not present:files[name]='absent';continue
+        newest=present[0];twins=[rel for rel in present[1:] if same(newest,rel)];differ=[rel for rel in present[1:] if rel not in twins]
+        if differ:files[name]='conflict';different.append((newest,differ));continue
+        place['old']=twins
+        # The link rule of the place the content was written for: an identical copy in _Axis/ was never rebased.
+        place['rule']='_Axis' if any(r.startswith('_Axis/') for r in present) else '_Config' if any(r.startswith('_Config/') for r in present) else None
+        if newest.startswith(CONFIG_HOME+'/'):files[name]='redundant' if twins else 'done'
+        else:files[name]='move';place['source']=newest
+    # Every other file of _Config/ moves too; an entry Axis cannot move safely stays where it is and is reported.
+    if usable['_Config']:
+        eight={config_old(n) for n in PROJECT_FILES}
+        def plain_name(rel):
+            parts=rel.split('/')
+            return (len(rel)<=1000 and not any(c in rel for c in '\\*?[]\x00\r\n') and not any(p in ('','.','..','.git','Secrets') or p.endswith(('_X','_U')) or os.path.splitext(p)[0].endswith(('_X','_U')) for p in parts))
+        def walk(rel):
+            try:entries=sorted(os.listdir(os.path.join(root,*rel.split('/'))))
+            except OSError:
+                strays.append({'path':rel,'why':'unreadable folder'})
+                if rel in folders:folders.remove(rel)
+                return
+            if rel!='_Config' and any(n in ('AGENTS.md','_Axis') for n in entries):strays.append({'path':rel,'why':'another project'});folders.remove(rel);return
+            for n in entries:
+                path=rel+'/'+n
+                if rel=='_Config' and n in eight:continue
+                info=status(path)
+                if info is None:continue
+                if n.startswith('.'):
+                    if not (n.endswith(CONFIG_TEMP) and stat.S_ISREG(info.st_mode)):strays.append({'path':path,'why':'hidden entry'})
+                    continue
+                if stat.S_ISLNK(info.st_mode):strays.append({'path':path,'why':'a link'});continue
+                if not plain_name(path):strays.append({'path':path,'why':'a name Axis does not move'});continue
+                if stat.S_ISDIR(info.st_mode):
+                    there=status(config_target(path)) if usable[CONFIG_HOME] else None
+                    if there is not None and not stat.S_ISDIR(there.st_mode):
+                        conflicts.append({'kind':'not-plain','path':config_target(path),'advice':f'`{config_target(path)}` is a link or not a plain folder, and the folder `{path}` moves there: replace it with a plain folder, or rename it'})
+                    folders.append(path);walk(path);continue
+                if not stat.S_ISREG(info.st_mode):strays.append({'path':path,'why':'a special file'});continue
+                if not os.access(os.path.join(root,*path.split('/')),os.R_OK):strays.append({'path':path,'why':'unreadable'});continue
+                target=config_target(path);entry={'source':path,'target':target,'state':'move'}
+                if target.casefold()==(CONFIG_HOME+'/GUIDANCE.md').casefold() and files['GUIDANCE.md']=='move':
+                    entry['state']='conflict'
+                    conflicts.append({'kind':'collision','path':path,'other':places['GUIDANCE.md']['source'],'advice':f"`{path}` and `{places['GUIDANCE.md']['source']}` would both arrive as `{target}`: rename `{path}`"})
+                    others.append(entry);continue
+                # The destination and each folder on its way: absent, or plain.
+                blocked=None;arrived=False;parts=target.split('/')
+                for i in range(2,len(parts)+1) if usable[CONFIG_HOME] else ():
+                    step='/'.join(parts[:i]);info=status(step)
+                    if info is None:break
+                    if not (stat.S_ISREG(info.st_mode) if i==len(parts) else stat.S_ISDIR(info.st_mode)):blocked=step;break
+                    arrived=i==len(parts)
+                if blocked:
+                    entry['state']='conflict';what='file' if blocked==target else 'folder'
+                    conflicts.append({'kind':'not-plain','path':blocked,'advice':f'`{blocked}` is a link or not a plain {what}, and `{path}` moves there: replace it with a plain {what}, or rename it'})
+                elif arrived:
+                    if same(path,target):entry['state']='redundant'
+                    else:entry['state']='conflict';different.append((target,[path]))
+                others.append(entry)
+        walk('_Config')
     if different:
         recorded={(target,digest) for _,_,target,digest in config_receipts(root)}
-        for name in different:
-            used=('_Config/'+name,hashlib.sha256(data('_Config',name)).hexdigest()) in recorded
-            advice=(f'`_Config/{name}` is the copy in use and `_Axis/{name}` appeared later: merge what is needed from `_Axis/{name}` into `_Config/{name}`, then remove `_Axis/{name}`' if used
-                    else f'`_Axis/{name}` and `_Config/{name}` both exist and differ: keep one copy, and remove or rename the other')
-            conflicts.append({'kind':'different','path':'_Axis/'+name,'other':'_Config/'+name,'in_use':used,'advice':advice})
+        for newest,differ in different:
+            used=(newest,hashlib.sha256(data(newest)).hexdigest()) in recorded
+            for rel in differ:
+                advice=(f'`{newest}` is the copy in use and `{rel}` appeared later: merge what is needed from `{rel}` into `{newest}`, then remove `{rel}`' if used
+                        else f'`{rel}` and `{newest}` both exist and differ: keep one copy, and remove or rename the other')
+                conflicts.append({'kind':'different','path':rel,'other':newest,'in_use':used,'advice':advice})
     git='none'
     if os.path.lexists(os.path.join(root,'.git')):
         git='not-asked'
-        if any(v in ('move','redundant') for v in files.values()):
+        if any(v in ('move','redundant') for v in files.values()) or any(x['state'] in ('move','redundant') for x in others):
             # Asked only while a file is still to move: an ignored destination would checkpoint as deletions alone.
-            try:asked=subprocess.run(['git','-C',root,'check-ignore','--',*['_Config/'+n for n in PROJECT_FILES]],capture_output=True,timeout=30)
+            mine=[x for x in others if x['state'] in ('move','redundant')]
+            if mine:
+                # A user file Git already ignores where it is now: an ignored destination records nothing less.
+                try:there=subprocess.run(['git','-C',root,'check-ignore','--',*[x['source'] for x in mine]],capture_output=True,timeout=30)
+                except (OSError,subprocess.SubprocessError):there=None
+                quiet=set(there.stdout.decode('utf-8','replace').splitlines()) if there is not None and there.returncode==0 else set()
+                mine=[x for x in mine if x['source'] not in quiet]
+            asked_paths=[CONFIG_HOME+'/'+n for n in PROJECT_FILES]+[x['target'] for x in mine]
+            try:asked=subprocess.run(['git','-C',root,'check-ignore','--',*asked_paths],capture_output=True,timeout=30)
             except (OSError,subprocess.SubprocessError):asked=None
             git='unavailable' if asked is None or asked.returncode not in (0,1) else 'ignored' if asked.returncode==0 else 'not-ignored'
             if git=='ignored':
                 paths=[p for p in asked.stdout.decode('utf-8','replace').splitlines() if p]
-                conflicts.append({'kind':'ignored','path':'_Config/','paths':paths,'advice':'Git ignores '+', '.join('`'+p+'`' for p in paths)+', so a checkpoint would record the old files as deleted and add nothing: remove that ignore rule'})
+                conflicts.append({'kind':'ignored','path':CONFIG_HOME+'/','paths':paths,'advice':'Git ignores '+', '.join('`'+p+'`' for p in paths)+', so a checkpoint would record the old files as deleted and add nothing: remove that ignore rule'})
     try:
         with open(os.path.join(root,'_Axis','Flags','config-move'),encoding='utf-8',errors='replace') as stream:unfinished=stream.readline().strip()=='moving'
     except OSError:unfinished=False
-    return {'files':files,'conflicts':conflicts,'unfinished':unfinished,'git':git}
+    return {'files':files,'places':places,'others':others,'folders':folders,'strays':strays,'conflicts':conflicts,'unfinished':unfinished,'git':git}
 # config-look:end
 def config_check(root):
     """The commit check as a module: the step takes its link pattern, scope and write-once rules, so the two cannot disagree."""
@@ -659,56 +758,87 @@ def config_sign(root,progress=None):
     a resumed start reports all of it. Without progress the sign is cleared."""
     flag=Path(root)/CONFIG_FLAG
     if progress is not None:
-        flag.parent.mkdir(exist_ok=True);config_put(flag,('moving\n'+json.dumps(progress,sort_keys=True)+'\n').encode());return
+        flag.parent.mkdir(exist_ok=True);config_put(flag,('moving\n'+json.dumps(dict(progress,schema=CONFIG_SCHEMA),sort_keys=True)+'\n').encode());return
     try:os.unlink(flag)
     except FileNotFoundError:pass
     except PermissionError:config_put(flag,b'cleared\n')
 
 def config_progress(root):
-    blank={'files':{},'moved':{},'trashed':{},'repaired':{},'fields':{}}
+    """What an earlier run of this step did, from its sign; nothing when the sign holds none of it (a sign the move to
+    _Config/ left, or one written by hand)."""
+    blank={'files':{},'moved':{},'trashed':{},'repaired':{},'fields':{},'rule':{}}
     try:lines=(Path(root)/CONFIG_FLAG).read_text(encoding='utf-8').splitlines()
     except (OSError,UnicodeError):return blank
     try:value=json.loads(lines[1]) if lines[:1]==['moving'] and len(lines)>1 else None
     except ValueError:value=None
-    return {k:value[k] if isinstance(value.get(k),dict) else {} for k in blank} if isinstance(value,dict) else blank
+    if not isinstance(value,dict) or value.get('schema')!=CONFIG_SCHEMA:
+        if lines[:1]==['moving']:blank['rule']={m[1]:m[2] for m in (re.fullmatch(r'rule (\S+) (_Axis|_Config)',x) for x in lines[1:]) if m}
+        return blank
+    return {k:value[k] if isinstance(value.get(k),dict) else {} for k in blank}
+
+def config_origin(target):
+    """The path in _Config/ a file of _Instructions/ had (GUIDANCE.md was INSTRUCTIONS.md)."""
+    rest=target.split('/',1)[1];return '_Config/'+('INSTRUCTIONS.md' if rest=='GUIDANCE.md' else rest)
 
 def config_rebase(destination):
-    """One rule for a link destination of a file that moves from _Axis/ to _Config/: unchanged when it begins with
-    ../, /, # or a scheme, or is one of the eight names (with or without a fragment); otherwise a leading ./ is dropped
-    and ../_Axis/ is put in front, inside angle brackets when it has them. Applying it twice changes nothing."""
+    """The rule for a link destination of a file that moves from _Axis/: unchanged when it begins with ../, /, # or a
+    scheme, or names one of the eight (with or without a fragment), except that INSTRUCTIONS.md becomes GUIDANCE.md;
+    otherwise a leading ./ is dropped and ../_Axis/ is put in front, inside angle brackets when it has them. Applying it
+    twice changes nothing."""
     angle=len(destination)>1 and destination[0]=='<' and destination[-1]=='>';core=destination[1:-1] if angle else destination
     while core.startswith('./'):core=core[2:]
-    if core.startswith(('../','/','#')) or re.match(r'^[a-z][a-z0-9+.-]*:',core,re.I) or core.split('#',1)[0].split('?',1)[0] in PROJECT_FILES:return destination
-    return '<../_Axis/'+core+'>' if angle else '../_Axis/'+core
+    if core.startswith(('../','/','#')) or re.match(r'^[a-z][a-z0-9+.-]*:',core,re.I):return destination
+    name=core.split('#',1)[0].split('?',1)[0]
+    if name=='INSTRUCTIONS.md':core='GUIDANCE.md'+core[len(name):]
+    elif name in PROJECT_FILES:return destination
+    else:core='../_Axis/'+core
+    return '<'+core+'>' if angle else core
 
-def config_rebase_text(text,link):
-    """The rule on every destination the commit check reads as one (its LINK, on every line, code included). Returns
-    the new text and one (line, old, new, inside code) per change."""
+def config_follow(destination,target,follow,stay=()):
+    """The rule for a link destination of a file that moves from _Config/ to TARGET in _Instructions/: unchanged unless
+    it leads to a file that moves too (FOLLOW maps its old path to the new one) and, read from TARGET, would no longer
+    lead there; then the path from TARGET to that file's new place, with its fragment, inside angle brackets when it has
+    them. Applying it twice changes nothing."""
+    import posixpath
+    from urllib.parse import quote,unquote
+    angle=len(destination)>1 and destination[0]=='<' and destination[-1]=='>';core=destination[1:-1] if angle else destination
+    if core.startswith(('/','#')) or re.match(r'^[a-z][a-z0-9+.-]*:',core,re.I):return destination
+    cut=min([i for i in (core.find('#'),core.find('?')) if i>=0] or [len(core)]);value=unquote(core[:cut])
+    if not value:return destination
+    old=posixpath.normpath(posixpath.join(posixpath.dirname(config_origin(target)),value));lead=follow.get(old)
+    if lead is None and any(old==s or old.startswith(s+'/') for s in stay):lead=old
+    if lead is None or posixpath.normpath(posixpath.join(posixpath.dirname(target),value))==lead:return destination
+    core=quote(posixpath.relpath(lead,posixpath.dirname(target)),safe="/!$&'*+,;=:@~-._")+core[cut:]
+    return '<'+core+'>' if angle else core
+
+def config_rebase_text(text,link,rule):
+    """RULE on every destination the commit check reads as one (its LINK, on every line, code included). Returns the
+    new text and one (line, old, new, inside code) per change."""
     out=[];changes=[];fence=None
     for number,line in enumerate(text.splitlines(keepends=True),1):
         mark=re.match(r'^ {0,3}(`{3,}|~{3,})',line);code=fence is not None or bool(mark) or line.startswith(('    ','\t'))
         if mark:fence=mark[1] if fence is None else None if mark[1][0]==fence[0] and len(mark[1])>=len(fence) else fence
         spans=[m.span() for m in re.finditer(r'(`+).*?\1',line)]
-        found=[(m.start(1),m.end(1),m[1],config_rebase(m[1]),code or any(a<=m.start()<b for a,b in spans)) for m in link.finditer(line)]
+        found=[(m.start(1),m.end(1),m[1],rule(m[1]),code or any(a<=m.start()<b for a,b in spans)) for m in link.finditer(line)]
         found=[x for x in found if x[2]!=x[3]]
         for a,b,_,new,_ in reversed(found):line=line[:a]+new+line[b:]
         changes+=[(number,old,new,inside) for _,_,old,new,inside in found];out.append(line)
     return ''.join(out),changes
 
 def config_correct(text,link):
-    """For the Directives and the Settings: each old path of the eight written as text, in code too, becomes the new
-    one. A destination the commit check reads keeps to the link rule. Returns the new text and the count; applying it
-    twice changes nothing."""
+    """For the Directives and the Settings: each earlier path of the eight written as text, in code too, becomes the new
+    one, `_Instructions/NAME` (INSTRUCTIONS.md becoming GUIDANCE.md). A destination the commit check reads keeps to the
+    link rule. Returns the new text and the count; applying it twice changes nothing."""
     out=[];count=0
     for line in text.splitlines(keepends=True):
         inside=[m.span(1) for m in link.finditer(line)]
-        found=[m.start() for m in CONFIG_MENTION.finditer(line) if not any(a<=m.start()<b for a,b in inside)]
-        for a in reversed(found):line=line[:a]+'_Config/'+line[a+len('_Axis/'):]
+        found=[m for m in CONFIG_MENTION.finditer(line) if not any(a<=m.start()<b for a,b in inside)]
+        for m in reversed(found):line=line[:m.start()]+CONFIG_HOME+'/'+('GUIDANCE.md' if m[2]=='INSTRUCTIONS.md' else m[2])+line[m.end():]
         count+=len(found);out.append(line)
     return ''.join(out),count
 
-def config_unread(text):
-    """Link forms the commit check does not read, whose destination the rule would change: left as written, listed as breaking."""
+def config_unread(text,rule):
+    """Link forms the commit check does not read, whose destination RULE would change: left as written, listed as breaking."""
     forms=(('reference definition',re.compile(r'^ {0,3}\[[^\]\n]+\]:[ \t]*(<[^>\n]*>|\S+)')),
            ('destination with a title or spaces',re.compile(r'\[[^\]\n]*\]\((<[^>\n]*>[^)\n]*|[^)\n]*\s[^)\n]*)\)')),
            ('HTML attribute',re.compile(r'''(?:href|src)\s*=\s*["']([^"'\n]+)["']''',re.I)))
@@ -719,7 +849,7 @@ def config_unread(text):
                 d=m[1].strip()
                 d=d[1:d.index('>')] if d.startswith('<') and '>' in d else (d.split() or [''])[0]
                 if form=='destination with a title or spaces' and not re.search(r'\s',m[1]):continue
-                if d and config_rebase(d)!=d:left.append({'line':number,'form':form,'destination':d})
+                if d and rule(d)!=d:left.append({'line':number,'form':form,'destination':d})
     return left
 
 def config_fixed(check,root,rel,data,text,has_git):
@@ -735,11 +865,11 @@ def config_fixed(check,root,rel,data,text,has_git):
 
 def config_records(root,check):
     """Records the step may correct: the families the commit check scans, apart from write-once and coordination
-    families, the index files that are not project files, and live Memos. A temporary file an earlier stop left is removed."""
-    closed=set(check.WORM)|{'Teams','Messages','Jobs','Schedules'}
+    families, the index files that are project files, and live Memos. A temporary file an earlier stop left is removed."""
+    closed=set(check.WORM)|{'Teams','Messages','Jobs','Schedules'};eight=set(PROJECT_FILES)|{'INSTRUCTIONS.md'}
     for scope in check.SCOPE:
         parts=scope.split('/');base=root/scope
-        if parts[0]=='_Config' or len(parts)==2 and parts[1] in PROJECT_FILES or len(parts)==2 and parts[1] in closed or base.is_symlink():continue
+        if parts[0] in (CONFIG_HOME,'_Config') or len(parts)==2 and parts[1] in eight or len(parts)==2 and parts[1] in closed or base.is_symlink():continue
         if base.is_file():yield base
         if not base.is_dir():continue
         for folder,dirs,names in os.walk(base):
@@ -750,84 +880,151 @@ def config_records(root,check):
                 if n.startswith('.') and n.endswith(CONFIG_TEMP) and not path.is_symlink():os.unlink(path)
                 elif n.endswith('.md') and not path.is_symlink():yield path
 
+def config_trash(root,rel,taken):
+    """A free place in _Trash/ for the old copy REL, under the naming of the Trash Practice: {date}--{name}, then -2, -3."""
+    trash=root/'_Trash';trash.mkdir(exist_ok=True);day=datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d')
+    name=rel.rsplit('/',1)[-1];dest=f'_Trash/{day}--{name}';k=2
+    while os.path.lexists(root/dest) or dest in taken:dest=f'_Trash/{day}--{name}-{k}';k+=1
+    return dest
+
 def config_step(root,receipt):
     """Design of the move, points 0 to 6. receipt(source, target) records one move receipt and returns its Log.
     Returns the data for the notice, or None when the look found nothing to do."""
     import posixpath,stat
-    from urllib.parse import unquote
+    from urllib.parse import quote,unquote
     root=Path(root);state=config_look(root)
     if state['conflicts']:raise ConfigMove('; '.join(c['advice'] for c in state['conflicts']))
-    files=state['files'];todo=[n for n in CONFIG_ORDER if files[n]=='move'];double=[n for n in CONFIG_ORDER if files[n]=='redundant']
-    if not (todo or double or state['unfinished']):return None
+    files,places=state['files'],state['places'];eight=[CONFIG_HOME+'/'+n for n in CONFIG_ORDER]
+    # One item per file that arrives: (target, source or None when it is already there, older identical copies, link rule).
+    items=[]
+    for n in CONFIG_ORDER:
+        if files[n] in ('move','redundant'):items.append((CONFIG_HOME+'/'+n,places[n]['source'],places[n]['old'],places[n]['rule']))
+    for x in state['others']:
+        if x['state']=='move':items.append((x['target'],x['source'],[],'_Config'))
+        elif x['state']=='redundant':items.append((x['target'],None,[x['source']],'_Config'))
+    if not (items or state['unfinished']):return None
     check=config_check(root);link=check.LINK;has_git=state['git']!='none'
     decode=lambda data:data.decode('utf-8','surrogateescape');encode=lambda text:text.encode('utf-8','surrogateescape')
-    digest=lambda data:hashlib.sha256(data).hexdigest()
-    def ruled(name,text):
-        """The text of NAME as it arrives: link destinations by the rule; in the Directives and the Settings also the
-        old paths of the eight written as text. With the rebased destinations and the count of corrected paths."""
-        text,changes=config_rebase_text(text,link);count=0
-        if name in CONFIG_CORRECTED:text,count=config_correct(text,link)
+    digest=lambda data:hashlib.sha256(data).hexdigest();taken=lambda:set(progress['trashed'].values())
+    # Point 0: the sign of an unfinished step, with the link rule of every file, before the first change. A rule on
+    # record wins: an earlier run may already have sent the identical copy that decided it to _Trash/.
+    progress=config_progress(root)
+    for target,_,_,rule in items:progress['rule'].setdefault(target,rule)
+    config_sign(root,progress)
+    follow={'_Config/'+config_old(n):CONFIG_HOME+'/'+n for n in PROJECT_FILES}
+    follow.update({v['from']:t for t,v in progress['moved'].items() if isinstance(v,dict) and str(v.get('from','')).startswith('_Config/')})
+    follow.update({x['source']:x['target'] for x in state['others']})
+    stay=[x['path'] for x in state['strays']]
+    def rule_of(target):
+        rule=progress['rule'].get(target)
+        return config_rebase if rule=='_Axis' else (lambda d:config_follow(d,target,follow,stay)) if rule=='_Config' else (lambda d:d)
+    def ruled(target,text):
+        """The text as it arrives at TARGET: link destinations by the rule of the place it was written for; in the
+        Directives and the Settings also the earlier paths of the eight written as text. With the changes and the
+        count of corrected paths."""
+        text,changes=config_rebase_text(text,link,rule_of(target));count=0
+        if target in [CONFIG_HOME+'/'+n for n in CONFIG_CORRECTED]:text,count=config_correct(text,link)
         return text,changes,count
-    def rebased(name,data):
-        """The bytes of NAME as they arrive, with what changed kept for the notice. In the Instructions and the five
-        other files only link destinations change."""
-        text,changes,count=ruled(name,decode(data));kept=progress['files'].get(name,{}).get('corrected',0)
-        if changes:progress['files'][name]={'rebased':len(changes),'in_code':[{'line':i,'destination':encode(new).decode('utf-8','replace')} for i,_,new,inside in changes if inside]}
-        else:progress['files'].setdefault(name,{'rebased':0,'in_code':[]})
-        if name in CONFIG_CORRECTED:progress['files'][name]['corrected']=count or kept
+    def rebased(target,data):
+        """The bytes as they arrive, with what changed kept for the notice. Only Markdown files are read for links; in
+        the Guidance and the other files only link destinations change."""
+        if not target.endswith('.md'):progress['files'].setdefault(target,{'rebased':0,'in_code':[]});return data
+        text,changes,count=ruled(target,decode(data));kept=progress['files'].get(target,{}).get('corrected',0)
+        if changes:progress['files'][target]={'rebased':len(changes),'in_code':[{'line':i,'destination':encode(new).decode('utf-8','replace')} for i,_,new,inside in changes if inside]}
+        else:progress['files'].setdefault(target,{'rebased':0,'in_code':[]})
+        if target in [CONFIG_HOME+'/'+n for n in CONFIG_CORRECTED]:progress['files'][target]['corrected']=count or kept
         return encode(text)
-    # Point 0: the sign of an unfinished step, before the first change.
-    progress=config_progress(root);config_sign(root,progress)
-    # What an earlier stop left: temporary files, and the one case that still has to be finished (point 3 below).
-    for name in CONFIG_ORDER:
-        for folder in ('_Axis','_Config'):
-            tmp=root/folder/('.'+name+CONFIG_TEMP)
-            if not os.path.lexists(tmp):continue
-            if folder=='_Config' and files[name]=='done' and tmp.is_file() and not tmp.is_symlink():
-                current=(root/'_Config'/name).read_bytes();waiting=tmp.read_bytes()
-                if waiting!=current and waiting==encode(ruled(name,decode(current))[0]):
-                    replace_shared(tmp,root/'_Config'/name);continue
-            os.unlink(tmp)
-    # Point 1.
-    if not os.path.lexists(root/'_Config'):os.mkdir(root/'_Config')
-    # Point 2: each file to move, in the fixed order.
+    # What an earlier stop left: temporary files beside a source or a destination, and the one case that still has to
+    # be finished: an arrived file whose ruled bytes wait beside it once its old copies are in _Trash/ (point 3 below).
+    waiting=[t for t,s,old,_ in items]
+    def temps(folder,deep):
+        base=root/folder
+        if not base.is_dir() or base.is_symlink():return []
+        walked=os.walk(base) if deep else [(str(base),[],os.listdir(base))];found=[]
+        for d,dirs,names in walked:
+            dirs[:]=[x for x in dirs if not x.startswith('.') and not (Path(d)/x).is_symlink()]
+            found+=[Path(d)/n for n in names if n.startswith('.') and n.endswith(CONFIG_TEMP) and len(n)>len(CONFIG_TEMP)+1]
+        return found
+    for tmp in temps(CONFIG_HOME,True)+temps('_Config',True)+temps('_Axis',False):
+        own=tmp.with_name(tmp.name[1:-len(CONFIG_TEMP)]);rel=own.relative_to(root).as_posix()
+        if rel.startswith(CONFIG_HOME+'/') and rel in progress['rule'] and rel not in waiting and tmp.is_file() and not tmp.is_symlink() and own.is_file() and not own.is_symlink():
+            current=own.read_bytes();ready=tmp.read_bytes()
+            if rel.endswith('.md') and ready!=current and ready==encode(ruled(rel,decode(current))[0]):
+                replace_shared(tmp,own);continue
+        os.unlink(tmp)
+    # Point 1: the folder, and each folder of _Config/ at its new place (an empty one too).
+    if not os.path.lexists(root/CONFIG_HOME):os.mkdir(root/CONFIG_HOME)
+    for rel in state['folders']:
+        if not os.path.lexists(root/config_target(rel)):os.mkdir(root/config_target(rel))
+    # Point 2: each file to move: the eight in the fixed order, then the other files of _Config/.
     recorded={(s,t,d):log for log,s,t,d in config_receipts(root)}
-    for name in todo:
-        src,dst=root/'_Axis'/name,root/'_Config'/name;source,target='_Axis/'+name,'_Config/'+name
-        data=src.read_bytes();after=rebased(name,data)
+    for target,source,old,_ in items:
+        if source is None:continue
+        src,dst=root/source,root/target
+        # An identical older copy goes to _Trash/ first; the link rule it decided is on record, so a stop leaves one copy.
+        for rel in old:
+            progress['trashed'][rel]=config_trash(root,rel,taken());config_sign(root,progress)
+            if (root/rel).read_bytes()!=src.read_bytes():raise ConfigMove(f'`{rel}` or `{source}` changed while the old copy was being removed')
+            replace_shared(root/rel,root/progress['trashed'][rel])
+        data=src.read_bytes();after=rebased(target,data)
         if after!=data:
             config_sign(root,progress);config_put(src,after,data);data=after
         log=recorded.get((source,target,digest(data))) or receipt(source,target)
-        progress['moved'][name]={'receipt':log,'sha256':digest(data)};config_sign(root,progress)
+        progress['moved'][target]={'from':source,'receipt':log,'sha256':digest(data)};config_sign(root,progress)
         # Without a hard link: a file with two names is refused by every reader.
-        tmp=dst.with_name('.'+name+CONFIG_TEMP)
+        tmp=dst.with_name('.'+dst.name+CONFIG_TEMP)
         with open(tmp,'wb') as stream:
             stream.write(data);stream.flush();os.fsync(stream.fileno())
         os.chmod(tmp,stat.S_IMODE(os.lstat(src).st_mode))
         if src.read_bytes()!=data or os.path.lexists(dst):
             os.unlink(tmp);raise ConfigMove(f'`{target}` appeared or `{source}` changed between the receipt and the move; nothing was overwritten')
         replace_shared(tmp,dst)
-        if digest(dst.read_bytes())!=progress['moved'][name]['sha256']:raise ConfigMove(f'`{target}` does not hold the bytes of its receipt')
+        if digest(dst.read_bytes())!=progress['moved'][target]['sha256']:raise ConfigMove(f'`{target}` does not hold the bytes of its receipt')
         os.unlink(src)
-    # Point 3: a redundant old copy goes to _Trash/; the copy in _Config/ is a copy of an old-layout file and takes the rule.
-    for name in double:
-        old,new=root/'_Axis'/name,root/'_Config'/name;data=new.read_bytes();after=rebased(name,data)
-        trash=root/'_Trash';trash.mkdir(exist_ok=True);day=datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d');dest=trash/f'{day}--{name}';k=2
-        while os.path.lexists(dest):dest=trash/f'{day}--{name}-{k}';k+=1
-        progress['trashed'][name]=dest.relative_to(root).as_posix();config_sign(root,progress)
-        tmp=new.with_name('.'+name+CONFIG_TEMP)
+    # Point 3: an old copy identical to the file already in _Instructions/ goes to _Trash/; the file there is a copy of
+    # an earlier-layout file and takes its rule.
+    for target,source,old,_ in items:
+        if source is not None:continue
+        new=root/target;data=new.read_bytes();after=rebased(target,data)
+        done=progress['moved'].get(target) if isinstance(progress['moved'].get(target),dict) else {}
+        finish=[rel for rel in old if done.get('from')==rel and done.get('sha256')==digest(data) and (root/rel).read_bytes()==data]
+        for rel in finish:os.unlink(root/rel)
+        old=[rel for rel in old if rel not in finish]
+        for rel in old:progress['trashed'][rel]=config_trash(root,rel,taken())
+        config_sign(root,progress)
+        tmp=new.with_name('.'+new.name+CONFIG_TEMP)
         if after!=data:
             with open(tmp,'wb') as stream:
                 stream.write(after);stream.flush();os.fsync(stream.fileno())
             os.chmod(tmp,stat.S_IMODE(os.lstat(new).st_mode))
-        if old.read_bytes()!=data or new.read_bytes()!=data:
+        if any((root/rel).read_bytes()!=data for rel in old) or new.read_bytes()!=data:
             if after!=data:os.unlink(tmp)
-            raise ConfigMove(f'`_Axis/{name}` or `_Config/{name}` changed while the old copy was being removed')
-        replace_shared(old,dest)
+            raise ConfigMove(f'`{target}` or an old copy of it changed while the old copy was being removed')
+        for rel in old:replace_shared(root/rel,root/progress['trashed'][rel])
         if after!=data:
             replace_shared(tmp,new)
-            if new.read_bytes()!=after:raise ConfigMove(f'readback of `_Config/{name}` differs')
-    moved={'_Axis/'+n:'_Config/'+n for n in PROJECT_FILES if not os.path.lexists(root/'_Axis'/n) and (root/'_Config'/n).is_file() and not (root/'_Config'/n).is_symlink()}
+            if new.read_bytes()!=after:raise ConfigMove(f'readback of `{target}` differs')
+    # _Config/ goes once it is empty; what is left in it stays, and the notice names it.
+    left_over=None;base=root/'_Config'
+    if base.is_dir() and not base.is_symlink():
+        for folder,dirs,names in os.walk(base,topdown=False):
+            try:os.rmdir(folder)
+            except OSError:pass
+        if os.path.lexists(base):
+            left_over=[]
+            for folder,dirs,names in os.walk(base):
+                links=[x for x in dirs if (Path(folder)/x).is_symlink()];dirs[:]=[x for x in dirs if x not in links]
+                left_over+=[(Path(folder)/n).relative_to(root).as_posix() for n in links+names]
+                if not dirs and not names:left_over.append(Path(folder).relative_to(root).as_posix()+'/')
+            left_over=sorted(left_over)
+    moved={}
+    home=root/CONFIG_HOME
+    if home.is_dir() and not home.is_symlink():
+        for n in PROJECT_FILES:
+            if (home/n).is_file() and not (home/n).is_symlink():
+                moved.update({f+'/'+config_old(n):CONFIG_HOME+'/'+n for f in CONFIG_EARLIER if not os.path.lexists(root/f/config_old(n))})
+        for target,v in progress['moved'].items():
+            if isinstance(v,dict) and isinstance(v.get('from'),str) and v['from'] not in moved and not os.path.lexists(root/v['from']) and (root/target).is_file():moved[v['from']]=target
     def resolved(rel,core):
         """(old path of a moved file the destination leads to, where its fragment starts), or (None, 0). Read as the
         commit check reads it: angle brackets are part of the name, so such a link is left and its old finding stays."""
@@ -835,7 +1032,7 @@ def config_step(root,receipt):
         cut=min([i for i in (core.find('#'),core.find('?')) if i>=0] or [len(core)]);value=unquote(core[:cut])
         local=posixpath.normpath(posixpath.join(posixpath.dirname(rel),value)) if value else ''
         return (local,cut) if local in moved else (None,0)
-    # Point 4: links in editable records that lead to an old place.
+    # Point 4: links in editable records that lead to an earlier place.
     plan=[]
     for path in config_records(root,check):
         data=path.read_bytes()
@@ -846,7 +1043,7 @@ def config_step(root,receipt):
             for m in link.finditer(line):
                 local,cut=resolved(rel,m[1])
                 if local is None:continue
-                spans.append((m.start(1),m.end(1),posixpath.relpath(moved[local],posixpath.dirname(rel))+m[1][cut:]))
+                spans.append((m.start(1),m.end(1),quote(posixpath.relpath(moved[local],posixpath.dirname(rel)),safe="/!$&'*+,;=:@~-._")+m[1][cut:]))
             for a,b,new in reversed(spans):line=line[:a]+new+line[b:]
             count+=len(spans);out.append(line)
         if count and not config_fixed(check,root,rel,data,text,has_git):plan.append((path,data,encode(''.join(out))));progress['repaired'][rel]=count
@@ -862,71 +1059,78 @@ def config_step(root,receipt):
             data=path.read_bytes();text=decode(data);rel='_Axis/'+family+'/'+n;lines=text.splitlines(keepends=True)
             hit=next(((i,m) for i,m in ((i,re.fullmatch(r'('+key+r':[ \t]*)(.*?)([ \t]*(?:\r?\n)?)',line)) for i,line in enumerate(lines)) if m),None)
             if not hit:continue
-            i,m=hit;items=m[2].split(', ');new=[moved.get(x.strip(),x) for x in items]
-            if new==items or config_fixed(check,root,rel,data,text,has_git):continue
+            i,m=hit;items_=m[2].split(', ');new=[moved.get(x.strip(),x) for x in items_]
+            if new==items_ or config_fixed(check,root,rel,data,text,has_git):continue
             lines[i]=m[1]+', '.join(new)+m[3];plan.append((path,data,encode(''.join(lines))))
-            progress['fields'][rel]={'field':key,'paths':[x.strip() for x,y in zip(items,new) if x!=y]}
+            progress['fields'][rel]={'field':key,'paths':[x.strip() for x,y in zip(items_,new) if x!=y]}
     if plan:config_sign(root,progress)
     for path,data,after in plan:config_put(path,after,data)
     # The sign stays set until the start is READY: a start interrupted before that runs the step again and repeats the notice.
     # Point 6 and the rest of the notice, read from what is on disk now. Nothing below is rewritten.
+    order=eight+sorted(t for t in set(progress['files'])|set(progress['moved']) if t not in eight)
     left=[];mentions=[]
-    for name in CONFIG_ORDER:
-        path=root/'_Config'/name
-        if name not in progress['files'] or not path.is_file():continue
-        text=path.read_bytes().decode('utf-8','replace');rel='_Config/'+name
-        left+=[dict(x,file=rel) for x in config_unread(text)]
+    for target in order:
+        path=root/target
+        if target not in progress['files'] or not target.endswith('.md') or not path.is_file() or path.is_symlink():continue
+        text=path.read_bytes().decode('utf-8','replace')
+        left+=[dict(x,file=target) for x in config_unread(text,rule_of(target))]
         for number,line in enumerate(text.splitlines(),1):
             inside=[m.span(1) for m in link.finditer(line)]
-            mentions+=[{'file':rel,'line':number,'text':m[0]} for m in CONFIG_MENTION.finditer(line) if not any(a<=m.start()<b for a,b in inside)]
-            mentions+=[{'file':rel,'line':number,'text':m[1]} for m in link.finditer(line) if resolved(rel,m[1])[0]]
+            mentions+=[{'file':target,'line':number,'text':m[0]} for m in CONFIG_MENTION.finditer(line) if not any(a<=m.start()<b for a,b in inside)]
+            mentions+=[{'file':target,'line':number,'text':m[1]} for m in link.finditer(line) if resolved(target,m[1])[0]]
     try:registry=(root/'_Axis/EXCEPTIONS.md').read_text(encoding='utf-8',errors='replace')
     except OSError:registry=''
-    stale=sorted({m[1] for m in re.finditer(r'"path"\s*:\s*"(_Axis/[A-Z]+\.md)"',registry) if m[1] in moved})
-    return {'moved':[{'file':n,**progress['moved'][n]} for n in CONFIG_ORDER if n in progress['moved']],
-            'rebased':sum(v.get('rebased',0) for v in progress['files'].values()),
-            'in_code':[{'file':'_Config/'+n,**x} for n in CONFIG_ORDER for x in progress['files'].get(n,{}).get('in_code',[])],
-            'trashed':[{'file':n,'old_copy':progress['trashed'][n]} for n in CONFIG_ORDER if n in progress['trashed']],
+    stale=sorted({m[1] for m in re.finditer(r'"path"\s*:\s*"([^"\n]+)"',registry) if m[1] in moved})
+    corrected=[CONFIG_HOME+'/'+n for n in CONFIG_ORDER if n in CONFIG_CORRECTED]
+    return {'moved':[{'file':t,**progress['moved'][t]} for t in order if t in progress['moved']],
+            'rebased':sum(v.get('rebased',0) for v in progress['files'].values() if isinstance(v,dict)),
+            'in_code':[{'file':t,**x} for t in order for x in progress['files'].get(t,{}).get('in_code',[])],
+            'trashed':[{'file':r,'old_copy':progress['trashed'][r]} for r in sorted(progress['trashed'])],
             'repaired':[{'record':r,'links':progress['repaired'][r]} for r in sorted(progress['repaired'])],
             'fields':[{'record':r,**progress['fields'][r]} for r in sorted(progress['fields'])],
-            'left':left,'instructions_rebased':progress['files'].get('INSTRUCTIONS.md',{}).get('rebased',0),'old_paths':mentions,'stale_exceptions':stale,'git':state['git'],
-            'corrected':[{'file':'_Config/'+n,'paths':progress['files'][n]['corrected']} for n in CONFIG_ORDER if progress['files'].get(n,{}).get('corrected')]}
+            'left':left,'guidance_rebased':progress['files'].get(CONFIG_HOME+'/GUIDANCE.md',{}).get('rebased',0),'old_paths':mentions,'stale_exceptions':stale,'git':state['git'],
+            'corrected':[{'file':t,'paths':progress['files'][t]['corrected']} for t in corrected if progress['files'].get(t,{}).get('corrected')],
+            'strays':state['strays'],'config_left':left_over}
 
 def config_notice(d):
     """The one start-up notice of the step. A list longer than ten ends with a count; the READY line carries all of it."""
     def some(items,show):return '; '.join(show(x) for x in items[:10])+(f'; and {len(items)-10} more' if len(items)>10 else '')
-    out=['Axis now keeps the project files in _Config/.']
-    if d['moved']:out.append('Moved there from _Axis/, each with a move receipt in the Logs: '+', '.join(x['file'] for x in d['moved'])+'.')
-    if d['rebased']:out.append(f"{d['rebased']} link(s) inside them now begin with ../_Axis/ and lead to the same files as before.")
-    if d['instructions_rebased']:out.append(f"{d['instructions_rebased']} of them are in _Config/INSTRUCTIONS.md; nothing else in that file changed.")
-    if d['corrected']:out.append('Old paths of these files written in the Settings and the Directives now read _Config/: '+', '.join(f"{x['paths']} place(s) in {x['file']}" for x in d['corrected'])+'; nothing else in their wording changed.')
-    if d['trashed']:out.append('Already in _Config/ with the same content, so the old copy went to _Trash/: '+some(d['trashed'],lambda x:x['file']+' ('+x['old_copy']+')')+'.')
+    out=['Axis now keeps the project files in _Instructions/; together they are the Instructions of this project, and your own guidance for agents, INSTRUCTIONS.md before, is now _Instructions/GUIDANCE.md.']
+    for folder in CONFIG_EARLIER:
+        came=[x for x in d['moved'] if x['from'].startswith(folder+'/')]
+        if came:out.append(f'Moved there from {folder}/, each with a move receipt in the Logs: '+some(came,lambda x:x['from'][len(folder)+1:]+(' (now '+x['file'][len(CONFIG_HOME)+1:]+')' if x['from'].rsplit('/',1)[-1]!=x['file'].rsplit('/',1)[-1] else ''))+'.')
+    if d['rebased']:out.append(f"{d['rebased']} link(s) inside them changed so that they lead to the same files as before.")
+    if d['guidance_rebased']:out.append(f"{d['guidance_rebased']} of them are in _Instructions/GUIDANCE.md; nothing else in that file changed.")
+    if d['corrected']:out.append('Earlier paths of these files written in the Settings and the Directives now read _Instructions/: '+', '.join(f"{x['paths']} place(s) in {x['file']}" for x in d['corrected'])+'; nothing else in their wording changed.')
+    if d['trashed']:out.append('Already in _Instructions/ or a newer place with the same content, so the older copy went to _Trash/: '+some(d['trashed'],lambda x:x['file']+' ('+x['old_copy']+')')+'.')
     if d['repaired'] or d['fields']:
         out.append(f"Corrected {sum(x['links'] for x in d['repaired'])} link(s) to the moved files in {len(d['repaired'])} editable record(s) and {sum(len(x['paths']) for x in d['fields'])} path field(s) of open Follow-Ups and Reminders.")
     if d['in_code']:out.append('Link text inside code changed too, because the commit check reads it: '+some(d['in_code'],lambda x:f"{x['file']}:{x['line']} {x['destination']}")+'.')
     if d['left']:out.append('Left as written and now broken, in link forms Axis does not read: '+some(d['left'],lambda x:f"{x['file']}:{x['line']} {x['form']} {x['destination']}")+'.')
-    if d['old_paths']:out.append(f"The moved files still name an old path in {len(d['old_paths'])} place(s), which Axis did not rewrite: "+some(d['old_paths'],lambda x:f"{x['file']}:{x['line']} {x['text']}")+'.')
+    if d['old_paths']:out.append(f"The moved files still name an earlier path in {len(d['old_paths'])} place(s), which Axis did not rewrite: "+some(d['old_paths'],lambda x:f"{x['file']}:{x['line']} {x['text']}")+'.')
     if d['stale_exceptions']:out.append('Link exceptions that name a moved file went stale and need renewal under link maintenance: '+', '.join(d['stale_exceptions'])+'.')
+    if d['strays']:out.append('Left where they are, not moved: '+some(d['strays'],lambda x:x['path']+' ('+x['why']+')')+'.')
+    if d['config_left']:out.append('_Config/ stays because it still holds '+some(d['config_left'],str)+': move or remove what you need, then delete the folder.')
     out.append('A Dashboard server started before the update still serves the old paths: restart it.')
-    if d['git']=='none':out.append('This folder has no Git repository of its own, so Axis could not test whether Git ignores _Config/ and the move has no checkpoint.')
-    elif d['git']=='unavailable':out.append('Git could not say whether it ignores _Config/: check that before the checkpoint.')
+    if d['git']=='none':out.append('This folder has no Git repository of its own, so Axis could not test whether Git ignores _Instructions/ and the move has no checkpoint.')
+    elif d['git']=='unavailable':out.append('Git could not say whether it ignores _Instructions/: check that before the checkpoint.')
     return ' '.join(out)
 
 def move_config():
     """The step of the move, by Main under the startup admission: (notice, Log request, checkpoint request or None,
     data), or None when there was nothing to do."""
     def receipt(source,target):
-        code,out,_=call(R/'record-check.py','--root',root,'record-move','--session',sid,'--path',source,'--to',target,'--reason','Project files to _Config',operation='project file move receipt')
+        code,out,_=call(R/'record-check.py','--root',root,'record-move','--session',sid,'--path',source,'--to',target,'--reason','Project files to _Instructions',operation='project file move receipt')
         line=(out.strip().splitlines() or [''])[-1]
         if code or not line.startswith('RECORDED: '):raise ConfigMove('the move receipt for '+source+' could not be recorded'+(' ('+line[:200]+')' if line else ''))
         return line[10:]
     try:d=config_step(root,receipt)
     except StartupStall:raise
-    except ConfigMove as e:interrupted('the move of the project files to _Config/ did not finish: '+str(e))
-    except Exception as e:interrupted('the move of the project files to _Config/ did not finish ('+type(e).__name__+')')
+    except ConfigMove as e:interrupted('the move of the project files to _Instructions/ did not finish: '+str(e))
+    except Exception as e:interrupted('the move of the project files to _Instructions/ did not finish ('+type(e).__name__+')')
     if d is None:return None
-    log='record one Log Event "Project files moved to _Config" with what the start-up notice reports; the config_move data of the READY line lists every item'
-    checkpoint=None if d['git']=='none' else 'checkpoint the move of the project files before ordinary work: one commit with the message "axis: move project files to _Config" under _Axis/Practices/GIT.md > Update checkpoints, holding the moved files, their receipts and the corrected records; report checkpoint blocked with exact causes if unavailable'
+    log='record one Log Event "Project files moved to _Instructions" with what the start-up notice reports; the config_move data of the READY line lists every item'
+    checkpoint=None if d['git']=='none' else 'checkpoint the move of the project files before ordinary work: one commit with the message "axis: move project files to _Instructions" under _Axis/Practices/GIT.md > Update checkpoints, holding the moved files, their receipts and the corrected records; report checkpoint blocked with exact causes if unavailable'
     return config_notice(d),log,checkpoint,d
 # config-move:end
 
@@ -959,7 +1163,7 @@ def local_time():
     """The Time row: now in the Project Time Zone Setting's zone, in the host's zone when it is Unknown or unusable."""
     now=datetime.datetime.now(datetime.timezone.utc)
     try:
-        text=(root/'_Config/SETTINGS.md').read_text(encoding='utf-8',errors='replace')
+        text=project_file(root,'SETTINGS.md').read_text(encoding='utf-8',errors='replace')
         zone=re.search(r'^### Project Time Zone\n(?:(?!\n#{2,3} ).)*?\*\*Value:\*\* ([^\n]+)',text,re.M|re.S)
         zone=zone.group(1).strip() if zone else 'Unknown'
         if zone=='UTC':return now.strftime('%Y-%m-%d %H:%M')
@@ -1006,13 +1210,13 @@ def surface_facts(role):
     return f"channel {named[0]}; role {row['title']}; read scope {'project' if hit[1] is None else ', '.join(hit[1])}."
 def declared_exit(role,head):
     """3.16: a declared non-Main role boots through Start-Auxiliary, never as Main. Nothing is written; the role gets its messaging
-    opening and its own surface row here, so it never opens _Config/PROJECT.md or _Axis/SURFACES.md for them."""
+    opening and its own surface row here, so it never opens the Project file or _Axis/SURFACES.md for them."""
     print(json.dumps(head));print(f'AUXILIARY: this session is declared {role}, not Main. Follow _Axis/Resources/Start-Auxiliary.md.')
-    try:project=banner_project((root/'_Config/PROJECT.md').read_text() if (root/'_Config/PROJECT.md').is_file() else '')
-    except (OSError,UnicodeError):project='Not set'
+    try:project=banner_project(project_file(root,'PROJECT.md').read_text() if project_file(root,'PROJECT.md').is_file() else '')
+    except (OSError,UnicodeError,ValueError):project='Not set'
     print('Your messaging opening: On WhatsApp, SMS and equivalent messaging channels, every message you send, including interim notes sent through a message tool, opens with the three lines; on terminals, progress notes get no frame. Your first message puts SID_ and your own Session ID on its first line and one blank line before them; an Observer, which has none, prints no SID_ line. The three lines, then one blank line:')
     print(channel_lines(short_role(role),project))
-    print('Your channel row: '+surface_facts(role)+' Use these lines; never open _Config/PROJECT.md or _Axis/SURFACES.md for them.')
+    print('Your channel row: '+surface_facts(role)+' Use these lines; never open _Instructions/PROJECT.md or _Axis/SURFACES.md for them.')
     sys.exit(3)
 # 3.16: a session the host declared for a role other than Main (--role, or the launcher's AXIS_ROLE) never starts as Main.
 declared=(o.role or os.environ.get('AXIS_ROLE','')).strip()
@@ -1046,10 +1250,10 @@ if named_surfaces:
     except Exception:held=True
     if held:stop('this surface needs a verified host declaration, which this host cannot supply, so strict chat service is unavailable here. Nothing was written','_Axis/Practices/Channels.md')
 if not o.finish_adoption:
-    # The look at the project files (3.22), before the merge status and the claim: a conflict stops here with nothing written and no lock left.
+    # The look at the project files, before the merge status and the claim: a conflict stops here with nothing written and no lock left.
     try:seen=config_look(root)
     except OSError as e:stop('the project files could not be inspected ('+type(e).__name__+')')
-    if seen['conflicts']:stop('the project files cannot move to _Config/: '+'; '.join(x['advice'] for x in seen['conflicts'])+'. Nothing was written; start again afterwards','_Axis/Resources/Move-Project-Files.md',config=seen)
+    if seen['conflicts']:stop('the project files cannot move to _Instructions/: '+'; '.join(x['advice'] for x in seen['conflicts'])+'. Nothing was written; start again afterwards','_Axis/Resources/Move-Project-Files.md',config=seen)
 merge_status=before_claim(R/'merge-project.py','--root',root,'status',operation='merge status check')
 if merge_status.get('status') not in ('clear','recovery'):stop('project merge state requires attention','_Axis/Practices/Merging.md',merge=merge_status)
 if o.finish_adoption:
@@ -1142,7 +1346,7 @@ try:
  replied=memo_replies()
  if replied:pending.append(f"read the replies in {len(replied)} memo(s) edited since their last update ({', '.join(replied[:3])}) under _Axis/Practices/Memos.md > Two-way memos and replies; report them in one line under the greeting and act only within that section's limits")
  waiting=inbox_items()
- if waiting:pending.append(f'file {len(waiting)} item(s) waiting in _Inbox/ under _Axis/Practices/Inbox.md, then report what went where in one line under the greeting; for an item delivered to a child project under a routing instruction in _Config/INSTRUCTIONS.md, run its ^^do in this same turn right after the greeting, without asking: that instruction is the user\'s standing request')
+ if waiting:pending.append(f'file {len(waiting)} item(s) waiting in _Inbox/ under _Axis/Practices/Inbox.md, then report what went where in one line under the greeting; for an item delivered to a child project under a routing instruction in _Instructions/GUIDANCE.md, run its ^^do in this same turn right after the greeting, without asking: that instruction is the user\'s standing request')
  if 'cloud-synced-folder' in (s.get('notices') or []):
      why=s.get('cloud_reason') or 'reason not recorded'
      notices.append(f'This folder looks cloud-synced ({why}), so agents here write one at a time. If it is really a local folder, say so and it will be corrected.')
@@ -1198,12 +1402,12 @@ try:
  if ix.get('outcome') not in (None,'clear'):notices.append('Task or Snapshot index mismatch; run ^refresh')
  locks=s.get('locks') or {}
  if locks.get('lock_dirs') or locks.get('timestamp_claims'):notices.append('Stale lock or claim directories found; recovery needs a quiet moment (^refresh)')
- proj=(root/'_Config/PROJECT.md').read_text() if (root/'_Config/PROJECT.md').is_file() else ''
- if instructions_unsorted():later.append('offer once to sort _Config/INSTRUCTIONS.md for helpers: raise one Follow-Up "Sort your Instructions for helpers" under _Axis/Practices/Followups.md that proposes which lines go under "For every agent" and which under "For only the Main Agent"; until User sorts it, helpers receive nothing from that file')
+ proj=(root/'_Instructions/PROJECT.md').read_text() if (root/'_Instructions/PROJECT.md').is_file() else ''
+ if instructions_unsorted():later.append('offer once to sort _Instructions/GUIDANCE.md for helpers: raise one Follow-Up "Sort your Guidance for helpers" under _Axis/Practices/Followups.md that proposes which lines go under "For every agent" and which under "For only the Main Agent"; until User sorts it, helpers receive nothing from that file')
  if 'axis:project-overlay:begin' in proj:pending.append('validate and activate the declared project overlay with _Axis/Resources/Load-Project-Overlay.md (confirm, then activate); its guidance applies only after that')
  ready=(root/'_Axis/Flags/project-ready');rv=ready.read_text().splitlines()[0].strip() if ready.exists() and ready.read_text().strip() else ''
  if not re.fullmatch(r'\d{4}(\.\d{2}){5}\.\d{3}Z',rv):pending.append('say "Your project needs to be set up." and follow _Axis/Resources/Start-Project.md')
- rf=re.search(r'^\*\*Value:\*\* (on|auto)\s*$',(root/'_Config/SETTINGS.md').read_text().split('### Remote Freshness',1)[-1].split('###',1)[0],re.M)
+ rf=re.search(r'^\*\*Value:\*\* (on|auto)\s*$',(root/'_Instructions/SETTINGS.md').read_text().split('### Remote Freshness',1)[-1].split('###',1)[0],re.M)
  if rf:
      # Check-Remote-Freshness.md, run here so that `auto` can bring the project up to date before the Agent reads it.
      # The helper bounds its own network calls; a suspected stall leaves freshness unverified, never blocks startup.
@@ -1224,7 +1428,7 @@ try:
  if nf:notices.append(f'This project is on a shared network folder ({nf}). Axis lets one agent write at a time here, because file locks proved unreliable on some network servers (_Axis/Resources/Lock-File.md > Shared Network Folders).')
  sg=secrets_guidance()
  if sg:notices.append(sg)
- cm=re.search(r'^\*\*Value:\*\* (\S+)\s*$',(root/'_Config/SETTINGS.md').read_text().split('### Context Management',1)[-1].split('###',1)[0],re.M) if '### Context Management' in (root/'_Config/SETTINGS.md').read_text() else None
+ cm=re.search(r'^\*\*Value:\*\* (\S+)\s*$',(root/'_Instructions/SETTINGS.md').read_text().split('### Context Management',1)[-1].split('###',1)[0],re.M) if '### Context Management' in (root/'_Instructions/SETTINGS.md').read_text() else None
  if cm and cm.group(1)=='Two-Pass':pending.append('Context Management is Two-Pass: read _Axis/Practices/Context.md and follow its Two-Pass section for every request')
  # Default Directive "Suggest a Context Method", applied mechanically at startup because the model is known here.
  cmv=cm.group(1) if cm and cm.group(1) in ('Default','Two-Pass') else 'Default';mid=o.model.lower()
@@ -1260,7 +1464,7 @@ try:
   import importlib.util as iu;spec=iu.spec_from_file_location('axis_status_brief',R/'status.py');brief=iu.module_from_spec(spec);spec.loader.exec_module(brief)
   for x in brief.due_lines(root,sid,startup=True):print(x)
  except Exception:pass  # Practices > Status > Daily brief; without status.py, Boot-Manual step 12 applies
- print('Before any answer other than the greeting or a requested exact reply: read _Axis/Resources/Load-Starting-Context.md (core rules), _Axis/Roles/Main.md, _Config/INSTRUCTIONS.md, _Config/MINDSET.md, _Config/DIRECTIVES.md, _Config/PLAN.md, _Config/TASKS.md, the newest Snapshots and the Notes index'+('; and: '+'; '.join(later) if later else '')+'.')
+ print('Before any answer other than the greeting or a requested exact reply: read _Axis/Resources/Load-Starting-Context.md (core rules), _Axis/Roles/Main.md, _Instructions/GUIDANCE.md, _Instructions/MINDSET.md, _Instructions/DIRECTIVES.md, _Instructions/PLAN.md, _Instructions/TASKS.md, the newest Snapshots and the Notes index'+('; and: '+'; '.join(later) if later else '')+'.')
  print(f'On every later turn, first run: python3 _Axis/Resources/turn.py --session {sid}')
  print('Reply frame, required on every reply that hands the turn back to the user, this one included (exceptions: _Axis/Rules/Speaking.md > Final response boundary): this reply opens with the SID_ line and the banner instead of the per-turn banner; every later reply starts with the per-turn banner, with nothing before it, not even a sentence; on WhatsApp, SMS and equivalent messaging channels open every message with the three lines instead (A X I S   W O R K F L O W, then your role, version and model, then the Project name, each at the left margin with nothing before it) followed by a blank line, without dividers; on terminals every reply ends with one blank line and the status line; on WhatsApp, SMS and equivalent discrete-message channels that already identify the turn, omit the status line; on terminals, progress notes get neither. The status line is "> /{folder}: (READY)", "> /{folder}: (READY) - Working in background..." while background work you started still runs, or "> /{folder}: (STOPPED)" when this session has ended or may not continue; turn.py hands you these lines filled in on every later turn. A later terminal reply looks like this (the fence only marks the example; never print the fence itself):')
  if o.interaction=='channel':

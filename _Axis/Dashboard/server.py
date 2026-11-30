@@ -25,16 +25,19 @@ from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
 
 # BEGIN GENERATED: project-files
-PROJECT_FILES=('PROJECT.md','PLAN.md','INITIATIVES.md','TASKS.md','INSTRUCTIONS.md','SETTINGS.md','MINDSET.md','DIRECTIVES.md')
+PROJECT_FILES=('PROJECT.md','PLAN.md','INITIATIVES.md','TASKS.md','GUIDANCE.md','SETTINGS.md','MINDSET.md','DIRECTIVES.md')
 def project_file(root,name):
-    """Path of project file NAME: in _Config/ once moved, in _Axis/ before. Two differing copies are an error, never a choice."""
+    """Path of project file NAME: in _Instructions/ once moved; before, in _Config/ or _Axis/, where GUIDANCE.md was
+    INSTRUCTIONS.md. Newest place first; two differing copies are an error, never a choice."""
     import pathlib
     if name not in PROJECT_FILES:raise ValueError('not a project file: '+str(name))
-    new=pathlib.Path(root)/'_Config'/name;old=pathlib.Path(root)/'_Axis'/name
-    if new.is_file() and old.is_file() and new.read_bytes()!=old.read_bytes():raise ValueError('project file differs between _Config and _Axis: '+name)
-    return new if new.is_file() or not old.is_file() else old
+    old='INSTRUCTIONS.md' if name=='GUIDANCE.md' else name;base=pathlib.Path(root)
+    places=[base/'_Instructions'/name,base/'_Config'/old,base/'_Axis'/old];found=[p for p in places if p.is_file()]
+    for p in found[1:]:
+        if p.read_bytes()!=found[0].read_bytes():raise ValueError('project file differs between '+found[0].relative_to(base).as_posix()+' and '+p.relative_to(base).as_posix()+': '+name)
+    return found[0] if found else places[0]
 def project_name(root,name):
-    """Project-relative name of project file NAME, by the same rule: `_Config/NAME` or `_Axis/NAME`."""
+    """Project-relative name of project file NAME, by the same rule: `_Instructions/NAME`, else its earlier place."""
     import pathlib
     return project_file(root,name).relative_to(pathlib.Path(root)).as_posix()
 # END GENERATED: project-files
@@ -76,8 +79,9 @@ AXIS_ROOT_FILES = {"CHANGELOG.md"}
 # Read-only documents the Dashboard menu and viewer open (2.02): the User Manual, Glossary, Specification,
 # Manifest and the Snapshot index. Product documentation and index records only; no Secrets or host files.
 AXIS_ROOT_FILES |= {"USERMANUAL.md", "HELPINDEX.md", "GLOSSARY.md", "SPECIFICATION.md", "MANIFEST.md", "SNAPSHOTS.md", "TEAMS.md", "MESSAGES.md", "JOBS.md", "SCHEDULES.md"}
-# The project files the Dashboard reads, served from _Config/ by exact name, never the folder: the Instructions,
-# Mindset and Directives stay outside the read contract.
+# The project files the Dashboard reads, served from _Instructions/ by exact name, never the folder: the Guidance,
+# Mindset and Directives stay outside the read contract. A request for the same name in _Config/ (a page loaded before
+# the move) is answered from the same place.
 CONFIG_FILES = {"PROJECT.md", "SETTINGS.md", "PLAN.md", "INITIATIVES.md", "TASKS.md"}
 DASHBOARD_FILES = {
     "index.html",
@@ -175,7 +179,7 @@ def is_allowed_file(parts: tuple[str, ...]) -> bool:
         return True
     if len(parts) == 2 and parts[0] == "_Axis" and parts[1] in AXIS_ROOT_FILES:
         return True
-    if len(parts) == 2 and parts[0] == "_Config" and parts[1] in CONFIG_FILES:
+    if len(parts) == 2 and parts[0] in ("_Instructions", "_Config") and parts[1] in CONFIG_FILES:
         return True
     if len(parts) == 3 and parts[:2] == ("_Axis", "Dashboard") and parts[2] in DASHBOARD_FILES:
         return True
@@ -207,12 +211,12 @@ def is_lock_directory(parts: tuple[str, ...]) -> bool:
     if not parts or not parts[-1].endswith(".lock"):
         return False
     parent = parts[:-1]
-    return parent in {(), ("_Axis",), ("_Config",)} or is_record_directory(parent)
+    return parent in {(), ("_Axis",), ("_Instructions",)} or is_record_directory(parent)
 
 
 def is_browsable_directory(parts: tuple[str, ...]) -> bool:
     if message_record_directory(parts) or parts in {('_Axis','Messages','Teams'),('_Axis','Messages','Archive'),('_Axis','Messages','Archive','Teams')}:return True
-    if parts in {(), ("_Axis",), ("_Config",)} or is_record_directory(parts):
+    if parts in {(), ("_Axis",), ("_Instructions",)} or is_record_directory(parts):
         return True
     if parts == ("_Axis", "Dashboard"):
         return True
@@ -253,8 +257,8 @@ def is_allowed_file_for_root(root: Path, parts: tuple[str, ...]) -> bool:
 
 
 def project_file_parts(root: Path, parts: tuple[str, ...]) -> tuple[str, ...]:
-    """Where a served project file is: until the first start after an update has moved it, still in _Axis/."""
-    if len(parts) == 2 and parts[0] == "_Config" and parts[1] in CONFIG_FILES:
+    """Where a served project file is: until the first start after an update has moved it, still in _Config/ or _Axis/."""
+    if len(parts) == 2 and parts[0] in ("_Instructions", "_Config") and parts[1] in CONFIG_FILES:
         return project_file(root, parts[1]).parts[-2:]
     return parts
 

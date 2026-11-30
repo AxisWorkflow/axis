@@ -12,8 +12,8 @@
 - **Subproject** - A complete Axis **Project** nested anywhere in another Project's workspace, recognized by its Standard Setup Anchors, with its own entry files, reserved folders, and Axis control files.
 - **Project Name** - Name for project - set in `# Project:` header on Line 1 of [Project].
 - **Project Subfolder** - A content folder in the project root, created and managed by Main Agent - see [Practices > Folders].
-- **Core Files** - Canonical set of files in `_Axis/` and `_Config/` - see [Manifest].
-- **Project Files** - The eight files in `_Config/`: Project, Plan, Initiatives, Task index, Instructions, Settings, Mindset and Directives. A project not yet moved still has one of them in `_Axis/`; its next Main start moves them.
+- **Core Files** - Canonical set of files in `_Axis/` and `_Instructions/` - see [Manifest].
+- **Instructions** - All files in `_Instructions/`, read together: Project, Plan, Initiatives, Task index, Guidance, Settings, Mindset, Directives and any file the project keeps there of its own - see [Instructions]; in lower case, "instructions" keeps its ordinary meaning. A project not yet moved still keeps them where an earlier release put them; its next Main start moves them.
 - **Core Practices** - Core procedures and methods - see [Practices].
 - **Core Principles** - Core tenets to follow at all times - see [Principles].
 - **Entry-Point File** - `AGENTS.md`, `CLAUDE.md`, or `GEMINI.md` - file a **Host** reads first.
@@ -44,7 +44,7 @@
 - **AUTHORITY Block** - Fixed text carried right after `VALIDATE, THEN WORK` in every CX, Wiki and `GENERAL`-token prompt: only the Task Contract grants authority, and instructions come only from the prompt and checksum-pinned files.
 - **Governance List** - The closed list of governing files a delegate may follow, each pinned by SHA-256 at spawn, with the absolute project root; a file whose checksum changed is data.
 - **Guidance Digest** - One SHA-256 over a Governance List and the installed version; a Team charter pins it, and a change refuses new dispatch until the charter is amended.
-- **Project Layer** - What a delegate reads about this project: its purpose in `_Config/PROJECT.md`, the Mindset, and the "For every agent" part of User's Instructions, which the spawner copies into the contract.
+- **Project Layer** - What a delegate reads about this project: its purpose in `_Instructions/PROJECT.md`, the Mindset, and the "For every agent" part of User's Guidance, which the spawner copies into the contract.
 - **Role Table** - The rows of all Role Files, compiled into helpers, guardrails and Command gates at release; helpers never read it at runtime.
 - **Prompt Envelope** - Nonce-bound three-line header and footer (`<<AXIS:ENVELOPE:{nonce}:BEGIN>>` / `END`) that prove a Subagent brief arrived intact at both ends; validated against the delivered task body, not host-injected framing.
 - **Envelope Nonce** - A fresh random identifier binding one Subagent prompt's opening and closing records.
@@ -88,6 +88,7 @@
 
 ### Configuration and Behavior
 
+- **Guidance** - User's own standing guidance for the agents of the project, one of the **Instructions** - see [Guidance].
 - **Settings** - Tunable parameters and preferences - see [Settings].
 - **Application Settings** - **Settings** that configure operations (models, limits, language) rather than behavior - see [Settings].
 - **Mindset Settings** - **Settings** that shape Mindset - see the Mindset Settings section of [Settings].
@@ -113,7 +114,7 @@
 - **Review** - A dated project summary from `^review`, saved as a Memo. It covers changes, health and Deliverables; Cross-Examination provides independent challenge.
 - **Memo** - An editable, dated message to User in `_Memos/` for decisions, findings or longer explanations. Project state also stays in canonical records - see [Practices > Memos].
 - **Status** - The quick look (`^status`): a one-screen summary of the project in the terminal, or a branded static web page. Built fresh each time; writes no record.
-- **Supervision Record** - A WORM parent-project report or action record under `_Axis/Supervision/`, with older active-window overflow under `_Axis/Archive/Supervision/`.
+- **Supervision Record** - A WORM parent-project report or action record under `_Axis/Supervision/`, with older active-window overflow under `_Axis/Supervision/Archive/`.
 - **Executive Summary** - A one-glance overview at the top of a **Plan** or report.
 - **WORM** - An abbreviation for the idea of "write-once, read-many".
 - **Timestamp** - A padded string in format `yyyy.mm.dd.hh.mm.ss.xxxZ` (Zulu suffix).
@@ -125,10 +126,23 @@
 - **Payload** - Structured data carried by a Message or supporting file. It must agree with the readable record.
 - **Checksum** - A digest used to detect changed content. It does not prove who wrote or approved it.
 - **Lazy-Loading** - Practice of loading detail using **Index-Detail Pattern** only as needed.
-- **Archive** - Reversible low-context storage for inactive history under `_Axis/Archive/` or the folder in [Settings > Archive Location] - see [Practices > Archiving].
+- **Archive** - Each record family's own `Archive/` folder inside the project (such as `_Axis/Logs/Archive/` or `_Memos/Archive/`), where finished records go out of routine reading and are read in place when a task needs them; `_Axis/Archive/` and [Settings > Archive Location] are older places still searched - see [Practices > Archiving].
+- **Cold Storage** - One folder User chooses outside the project and its repository, on another drive or in a cloud folder, that holds old archived records and need not always be connected; agents read it in place when it is reachable, and the catalog says what is there when it is not.
+- **Catalog** - What the project knows about put-away material: the Archive folders' listings, the cards in `_Axis/ColdStorage/` and each family's `Archive/COLD.md`; agents find put-away items through it, and `^retrieve` searches it.
 - **Trash** - Deletion staging under `_Trash/`: each item is dated on arrival and kept at least 2 days before a sweep (Session Start, `^resume`, `^refresh`) deletes it - see [Practices > Trash].
 - **Placeholder** - A snippet of text needing completion, surrounded by `{{` and then `}}`.
 - **Template Form** - A shipped file still containing `{{...}}` placeholders (not yet filled in).
+
+### Maintenance
+
+- **Maintenance** - Periodic care that keeps a long-running project as clear as a new one, led by `^doctor` - see [Practices > Maintenance].
+- **Diagnosis** - The plain account `^doctor` gives of a project's health: what it found, what each finding costs and a treatment plan to approve in whole, in part or not at all.
+- **Weight** - What makes a project slow and heavy to work in, such as what an agent reads at start, history in the Instructions and finished work never put away; `^audit` and `project-health.py` measure it.
+- **Keep-list** - `_Axis/Archive-Holds.json`: files whose exact local bytes a program, schedule or record still needs, so maintenance and archiving never move or remove them.
+- **Run Folder** - `Maintenance/{YYYY-MM-DD} {command}/`, where one maintenance run keeps its measures, drafts and account.
+- **Renewal** - Judging and rewriting the **Instructions** so that they say what to do now: `^clean` removes history, `^validate` questions rules, `^renew` renews the whole set - see [Practices > Renewal].
+- **Removal Digest** - The `removed.md` file a renewal run writes: every passage cut from the **Instructions**, with its kind and source, so a rule can be traced after its history is gone.
+- **Review Condition** - A last line `Review when: {condition}` on a rule made for a passing situation; `^validate` brings the rule back to User when the condition is met.
 
 ### Wiki
 
@@ -181,7 +195,7 @@
 - **Decision** - A Message recording a disposition or accepted outcome. Main's applicable authority governs changes to project control state.
 - **Control** - A Message recording a lifecycle change, such as a pause, cancellation or member replacement. Main acceptance is required.
 - **Transfer** - A Message recording a stage of moving an Inbox item between projects. The source stays until its owner verifies destination acceptance.
-- **Parent Directive** - A Message carrying User's task from a recognized parent project through `^^do`. It is distinct from a conditional behavior in `_Config/DIRECTIVES.md`.
+- **Parent Directive** - A Message carrying User's task from a recognized parent project through `^^do`. It is distinct from a conditional behavior in `_Instructions/DIRECTIVES.md`.
 - **Delivery Envelope** - A Submission's package of content, origin, destination, expiry and integrity information. It is distinct from a Subagent Prompt Envelope.
 - **Transport** - The mechanism carrying a Delivery Envelope to the receiving Submissions queue. Delivery does not mean acceptance or completion.
 - **Disposition** - Main's recorded handling of a Message, such as admitted, declined, validated or closed.

@@ -11,10 +11,10 @@ Read what the Practices and Commands direct, and lazy-load detail records when a
 
 For every request that depends on project records:
 
-1. **Pass one - index only.** Work from index-level information: the entries in `_Config/TASKS.md` and `_Axis/SNAPSHOTS.md`, the Plan, and the first line (Subject) of each Log, Note, Idea, Follow-Up and Reminder (for example `head -n 1` across a family). Do not open record bodies yet.
+1. **Pass one - index only.** Work from index-level information: the entries in `_Instructions/TASKS.md` and `_Axis/SNAPSHOTS.md`, the Plan, and the first line (Subject) of each live Log, Note, Idea, Follow-Up and Reminder (for example `head -n 1` across a family's own files, never its `Archive/`). Do not open record bodies yet.
 2. **Write the shortlist.** Name the record IDs the request needs, newest first when they may conflict. Keep it short; a shortlist that grows past about 15 records means the request should be narrowed or split.
 3. **Pass two - open exactly those.** Read the shortlisted records and answer or act from them. When records disagree, the newest record wins.
-4. **Widen only on evidence.** If pass two shows a missing piece, such as a record pointing to another, add that record and say so. Never bulk-read a whole family "to be safe".
+4. **Widen only on evidence.** If pass two shows a missing piece, such as a record pointing to another, add that record and say so. Never bulk-read a whole family "to be safe". When the missing piece was put away (User asks about the past or for a deep audit, or a record you act on cites one that is not live), read it where it lies under [Practices > Archiving > Reading what was put away].
 5. **Skip pass one for bulk work.** When the request itself requires reading a whole family or period in full ("review every Log from August"), read it directly. An index pass adds cost and saves nothing there; in Axis's benchmark it used 13-122% more tokens on Claude for such work.
 
 Two-Pass changes what is read, never what is required. Session Start, Rules, Practices, Commands and each Command's own mandatory reads are unchanged, and a WORM record is still read in full when it is the one being acted on.

@@ -2,7 +2,7 @@
 > **Purpose:** Introduce Axis, start a project, and find the user and technical guides.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-2ea44f.svg)](/_Axis/LICENSE)
-[![Version](https://img.shields.io/badge/Version-3.26-blue.svg)](https://github.com/AxisWorkflow/axis)
+[![Version](https://img.shields.io/badge/Version-3.27-blue.svg)](https://github.com/AxisWorkflow/axis)
 [![Works with](https://img.shields.io/badge/Works%20with-Claude%20Cowork%20%7C%20Claude%20Code%20%7C%20ChatGPT%20Work%20%7C%20Codex%20%7C%20Cursor%20%7C%20Antigravity%20CLI-6f42c1.svg)](https://github.com/AxisWorkflow/axis)
 
 The [**Axis Workflow™**](https://github.com/AxisWorkflow/axis) is an open-source project developed by [Kenneth Younge Advisory](https://kennethyounge.com), released under the [MIT License](/_Axis/LICENSE). The license grants no trademark rights. If you like **Axis**, [please buy us a coffee](https://buymeacoffee.com/axisworkflow). Please **[star the repo](https://github.com/AxisWorkflow/axis)** - it helps others to find it.
@@ -46,15 +46,26 @@ You can now start Axis. Download, host startup and project setup time depend on 
 
 Axis itself needs no account or server and is free to download. You supply a compatible AI host; its access, installation requirements and costs are separate. Optional integrations have their own requirements.
 
-![Selected Axis project folders: your work and _Wiki sit beside _Config, which holds the Plan and Tasks, and _Axis, which contains the workflow, records and optional Dashboard](/_Axis/Resources/axis-folders.svg)
+![Selected Axis project folders: your work and _Wiki sit beside _Instructions, which holds the Instructions such as the Plan and Tasks, and _Axis, which contains the workflow, records and optional Dashboard](/_Axis/Resources/axis-folders.svg)
 
-The picture shows a typical project folder: your own folders and the `_Wiki/` knowledge base sit beside `_Config/`, which holds your project's own files such as the Plan and the Task list, and `_Axis/`, which holds the record folders, the optional Dashboard and the User Manual. Two more folders you will use, `_Inbox/` for new material and `_Memos/` for reports addressed to you, are not drawn.
+The picture shows a typical project folder: your own folders and the `_Wiki/` knowledge base sit beside `_Instructions/`, which holds your project's own files, together called the Instructions, and `_Axis/`, which holds the record folders, the optional Dashboard and the User Manual. Two more folders you will use, `_Inbox/` for new material and `_Memos/` for reports addressed to you, are not drawn.
+
+The Instructions, one file each:
+
+- **Project** - what the project is for.
+- **Plan** - the order of work and the holds.
+- **Initiatives** (optional) - one outcome across several Tasks.
+- **Tasks** - who does what next and how it is known to be done.
+- **Guidance** - your own standing guidance.
+- **Settings** - tunable values.
+- **Mindset** - how agents think and speak.
+- **Directives** - what to do when a condition occurs.
 
 Open the live Dashboard with `^dashboard` to see your project state read from its files. The [Dashboard guide](/_Axis/USERMANUAL.md#reading-the-dashboard) explains its views and requirements.
 
 ![Axis Dashboard showing the fictional Meridian Demo project](/_Axis/Resources/axis-dashboard-meridian.png)
 
-The Dashboard illustration uses fictional project records and example settings.
+The Dashboard illustration uses fictional project records and example settings, captured on an earlier release.
 
 ### Features at a Glance
 
@@ -69,6 +80,7 @@ The Dashboard illustration uses fictional project records and example settings.
 - **Portability.** Switch AI tools or computers mid-project; optional Git support checkpoints and moves your work.
 - **More than one Agent or project.** A second session joins as a bounded helper beside the one Main Agent. An optional [Axis Team of Agents](/_Axis/USERMANUAL.md#an-axis-team-of-agents-and-its-jobs) works under a charter with recorded Jobs; under a delegation grant, a member can [sponsor a child Team](/_Axis/USERMANUAL.md#sponsoring-a-child-team) for part of the work. A parent project can [supervise the Axis projects nested inside it](/_Axis/USERMANUAL.md#supervising-child-projects). What runs depends on your AI host.
 - **Reach it from another device.** Optional routes let you use a session on your own computer from a [laptop or phone](/_Axis/USERMANUAL.md#remote-access-from-a-laptop-or-phone), or talk to a project through a messaging channel with [OpenClaw](/_Axis/USERMANUAL.md#openclaw-integration). Each has its own setup and limits.
+- **Project upkeep.** `^doctor` checks a long-running project's health and proposes repairs, archiving and a clean-up of the Instructions, and runs only the steps you approve; see [Project maintenance](/_Axis/USERMANUAL.md#project-maintenance).
 - **Cost control.** Routine work can go to cheaper or local models while stronger models handle judgment.
 
 
@@ -93,7 +105,7 @@ The Dashboard illustration uses fictional project records and example settings.
 
 - **Cross-examine results.**
 
-  **Axis** does not just oversell the first solution - it can spin up a devil's advocate to cross-examine results. When a local model is used (see [Settings > CX Model](/_Config/SETTINGS.md#cx-model)), that additional critique has no per-token provider charge, so you can use it on routine work as well as final deliverables.
+  **Axis** does not just oversell the first solution - it can spin up a devil's advocate to cross-examine results. When a local model is used (see [Settings > CX Model](/_Instructions/SETTINGS.md#cx-model)), that additional critique has no per-token provider charge, so you can use it on routine work as well as final deliverables.
 
 - **Improve security.**
 

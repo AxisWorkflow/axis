@@ -42,7 +42,7 @@ from pathlib import Path,PurePosixPath
 # BEGIN GENERATED: role-table
 # Compiled from _Axis/Roles/ at release; edit the role files, never this region.
 ROLE_TABLE=(
-    {'name': 'Main', 'cls': 'session', 'subject': 'Main: session', 'match': 'exact', 'shape': 'exact4', 'created_by': 'claim', 'exclusive': True, 'version_bound': True, 'reply_frame': True, 'blocks_save': False, 'survey': None, 'survey_key': None, 'notice': None, 'issuer': 'main', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': None, 'guard': None, 'reference_word': 'Main', 'log_by': 'Main Agent', 'title': 'Main Agent', 'plural': 'Main Agents', 'short': 'Main', 'article': 'the', 'serves': 'User', 'file': 'Main', 'families': 'all', 'recovery': ('@core', '@role', '_Config/INSTRUCTIONS.md', '_Config/MINDSET.md', '_Config/DIRECTIVES.md', '@overlay', '@state')},
+    {'name': 'Main', 'cls': 'session', 'subject': 'Main: session', 'match': 'exact', 'shape': 'exact4', 'created_by': 'claim', 'exclusive': True, 'version_bound': True, 'reply_frame': True, 'blocks_save': False, 'survey': None, 'survey_key': None, 'notice': None, 'issuer': 'main', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': None, 'guard': None, 'reference_word': 'Main', 'log_by': 'Main Agent', 'title': 'Main Agent', 'plural': 'Main Agents', 'short': 'Main', 'article': 'the', 'serves': 'User', 'file': 'Main', 'families': 'all', 'recovery': ('@core', '@role', '_Instructions/GUIDANCE.md', '_Instructions/MINDSET.md', '_Instructions/DIRECTIVES.md', '@overlay', '@state')},
     {'name': 'Auxiliary', 'cls': 'session', 'subject': 'Auxiliary: ', 'match': 'prefix', 'shape': 'single-session-line', 'created_by': 'helper', 'exclusive': False, 'version_bound': True, 'reply_frame': True, 'blocks_save': False, 'survey': 'list', 'survey_key': 'fresh_auxiliary', 'notice': 'An Auxiliary Agent is serving this project ({id}).', 'issuer': 'worker', 'proposal_owner': True, 'proposal_issuer': 'auxiliary', 'submit_schema': 'axis.external-submission/v1', 'guard': {'config_key': 'externalAgents', 'flag': '--external', 'block_spawn': True, 'new_files': ('subfolders', '_Axis/Submissions/', '_Temp/')}, 'reference_word': 'Auxiliary', 'log_by': 'Auxiliary Agent', 'title': 'Auxiliary Agent', 'plural': 'Auxiliary Agents', 'short': 'Auxiliary', 'article': 'an', 'serves': 'User', 'file': 'Auxiliary', 'families': ('Ideas', 'Logs', 'Notes'), 'recovery': ('@core', '@role', '_Axis/Practices/Agents.md > Auxiliary Agent', '@state')},
     {'name': 'Assistant', 'cls': 'session', 'subject': 'Assistant: ', 'match': 'prefix', 'shape': 'single-session-line', 'created_by': 'helper', 'exclusive': False, 'version_bound': True, 'reply_frame': True, 'blocks_save': False, 'survey': 'list', 'survey_key': 'fresh_assistant', 'notice': 'An Assistant is serving this project ({id}).', 'issuer': 'worker', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': 'axis.external-submission/v1', 'guard': {'config_key': 'assistantAgents', 'flag': None, 'block_spawn': False, 'new_files': ('subfolders', '_Axis/Submissions/', '_Temp/')}, 'reference_word': 'Assistant', 'log_by': 'Assistant', 'title': 'Assistant', 'plural': 'Assistants', 'short': 'Assistant', 'article': 'an', 'serves': 'User', 'file': 'Assistant', 'families': ('Ideas', 'Logs', 'Notes'), 'recovery': ('@core', '@role', '@state')},
     {'name': 'GroupAgent', 'cls': 'session', 'subject': 'Group Agent: ', 'match': 'prefix', 'shape': 'single-session-line', 'created_by': 'helper', 'exclusive': False, 'version_bound': True, 'reply_frame': True, 'blocks_save': False, 'survey': 'list', 'survey_key': 'fresh_groupagent', 'notice': 'An Assistant on a shared channel is serving this project ({id}).', 'issuer': 'worker', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': 'axis.external-submission/v1', 'guard': {'config_key': 'groupAgents', 'flag': None, 'block_spawn': True, 'new_files': ('subfolders', '_Axis/Submissions/', '_Temp/')}, 'reference_word': 'GroupAgent', 'log_by': 'Assistant', 'title': 'Assistant on a shared channel', 'plural': 'Assistants on shared channels', 'short': 'Assistant', 'article': 'an', 'serves': 'User and named participants', 'file': 'Assistant', 'families': ('Ideas', 'Logs', 'Notes'), 'recovery': ('@core', '@role', '@state')},
@@ -65,16 +65,19 @@ ROLE_LEDGER={'issuers': ('auxiliary', 'external', 'main', 'worker'), 'submission
 SESSION_WORD=re.compile(r'(session|'+'|'.join(sorted({re.escape(w) for r in ROLE_TABLE if r['cls']=='session' for w in (r['reference_word'],r['title'])}|{re.escape(o.rstrip(':')) for o,_ in ROLE_LEDGER['proposal_owners']}|{re.escape(w) for w in ROLE_LEDGER['log_by']}))+r'|e\.g\.)\W{0,4}$',re.I)
 
 # BEGIN GENERATED: project-files
-PROJECT_FILES=('PROJECT.md','PLAN.md','INITIATIVES.md','TASKS.md','INSTRUCTIONS.md','SETTINGS.md','MINDSET.md','DIRECTIVES.md')
+PROJECT_FILES=('PROJECT.md','PLAN.md','INITIATIVES.md','TASKS.md','GUIDANCE.md','SETTINGS.md','MINDSET.md','DIRECTIVES.md')
 def project_file(root,name):
-    """Path of project file NAME: in _Config/ once moved, in _Axis/ before. Two differing copies are an error, never a choice."""
+    """Path of project file NAME: in _Instructions/ once moved; before, in _Config/ or _Axis/, where GUIDANCE.md was
+    INSTRUCTIONS.md. Newest place first; two differing copies are an error, never a choice."""
     import pathlib
     if name not in PROJECT_FILES:raise ValueError('not a project file: '+str(name))
-    new=pathlib.Path(root)/'_Config'/name;old=pathlib.Path(root)/'_Axis'/name
-    if new.is_file() and old.is_file() and new.read_bytes()!=old.read_bytes():raise ValueError('project file differs between _Config and _Axis: '+name)
-    return new if new.is_file() or not old.is_file() else old
+    old='INSTRUCTIONS.md' if name=='GUIDANCE.md' else name;base=pathlib.Path(root)
+    places=[base/'_Instructions'/name,base/'_Config'/old,base/'_Axis'/old];found=[p for p in places if p.is_file()]
+    for p in found[1:]:
+        if p.read_bytes()!=found[0].read_bytes():raise ValueError('project file differs between '+found[0].relative_to(base).as_posix()+' and '+p.relative_to(base).as_posix()+': '+name)
+    return found[0] if found else places[0]
 def project_name(root,name):
-    """Project-relative name of project file NAME, by the same rule: `_Config/NAME` or `_Axis/NAME`."""
+    """Project-relative name of project file NAME, by the same rule: `_Instructions/NAME`, else its earlier place."""
     import pathlib
     return project_file(root,name).relative_to(pathlib.Path(root)).as_posix()
 # END GENERATED: project-files
@@ -245,10 +248,15 @@ def harmonization_exempt(root,added):
     return allowed
 
 RECONCILABLE=('_Axis/PLAN.md','_Axis/INITIATIVES.md','_Axis/TASKS.md','_Axis/SNAPSHOTS.md','_Axis/PROJECT.md','_Axis/SETTINGS.md','_Axis/MINDSET.md','_Axis/DIRECTIVES.md','_Axis/ENVIRONMENT.md',
-              '_Config/PLAN.md','_Config/INITIATIVES.md','_Config/TASKS.md','_Config/PROJECT.md','_Config/SETTINGS.md','_Config/MINDSET.md','_Config/DIRECTIVES.md')
-# The eight project files moved from _Axis/ to _Config/ in 3.22: a fixed table, never a record a project can write.
-CONFIG_ALIAS={'_Axis/'+n:'_Config/'+n for n in PROJECT_FILES}
-CONFIG_SOURCE={new:old for old,new in CONFIG_ALIAS.items()}
+              '_Config/PLAN.md','_Config/INITIATIVES.md','_Config/TASKS.md','_Config/PROJECT.md','_Config/SETTINGS.md','_Config/MINDSET.md','_Config/DIRECTIVES.md',
+              '_Instructions/PLAN.md','_Instructions/INITIATIVES.md','_Instructions/TASKS.md','_Instructions/PROJECT.md','_Instructions/SETTINGS.md','_Instructions/MINDSET.md','_Instructions/DIRECTIVES.md')
+# The places of the eight project files, newest first: _Instructions/, then _Config/ (3.22 to 3.26) and _Axis/ (before
+# 3.22), where GUIDANCE.md was INSTRUCTIONS.md. A fixed table, never a record a project can write.
+CONFIG_PLACES={n:('_Instructions/'+n,)+tuple(f+'/'+('INSTRUCTIONS.md' if n=='GUIDANCE.md' else n) for f in ('_Config','_Axis')) for n in PROJECT_FILES}
+# An earlier place and the later places its file may have moved to, newest first.
+CONFIG_ALIAS={places[i]:places[:i] for places in CONFIG_PLACES.values() for i in (1,2)}
+# A later place and the earlier places its file may have come from, newest first.
+CONFIG_SOURCE={places[i]:places[i+1:] for places in CONFIG_PLACES.values() for i in (0,1)}
 
 def reconcilable(path):
     parts=path.split('/') if isinstance(path,str) else []
@@ -541,7 +549,8 @@ NEAR=re.compile(r'(?<![\w.])\d{4}\.\d{2}\.\d{2}\.\d{2}[0-9A-Za-z.:*?]*')
 SCOPE=['_Axis/Logs','_Axis/Snapshots','_Axis/Tasks','_Axis/Followups','_Axis/Reminders','_Axis/Notes','_Axis/Ideas','_Axis/CX','_Axis/Audit',
        '_Axis/Reviews','_Axis/Supervision','_Axis/Teams','_Axis/Messages','_Axis/Jobs','_Axis/Schedules','_Axis/TEAMS.md','_Axis/MESSAGES.md','_Axis/JOBS.md','_Axis/SCHEDULES.md','_Axis/TASKS.md','_Axis/SNAPSHOTS.md','_Axis/PLAN.md','_Axis/INITIATIVES.md',
        '_Axis/PROJECT.md','_Axis/INSTRUCTIONS.md','_Memos',
-       '_Config/TASKS.md','_Config/PLAN.md','_Config/INITIATIVES.md','_Config/PROJECT.md','_Config/INSTRUCTIONS.md']
+       '_Config/TASKS.md','_Config/PLAN.md','_Config/INITIATIVES.md','_Config/PROJECT.md','_Config/INSTRUCTIONS.md',
+       '_Instructions/TASKS.md','_Instructions/PLAN.md','_Instructions/INITIATIVES.md','_Instructions/PROJECT.md','_Instructions/GUIDANCE.md']
 LINK=re.compile(r'\[[^\]\n]*\]\(([^)\s]+)\)')
 VALUE=re.compile(r'^\s*(?:[-*]\s*)?(?:\*\*)?(created|updated|completed|cancelled|raised|resolved|reviewed|verified|released|compiled|due-at|started|generated|when|date|at|time)(?:\*\*)?:',re.I)
 
@@ -760,6 +769,8 @@ def reference_history(root,known,names,reader,paths,revision=None):
         if not verified:continue
         history.setdefault(src,set()).add(dst)
     names['__history__']={src:next(iter(dst)) for src,dst in history.items() if len(dst)==1}
+    # An earlier place of a project file aliases only while its file is in this view at the receipt's target.
+    names['__history__']={src:dst for src,dst in names['__history__'].items() if src not in CONFIG_ALIAS or reader(dst) is not None}
     for src in names['__history__']:known.update(IDENT.findall(Path(src).name))
 
 def staged_receipts(root,kind):
@@ -777,7 +788,7 @@ def standing_authority(root,authority,user_words):
     """A standing User instruction cited by an override: a committed record where User instructions live, unchanged in
     this commit, quoting the words. It is review evidence, not proof that User wrote them."""
     if not isinstance(authority,dict) or set(authority)!={'record','sha256'} or not _safe_relative(authority['record']):return False
-    if not (authority['record'] in ('_Axis/INSTRUCTIONS.md','_Config/INSTRUCTIONS.md') or re.fullmatch(r'_Axis/(?:Archive/)?(?:Logs|Notes)/(?:Archive/)?'+IDENT.pattern+r'\.md',authority['record'])):return False
+    if not (authority['record'] in ('_Axis/INSTRUCTIONS.md','_Config/INSTRUCTIONS.md','_Instructions/GUIDANCE.md') or re.fullmatch(r'_Axis/(?:Archive/)?(?:Logs|Notes)/(?:Archive/)?'+IDENT.pattern+r'\.md',authority['record'])):return False
     head=git(root,'show','HEAD:'+authority['record']);staged=git(root,'show',':'+authority['record'])
     if head is None or staged!=head or hashlib.sha256(head).hexdigest()!=authority['sha256']:return False
     words=' '.join(user_words.split())
@@ -829,16 +840,17 @@ class SettingsError(ExceptionsError):
     """Two differing copies of the Settings in one place the check reads; it never chooses between them."""
 
 def view_settings(reader):
-    """The Settings of one Git view: `_Config/SETTINGS.md` when the view has it, else `_Axis/SETTINGS.md`; None when it
+    """The Settings of one Git view: at the newest of `_Instructions/`, `_Config/` and `_Axis/` that has them; None when it
     has neither. Two differing copies in one view refuse the check."""
-    new,old=reader('_Config/SETTINGS.md'),reader('_Axis/SETTINGS.md')
-    if new is not None and old is not None and new!=old:raise SettingsError('_Config/SETTINGS.md and _Axis/SETTINGS.md differ in this view; keep one copy')
-    return old if new is None else new
+    found=[(rel,data) for rel in CONFIG_PLACES['SETTINGS.md'] for data in [reader(rel)] if data is not None]
+    for rel,data in found[1:]:
+        if data!=found[0][1]:raise SettingsError(found[0][0]+' and '+rel+' differ in this view; keep one copy')
+    return found[0][1] if found else None
 
 def archive_root(root,text=None,allow_missing=False):
     if text is None:
         try:settings=project_file(root,'SETTINGS.md')
-        except ValueError:raise SettingsError('_Config/SETTINGS.md and _Axis/SETTINGS.md differ; keep one copy') from None
+        except ValueError as error:raise SettingsError(str(error)+'; keep one copy') from None
         try:text=settings.read_text(encoding='utf-8')
         except OSError:return None
     m=re.search(r'^### Archive Location\s*$.*?^\*\*Value:\*\*\s*(.+?)\s*$',text,re.M|re.S)
@@ -910,7 +922,8 @@ def context(root,scopes,with_archive):
     logs += [p.relative_to(root).as_posix() for base in (root/'_Axis/Archive/Logs',root/'_Axis/Logs/Archive') for p in base.glob('*.md')]
     reference_history(root,known,names,lambda p:_working_source(root,p),logs)
     # Built-in alias: only while the old file is absent and the new one is a plain file.
-    names['__config__']={old:new for old,new in CONFIG_ALIAS.items() if not os.path.lexists(root/old) and not (root/'_Config').is_symlink() and (root/new).is_file() and not (root/new).is_symlink()}
+    names['__config__']={old:new for old,later in CONFIG_ALIAS.items() if not os.path.lexists(root/old)
+                         for new in [next((x for x in later if not (root/x.split('/')[0]).is_symlink() and (root/x).is_file() and not (root/x).is_symlink()),None)] if new}
     cold_references(known,names,lambda p:_working_source(root,p),[p.relative_to(root).as_posix() for p in (root/'_Axis/ColdStorage').glob('*.md')])
     return arch,known,names,texts
 
@@ -948,7 +961,8 @@ def snapshot_context(root,revision):
         except ValueError:return path.exists()
         return rel in present
     reference_history(root,known,names,reader,entries,revision)
-    names['__config__']={old:new for old,new in CONFIG_ALIAS.items() if old not in entries and entries.get(new,('',''))[0] in ('100644','100755')}
+    names['__config__']={old:new for old,later in CONFIG_ALIAS.items() if old not in entries
+                         for new in [next((x for x in later if entries.get(x,('',''))[0] in ('100644','100755')),None)] if new}
     cold_references(known,names,reader,entries)
     return arch,known,names,texts,reader,exists
 
@@ -963,8 +977,8 @@ def coordination_metadata_lines(text,rel):
 
 WARNING_KINDS={'EXTERNAL-LINK','HISTORICAL-LINK'}
 ANCHORS=('AGENTS.md','CLAUDE.md','GEMINI.md','_Axis/MANIFEST.md','_Axis/PRACTICES.md','_Axis/RULES.md','_Temp')
-# A nested project keeps its brief in _Config/ once moved and in _Axis/ before; the folder _Config/ is no anchor.
-BRIEFS=('_Config/PROJECT.md','_Axis/PROJECT.md')
+# A nested project keeps its brief in _Instructions/ once moved, and in _Config/ or _Axis/ before; neither folder is an anchor.
+BRIEFS=('_Instructions/PROJECT.md','_Config/PROJECT.md','_Axis/PROJECT.md')
 
 def foreign_link(root,f,target,exists=None):
     from urllib.parse import unquote
@@ -1142,9 +1156,10 @@ def links_staged(root):
             n+=1;f=root/rel;head=head_view[4](rel) if head_view else None;before={};hrel=rel
             # A newly moved file or removed identical old twin carries the old layout's finding baseline.
             if head_view and rel in CONFIG_SOURCE:
-                oldrel=CONFIG_SOURCE[rel];oldhead=head_view[4](oldrel)
-                if oldhead is not None and (head is None or (head==oldhead and reader(oldrel) is None)):
-                    head=oldhead;hrel=oldrel
+                for oldrel in CONFIG_SOURCE[rel]:
+                    oldhead=head_view[4](oldrel)
+                    if oldhead is not None and (head is None or (head==oldhead and reader(oldrel) is None)):
+                        head=oldhead;hrel=oldrel;break
             hf=root/hrel;key=(lambda file,k,d:moved_finding_key(root,file,k,d)) if hrel!=rel else (lambda file,k,d:(k,d))
             if head is not None and head_valid:
                 ha,hk,hn,_,_,he=head_view

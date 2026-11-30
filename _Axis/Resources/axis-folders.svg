@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="760" height="572" viewBox="0 0 760 572" role="img" aria-labelledby="t d">
 <title id="t">An Axis project folder</title>
-<desc id="d">Selected folders in an Axis project: your work and _Wiki sit beside _Config and _Axis. The _Config folder holds the project's own files, such as the Plan and the Task list. The _Axis folder contains workflow guidance, project records and the optional HTML Dashboard.</desc>
+<desc id="d">Selected folders in an Axis project: your work and _Wiki sit beside _Instructions and _Axis. The _Instructions folder holds the project's own files, such as the Plan and the Task list. The _Axis folder contains workflow guidance, project records and the optional HTML Dashboard.</desc>
 <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0f172a"/><stop offset="1" stop-color="#1e293b"/></linearGradient></defs>
 <rect x="0" y="0" width="760" height="572" rx="14" fill="url(#bg)"/>
 <circle cx="26" cy="24" r="6" fill="#f87171"/><circle cx="46" cy="24" r="6" fill="#fbbf24"/><circle cx="66" cy="24" r="6" fill="#34d399"/>
@@ -25,7 +25,7 @@
 <text x="430" y="185" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13.5" fill="#cbd5e1"><tspan fill="#475569">· </tspan>knowledge base the Agent builds</text>
 <path d="M37 196 V208 H56" stroke="#475569" stroke-width="1.5" fill="none"/>
 <path d="M62 202 h7 l3 3 h10 a2 2 0 0 1 2 2 v10 a2 2 0 0 1 -2 2 h-18 a2 2 0 0 1 -2 -2 v-13 a2 2 0 0 1 2 -2 z" fill="#a78bfa"/>
-<text x="92" y="215" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" font-weight="700" fill="#a78bfa">_Config/</text>
+<text x="92" y="215" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" font-weight="700" fill="#a78bfa">_Instructions/</text>
 <text x="430" y="215" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13.5" fill="#cbd5e1"><tspan fill="#475569">· </tspan>your project: plan, tasks, settings</text>
 <path d="M71 226 V238 H90" stroke="#475569" stroke-width="1.5" fill="none"/>
 <path d="M98 231 h11 l5 5 v13 a1.5 1.5 0 0 1 -1.5 1.5 h-14.5 a1.5 1.5 0 0 1 -1.5 -1.5 v-16.5 a1.5 1.5 0 0 1 1.5 -1.5 z" fill="none" stroke="#c4b5fd" stroke-width="1.6"/>

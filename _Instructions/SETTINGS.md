@@ -89,7 +89,7 @@
 
 ### Archiving
 
-**Description:** How readily inactive history moves into tracked family-local Archive folders and external cold storage. Never suppresses history moves, including overflow/self-archiving, but does not retain completed recovery or regenerable scratch output. See [Practices > Archiving] for ages and holds.
+**Description:** How soon finished records move into the Archive (each family's `Archive/` folder) and from there into cold storage. `Never` stops every history move, including overflow and terminal self-archiving, but does not keep completed recovery or regenerable scratch output. `^archive` can also run one round by a rule User approves. Ages and holds: [Practices > Archiving].
 
 **Range:** Never, Default, Aggressive
 
@@ -97,7 +97,7 @@
 
 ### Cold Storage Location
 
-**Description:** Logical name of an approved external cold destination. Host paths bind locally in Flags; an unavailable device holds cold copying, not local archiving. Cloud sync alone is not verified remote upload.
+**Description:** Logical name of the cold storage folder outside the project (another drive or a cloud folder), chosen through `^archive`. Each computer binds its own path in `_Axis/Flags/cold-storage-location`; an unavailable folder holds cold copying, not local archiving. Cloud sync alone is not verified remote upload.
 
 **Range:** unconfigured or a logical name containing letters, digits, underscore or hyphen
 
@@ -105,7 +105,7 @@
 
 ### Archive Location
 
-**Description:** Legacy history lookup and migration location. Preserve this binding until existing archived records have verified mappings. New local archives use fixed tracked family-local Archive folders; this legacy value does not redirect new writes. Missing external history remains unavailable, never empty.
+**Description:** Legacy: the archive folder of earlier releases, still searched for old records; new archives never go here. `^archive` moves an in-project folder's records into the family Archive folders, catalogs an external folder in place as cold storage, and then offers to retire this Setting. Preserve it until then. Missing external history remains unavailable, never empty.
 
 **Range:** `_Axis/Archive/` or an existing absolute, home-relative or project-relative folder path.
 
@@ -113,7 +113,7 @@
 
 ### Archive in Git
 
-**Description:** Legacy payload preference, preserved during migration. An existing false value never silently stages old ignored history. New family-local archives are tracked; cold payload remains external regardless of this legacy value.
+**Description:** Legacy: whether the old `_Axis/Archive/` payload is committed. A false value never silently stages that old payload. The family Archive folders are tracked; cold storage stays outside Git whatever this says. Retired together with Archive Location.
 
 **Range:** `true` or `false`
 

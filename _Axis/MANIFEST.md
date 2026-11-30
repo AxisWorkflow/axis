@@ -7,7 +7,7 @@
 
 - **`_Axis/`** - Control folder for Axis Workflow.
 - **`_Axis/Secrets/`** - Secrets (keys, tokens, credentials).
-- **`_Config/`** - The project's own files: Project, Plan, Initiatives, Task index, Instructions, Settings, Mindset and Directives.
+- **`_Instructions/`** - The Instructions: the project's own files, read together (Project, Plan, Initiatives, Task index, Guidance, Settings, Mindset and Directives), and any other file the project keeps there.
 - **`_Inbox/`** - Drop folder for new material; Main Agent files each item into its home.
 - **`_Memos/`** - Memos to User: decisions, next steps, findings and Reviews; finished ones move to `_Memos/Archive/`.
 - **`_Temp/`** - Scratch space for regenerable files and protected recovery. Preserve active recovery, including verified context-hook preimages in `_Temp/Context/hook-rollback/`, until its operation and any rollback are verified.
@@ -24,15 +24,15 @@
 - **`README.md`** - Created by Project Setup as the User-owned Project README with one bounded Axis summary block. It is not in the release download, so before setup its absence is normal and is never reported as missing; a cloned repository carries the Axis GitHub introduction instead.
 - **`LICENSE`** - Before setup, generated display copy of the Axis MIT License; after setup, User-owned or absent. Project Setup removes only the pristine Axis copy.
 
-### Project files
+### Instructions
 
-- `_Config/DIRECTIVES.md`
-- `_Config/INSTRUCTIONS.md`
-- `_Config/MINDSET.md`
-- `_Config/PLAN.md`
-- `_Config/PROJECT.md`
-- `_Config/SETTINGS.md`
-- `_Config/TASKS.md`
+- `_Instructions/DIRECTIVES.md`
+- `_Instructions/GUIDANCE.md`
+- `_Instructions/MINDSET.md`
+- `_Instructions/PLAN.md`
+- `_Instructions/PROJECT.md`
+- `_Instructions/SETTINGS.md`
+- `_Instructions/TASKS.md`
 
 ## Axis
 
@@ -40,7 +40,7 @@
 
 - `_Axis/Agents/`
 - `_Axis/Tracking/`
-- `_Axis/Archive/` - legacy archive lookup; retain existing contents and its `.gitkeep`. New history uses family-local `Archive/` directories; approved cold history follows its catalog and receipts.
+- `_Axis/Archive/` - older archive place, still searched; retain existing contents and its `.gitkeep`. New history uses each family's `Archive/` folder and cold storage follows its catalog and receipts; `^archive` moves old contents into the family folders.
 - `_Axis/Audit/`
 - `_Axis/Commands/`
 - `_Axis/CX/`
@@ -100,7 +100,7 @@ Optional project state: `EXCEPTIONS.md` in the Axis control folder, created on f
 - `_Axis/Splits/` - created on demand for approved split provenance and recovery; never template history.
 - `_Axis/Repairs/` - optional durable originals for audited cosmetic repairs; created on demand, never release history.
 
-- `_Config/INITIATIVES.md` - optional shared outcomes and Task groups; absent is valid, and no startup detail load is required.
+- `_Instructions/INITIATIVES.md` - optional shared outcomes and Task groups; absent is valid, and no startup detail load is required.
 - Channel table (`_Axis/SURFACES.md`) - optional and User-owned ([Practices > Channels]); Main creates it on the User's first declaration, and absent means no declared channels.
 - `_Axis/Branding/` - the product brand package (stylesheet with light and dark themes, WOFF2 fonts, tokens, mark, logo, favicons), shipped read-only and replaced whole by each update; `manifest.json` lists every file with its SHA-256. Its assets are not under the MIT License (see `LICENSE-ASSETS.md`). A project updated by an updater older than 2.01 (from any earlier version) receives it with its next update after 2.01 (updaters before 2.01 cannot install a new folder); absent until then is valid, and the Dashboard and `^status` pages fall back to plain brand colours.
 
@@ -124,6 +124,7 @@ Optional project state: `EXCEPTIONS.md` in the Axis control folder, created on f
 - `_Axis/Practices/Initiatives.md`
 - `_Axis/Practices/Logs.md`
 - `_Axis/Practices/LinkMaintenance.md`
+- `_Axis/Practices/Maintenance.md`
 - `_Axis/Practices/Markers.md`
 - `_Axis/Practices/Mindset.md`
 - `_Axis/Practices/Notes.md`
@@ -146,6 +147,7 @@ Optional project state: `EXCEPTIONS.md` in the Axis control folder, created on f
 - `_Axis/Practices/Splitting.md`
 - `_Axis/Practices/FaultTolerance.md`
 - `_Axis/Practices/Memos.md`
+- `_Axis/Practices/Renewal.md`
 - `_Axis/Practices/Status.md`
 - `_Axis/Practices/Subprojects.md`
 - `_Axis/Practices/Supervision.md`
@@ -186,6 +188,7 @@ Optional project state: `EXCEPTIONS.md` in the Axis control folder, created on f
 
 - `_Axis/Commands/archive.md`
 - `_Axis/Commands/audit.md`
+- `_Axis/Commands/clean.md`
 - `_Axis/Commands/backup.md`
 - `_Axis/Commands/brief.md`
 - `_Axis/Commands/board.md`
@@ -195,6 +198,7 @@ Optional project state: `EXCEPTIONS.md` in the Axis control folder, created on f
 - `_Axis/Commands/team.md`
 - `_Axis/Commands/cx.md`
 - `_Axis/Commands/dashboard.md`
+- `_Axis/Commands/doctor.md`
 - `_Axis/Commands/feedback.md`
 - `_Axis/Commands/followups.md`
 - `_Axis/Commands/git.md`
@@ -215,8 +219,11 @@ Optional project state: `EXCEPTIONS.md` in the Axis control folder, created on f
 - `_Axis/Commands/plan.md`
 - `_Axis/Commands/profile.md`
 - `_Axis/Commands/reminders.md`
+- `_Axis/Commands/renew.md`
 - `_Axis/Commands/refresh.md`
+- `_Axis/Commands/repair.md`
 - `_Axis/Commands/resume.md`
+- `_Axis/Commands/retrieve.md`
 - `_Axis/Commands/save.md`
 - `_Axis/Commands/settings.md`
 - `_Axis/Commands/shutdown.md`
@@ -226,6 +233,7 @@ Optional project state: `EXCEPTIONS.md` in the Axis control folder, created on f
 - `_Axis/Commands/trash.md`
 - `_Axis/Commands/undo.md`
 - `_Axis/Commands/update.md`
+- `_Axis/Commands/validate.md`
 - `_Axis/Commands/wiki.md`
 
 ### Resources
@@ -255,8 +263,9 @@ Optional project state: `EXCEPTIONS.md` in the Axis control folder, created on f
 - `_Axis/Resources/Startup-Records-Manual.md` - complete manual startup record fallback, loaded only when selected.
 - `_Axis/Resources/startup-state.py` - optional local startup record accelerator and `record` command for any Index-Detail record; manual startup and minting remain available.
 - `_Axis/Resources/record-check.py` - optional `^save` checks of record names and write-once files before a commit; the manual checks remain available.
-- `_Axis/Resources/envelope.py` - optional send-side Subagent envelope check (carried blocks, Role Text, Task Contract labels), nonce generator, prompt assembler, governance list and Instructions extractor; it writes only a governance list file on request, and Main's reading check remains available.
+- `_Axis/Resources/envelope.py` - optional send-side Subagent envelope check (carried blocks, Role Text, Task Contract labels), nonce generator, prompt assembler, governance list and Guidance extractor; it writes only a governance list file on request, and Main's reading check remains available.
 - `_Axis/Resources/status.py` - optional `^status` and `^brief` helper; its only writes are under `_Temp/status/`; the Agent can compose the same by hand.
+- `_Axis/Resources/project-health.py` - optional read-only measure of a project's weight and upkeep for `^doctor` and `^audit`; the same measures can be taken by hand.
 - `_Axis/Resources/startup-survey.py` - optional one-call startup survey; the numbered Start-Session steps remain available.
 - `_Axis/Resources/boot.py` - one-command Main startup used by the entry files.
 - `_Axis/Resources/turn.py` - per-turn lease check and renewal used by the entry files.
@@ -265,7 +274,7 @@ Optional project state: `EXCEPTIONS.md` in the Axis control folder, created on f
 - `_Axis/Resources/context-check.py` - optional content check loaded by `turn.py`: proves Axis guidance is still in context and orders a reload when it is not; ships off in 3.17, where a compaction mark orders a periodic reload instead.
 - `_Axis/Resources/Boot-Manual.md` - shell-only startup when `boot.py` cannot run.
 - `_Axis/Resources/Entry-Protocol.md` - the complete startup and per-turn protocol; the path for a pending update.
-- `_Axis/Resources/Move-Project-Files.md` - manual move of the project files from `_Axis/` to `_Config/`; loaded only while one is still in `_Axis/`.
+- `_Axis/Resources/Move-Project-Files.md` - manual move of the Instructions into `_Instructions/` from the place an earlier release kept them; loaded only while one is still there.
 - `_Axis/Resources/agent-board.py` - optional read-only Tracking board for `^board` and the awareness pass; reading the files directly remains available.
 - `_Axis/Resources/Claim-Session.md`
 - `_Axis/Resources/Default-Directives.md` - the shipped default Directives; startup adds any missing from the project's `DIRECTIVES.md`.
@@ -301,7 +310,7 @@ Optional project state: `EXCEPTIONS.md` in the Axis control folder, created on f
 - `_Axis/Resources/Draft-Mindset.md`
 - `_Axis/Resources/Lock-File.md`
 - `_Axis/Resources/Check-Update-Handoff.md`
-- `_Axis/Resources/archive-storage.py` - optional policy inventory, checked cold copy/resume/retrieval and recovery protection.
+- `_Axis/Resources/archive-storage.py` - optional archiving accelerator: state of both places, policy and rule plans, checked local moves, cold copy/resume/retirement/retrieval, search across the catalogs, where an item lies and whether it is reachable (`locate`), and recovery protection.
 - `_Axis/Resources/update-transaction.py`
 - `_Axis/Resources/Load-Project-Overlay.md`
 - `_Axis/Resources/Lifecycle-Presentation.md`
@@ -343,4 +352,4 @@ Optional project state: `EXCEPTIONS.md` in the Axis control folder, created on f
 - `_Axis/Wiki/Library-Status.md`
 - `_Axis/Wiki/Library-Schema.md`
 
-Cold history metadata is created on first use in `_Axis/ColdStorage/`; detail files use timestamp IDs, with copied receipts in matching support directories. Family-local `Archive/` folders and reserved `COLD.md` catalogs are created on demand. No live cold payload ships in the template.
+Cold history metadata is created on first use in `_Axis/ColdStorage/`; detail files use timestamp IDs, with copied receipts in matching support directories. Family-local `Archive/` folders and reserved `COLD.md` catalogs are created on demand. No live cold payload ships in the template. New cards list each file's subject above their checked block.
