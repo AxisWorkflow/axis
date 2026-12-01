@@ -1,7 +1,7 @@
 # Changelog
 > **Purpose:** Record Axis release identity and the structural migrations needed to update an existing project safely.
 
-current-version: 3.27
+current-version: 3.28
 changelog-format: 1
 self-update-baseline: 26.08.19
 
@@ -39,6 +39,29 @@ update-impact: automatic
 ### Verification
 
 - None.
+
+## 3.28
+
+released: 2026-12-01
+
+update-impact: automatic
+
+### Structural Changes
+
+- `_Axis/Commands/update.md`, item 10, bullet Project files: the update preview states the way back that [Practices > GIT > Rollback] gives for the move, which deletes nothing. Release 3.27 named a way back there that ended by removing the files of `_Instructions/` the checkpoint never tracked; followed to the letter it could remove User's own untracked files.
+- Way back behind the move of release 3.27, as [Practices > GIT > Rollback], the User Manual and the Specification give it from this release; it replaces the way back in the section of release 3.27: delete nothing and finish in one sitting, because `_Trash/` is swept after two days. Checkpoint the current state, and stop when that cannot be done; note each `Reference move` Log with reason `Project files to _Instructions`, because the restore removes them; move every file in `_Instructions/` that the checkpoint taken before the update does not track to one dated folder in `_Trash/`, each at its own path inside it; restore that checkpoint as a new commit; then put back from that folder each file a noted Log names as target whose source the checkpoint does not track, at that source, and into `_Instructions/`, at its own path, every file no noted Log names. Without Git the only way back is a backup. The way back of release 3.27 left a file User made in `_Instructions/` after the update in `_Trash/`, kept no paths there, and did not say to finish before the sweep. `_Axis/Practices/Trash.md` names this one use of `_Trash/` for live files. No program changes.
+
+### Project-State Migrations
+
+- None.
+
+### Retired Paths
+
+- None.
+
+### Verification
+
+- The way back as each text tells it ([Practices > GIT > Rollback], this section, the User Manual and the Specification; `_Axis/Commands/update.md` names the first) keeps every file of User's on a trial project and leaves none of them only in `_Trash/`; a search of every text of the release finds no way back that removes files of `_Instructions/`; and each way-back passage equals its pinned text; a check fails when one changes, until an independent review renews its pin.
 
 ## 3.27
 
