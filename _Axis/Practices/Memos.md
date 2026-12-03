@@ -79,7 +79,7 @@ Memos are never read at Session Start. List `_Memos/` (not `Archive/`) by name, 
 
 ## Archiving
 
-`^refresh`, `^archive` and `^memos archive` apply Archiving: Never makes no policy move; Default requires done/superseded status and 30 days since closure or substantive update, Aggressive requires 7 days. A `waiting on you` memo is never archived without asking. Open and waiting-on-you memos remain held; age and finished links alone never close one. Report what moved; a moved memo keeps its name and timestamp. An occupied destination for a timestamp-prefixed Memo is an identity conflict: preserve both files in place and report it, never overwrite or append a suffix. Legacy date-prefixed Memos retain the ` (2)` collision convention.
+`^fix refresh`, `^archive` and `^memos archive` apply Archiving: Never makes no policy move; Default requires done/superseded status and 30 days since closure or substantive update, Aggressive requires 7 days. A `waiting on you` memo is never archived without asking. Open and waiting-on-you memos remain held; age and finished links alone never close one. Report what moved; a moved memo keeps its name and timestamp. An occupied destination for a timestamp-prefixed Memo is an identity conflict: preserve both files in place and report it, never overwrite or append a suffix. Legacy date-prefixed Memos retain the ` (2)` collision convention.
 
 ### Preserve link destinations when moving
 

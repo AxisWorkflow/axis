@@ -2,8 +2,7 @@
 > **Purpose:** Introduce Axis, start a project, and find the user and technical guides.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-2ea44f.svg)](/_Axis/LICENSE)
-[![Version](https://img.shields.io/badge/Version-3.28-blue.svg)](https://github.com/AxisWorkflow/axis)
-[![Works with](https://img.shields.io/badge/Works%20with-Claude%20Cowork%20%7C%20Claude%20Code%20%7C%20ChatGPT%20Work%20%7C%20Codex%20%7C%20Cursor%20%7C%20Antigravity%20CLI-6f42c1.svg)](https://github.com/AxisWorkflow/axis)
+[![Version](https://img.shields.io/badge/Version-3.29-blue.svg)](https://github.com/AxisWorkflow/axis)
 
 The [**Axis Workflow™**](https://github.com/AxisWorkflow/axis) is an open-source project developed by [Kenneth Younge Advisory](https://kennethyounge.com), released under the [MIT License](/_Axis/LICENSE). The license grants no trademark rights. If you like **Axis**, [please buy us a coffee](https://buymeacoffee.com/axisworkflow). Please **[star the repo](https://github.com/AxisWorkflow/axis)** - it helps others to find it.
 
@@ -11,7 +10,7 @@ The [**Axis Workflow™**](https://github.com/AxisWorkflow/axis) is an open-sour
 >
 > **Looking for something?** Jump to the [Topic Index](#topic-index) at the end of this page, or open the complete [Help Index](/_Axis/HELPINDEX.md).
 
-The badges show the license, document version and example Agent hosts. The [host compatibility guidance](/_Axis/SPECIFICATION.md#host-and-model-compatibility) states the requirements and limits.
+The badges show the license and document version. Host requirements and the evidence for each host appear in the [compatibility table](/_Axis/SPECIFICATION.md#host-and-model-compatibility).
 
 
 ## Contents
@@ -31,12 +30,12 @@ The badges show the license, document version and example Agent hosts. The [host
 **Updating an existing project?** The startup banner shows the installed release: after `Main v` in its `Agent:` row, or in the `Version:` row of an installation at 3.25 or earlier. An installation at 3.20 or later updates in one step: type `^update`. An installation at 3.19 or earlier must update to 3.20 first: type `^update v3.20`, let that update finish, close the session and start a fresh one, and only then type `^update` for the latest release. See the [update guidance](/_Axis/USERMANUAL.md#faq).
 
 1. [Download Axis](https://github.com/AxisWorkflow/axis/releases/latest/download/axis-project.zip) and unzip - now you have a project folder.
-2. Open the folder with Cowork, Claude Code, Codex, Cursor, the Antigravity CLI, etc...
+2. Open the folder in a compatible AI host. The [host compatibility table](/_Axis/SPECIFICATION.md#host-and-model-compatibility) lists observed starts and host-specific limits.
 3. Type `Start Axis`. Your Agent finds the Workflow and helps you get started.
 
 If your tool does not load the entry import, ask it: **Read and follow AGENTS.md in this project folder, then start Axis.** The complete instructions live there; `CLAUDE.md` and `GEMINI.md` only point to it. A tool that cannot read that file cannot start Axis.
 
-You can now start Axis. Download, host startup and project setup time depend on your environment and the project.
+Download, host startup and project setup time depend on your environment and the project.
 
 
 
@@ -46,9 +45,7 @@ You can now start Axis. Download, host startup and project setup time depend on 
 
 Axis itself needs no account or server and is free to download. You supply a compatible AI host; its access, installation requirements and costs are separate. Optional integrations have their own requirements.
 
-![Selected Axis project folders: your work and _Wiki sit beside _Instructions, which holds the Instructions such as the Plan and Tasks, and _Axis, which contains the workflow, records and optional Dashboard](/_Axis/Resources/axis-folders.svg)
-
-The picture shows a typical project folder: your own folders and the `_Wiki/` knowledge base sit beside `_Instructions/`, which holds your project's own files, together called the Instructions, and `_Axis/`, which holds the record folders, the optional Dashboard and the User Manual. Two more folders you will use, `_Inbox/` for new material and `_Memos/` for reports addressed to you, are not drawn.
+In a typical project, your work folders and the `_Wiki/` knowledge base sit beside `_Instructions/`, which holds your project’s Instructions. The `_Axis/` folder holds the record folders, optional Dashboard and User Manual. Drop new material into `_Inbox/` and look in `_Memos/` for reports addressed to you.
 
 The Instructions, one file each:
 
@@ -80,7 +77,7 @@ The Dashboard illustration uses fictional project records and example settings, 
 - **Portability.** Switch AI tools or computers mid-project; optional Git support checkpoints and moves your work.
 - **More than one Agent or project.** A second session joins as a bounded helper beside the one Main Agent. An optional [Axis Team of Agents](/_Axis/USERMANUAL.md#an-axis-team-of-agents-and-its-jobs) works under a charter with recorded Jobs; under a delegation grant, a member can [sponsor a child Team](/_Axis/USERMANUAL.md#sponsoring-a-child-team) for part of the work. A parent project can [supervise the Axis projects nested inside it](/_Axis/USERMANUAL.md#supervising-child-projects). What runs depends on your AI host.
 - **Reach it from another device.** Optional routes let you use a session on your own computer from a [laptop or phone](/_Axis/USERMANUAL.md#remote-access-from-a-laptop-or-phone), or talk to a project through a messaging channel with [OpenClaw](/_Axis/USERMANUAL.md#openclaw-integration). Each has its own setup and limits.
-- **Project upkeep.** `^doctor` checks a long-running project's health and proposes repairs, archiving and a clean-up of the Instructions, and runs only the steps you approve; see [Project maintenance](/_Axis/USERMANUAL.md#project-maintenance).
+- **Project upkeep.** `^fix` checks a long-running project's health and proposes repairs, archiving and a clean-up of the Instructions, and runs only the steps you approve; see [Project maintenance](/_Axis/USERMANUAL.md#project-maintenance).
 - **Cost control.** Routine work can go to cheaper or local models while stronger models handle judgment.
 
 
@@ -200,7 +197,7 @@ Copyright 2026 Kenneth A. Younge. All rights reserved except as expressly licens
 | Extending Axis | [Why use the Axis Workflow?](#why-use-the-axis-workflow) | [Specification: Extending Axis](/_Axis/SPECIFICATION.md#extending-axis) |
 | Features at a glance | [Features at a Glance](#features-at-a-glance) |  |
 | Folders and file layout | [What is the Axis Workflow?](#what-is-the-axis-workflow) | [User Manual: Setup](/_Axis/USERMANUAL.md#setup); [Specification: Layout](/_Axis/SPECIFICATION.md#layout) |
-| Help and where to read more | [Learn More](#learn-more) | [User Manual: Commands](/_Axis/USERMANUAL.md#commands); [Specification: How to Read This Document](/_Axis/SPECIFICATION.md#how-to-read-this-document) |
+| Help and where to read more | [Learn More](#learn-more); [Contents](#contents); [Topic Index](#topic-index) | [User Manual: Commands](/_Axis/USERMANUAL.md#commands); [Specification: How to Read This Document](/_Axis/SPECIFICATION.md#how-to-read-this-document) |
 | Installing Axis | [Quick Start](#quick-start) | [User Manual: Setup](/_Axis/USERMANUAL.md#setup) |
 | Known limitations | [Choosing a workflow](#choosing-a-workflow) | [Specification: Known Limitations and Open Issues](/_Axis/SPECIFICATION.md#known-limitations-and-open-issues) |
 | License | [License](#license) | [User Manual: License](/_Axis/USERMANUAL.md#license); [Specification: License, contributions and contact](/_Axis/SPECIFICATION.md#license-contributions-and-contact) |

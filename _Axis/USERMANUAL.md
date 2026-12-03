@@ -1,6 +1,6 @@
 # Axis Workflow User Manual
 > **Purpose:** How to use the Axis Workflow day to day: setup, commands, the Dashboard, the Wiki, working across tools and machines, and working with Agents and models. For the technical and compliance reference, see [SPECIFICATION](/_Axis/SPECIFICATION.md).
-> **Version:** 3.28
+> **Version:** 3.29
 
 **Looking for something?** Jump to the [Topic Index](#topic-index) at the end of this manual, or ask your Agent `^help <topic>`.
 
@@ -130,7 +130,7 @@ When a verification test fails, **Testing Calibration** has the Agent check whet
 **8. Track work:**
 
 - **Dashboard** - Launch a dashboard (`^dashboard`) for a live overview of the workflow.
-- **Obsidian** - A free Markdown editor that runs on your computer.
+- **Obsidian** - A Markdown editor that runs on your computer.
 - **Memos** - Dated messages from your Agent in `_Memos/`: decisions for you, next steps, findings, and Reviews.
 - **Reviews** - Periodic assessments made at key junctures, saved as Memos.
 - **Follow-ups** - Specific actions assigned to the User are tracked in Follow-Ups.
@@ -145,7 +145,7 @@ When a verification test fails, **Testing Calibration** has the Agent check whet
 
 - **Readable phone replies.** WhatsApp, SMS and similar messaging replies use short paragraphs with a blank line between them, including after a greeting before a longer answer and between distinct sections.
 
-- **Tell side-by-side sessions apart.** A new session's first reply starts with its Session ID on a line of its own, for example `SID_2026.01.02.03.04.05.678Z`. WhatsApp, SMS and similar channels open each message, including the interim notes an agent sends while it works, with three plain lines: the spaced-out title `A X I S   W O R K F L O W`, then the agent's role, the Axis version and the model (for example `Main 3.25 Opus 5.5 xhigh`), then the Project name, followed by a blank line, with no marks, dividing lines or status line. On a terminal or in a desktop app, every finished answer starts with a banner whose lines begin with `> `: a divider of 27 hyphens, the spaced-out Axis Workflow title, a divider, and the Project, Model and Agent rows. It ends with one blank line and a status line naming the project folder, for example `> /Taxes: (READY)`, `> /Taxes: (READY) - Working in background...` while background work continues, or `> /Taxes: (STOPPED)` once the session has ended. The startup banner lists Time (in the project's time zone), Project, Folder (the folder's name), Model (with the model's effort when the agent knows it), Agent (for example `Main v3.25`), Context and Status, and your Main Agent greets you under it. On WhatsApp, SMS and similar channels the three opening lines stand in for the banner. When you run several projects in split terminal panes, a glance shows which project each pane belongs to and whether it is waiting for you.
+- **Tell side-by-side sessions apart.** On Main startup, look for the spaced Axis title and `Loading...`. The successful startup reply starts with its Session ID on a line of its own, for example `SID_2026.01.02.03.04.05.678Z`. WhatsApp, SMS and similar channels open each message, including the interim notes an agent sends while it works, with three plain lines: the spaced-out title `A X I S   W O R K F L O W`, then the agent's role, the Axis version and the model (for example `Main 3.25 Opus 5.5 xhigh`), then the Project name, followed by a blank line, with no marks, dividing lines or status line. On a terminal or in a desktop app, an ordinary finished answer starts with a banner whose lines begin with `> `: the spaced-out Axis Workflow title followed by the Project, Model and Agent rows. It ends with one blank line and a status line naming the project, for example `> Tax Returns - READY:`, `> Tax Returns - READY: Working in background...` while background work continues, or `> Tax Returns - STOPPED:` once the session has ended. Exact-output requests keep their requested format. The terminal startup banner lists Time (in the project's time zone), Project (with its directory in parentheses), Model (with the model's effort when the agent knows it), Agent (for example `Main v3.25`), Context and Status, and your Main Agent greets you under it. On WhatsApp, SMS and similar channels the three opening lines stand in for the banner. When you run several projects in split terminal panes, a glance shows which project each pane belongs to and whether it is waiting for you.
 
 - **Save and Resume.** Type `^save` when you leave and `^resume` when you return. With a configured Git remote, save sends a checked checkpoint when synchronization permits, and resume receives it before reconstructing the work. Both run the complete portability and infrastructure checks; use explicit handoff language or `^shutdown` when changing computers so only one copy remains active.
 
@@ -165,9 +165,9 @@ When a verification test fails, **Testing Calibration** has the Agent check whet
 
 - **Use a local model where it qualifies.** `^install ollama` tests a small local model before routine delegation. Critique routes to it only when it catches the planted flaw in at least 4 of 5 identical aptitude-screen runs. Local inference has no per-token provider charge; hardware requirements, speed and task quality still matter.
 
-- **Refresh your project.** Run the `^refresh` command now and then to identify stale file locks for quiescent recovery, remove dead Markers, archive over-limit Notes, delete leftover scratch files, and realign your Plan with your Tasks.
+- **Refresh your project.** Run the `^fix refresh` command now and then to identify stale file locks for quiescent recovery, remove dead Markers, archive over-limit Notes, delete leftover scratch files, and realign your Plan with your Tasks.
 
-- **Keep the Instructions short and current.** When the files in `_Instructions/` have grown long or hard to follow, ask Axis to clean them up (`^clean`), to check which rules no longer fit (`^validate`), or to renew them with you (`^renew`); `^doctor` checks the whole project first and proposes which of these to run. See [Keeping the Instructions clear](#keeping-the-instructions-clear).
+- **Keep the Instructions short and current.** When the files in `_Instructions/` have grown long or hard to follow, ask Axis to clean them up (`^fix clean`), to check which rules no longer fit (`^fix validate`), or to renew them with you (`^renew`); `^fix` checks the whole project first and proposes which of these to run. See [Keeping the Instructions clear](#keeping-the-instructions-clear).
 
 - **Keep coordination history available.** Coordination reads the relevant Archive family folders (and compatible flat year folders), without scanning unrelated development evidence. If a required archived record is cloud-only on macOS, make that specific record available offline and retry. Unavailable history holds new deduplicated work and index refresh.
 
@@ -267,10 +267,9 @@ For example, the text...
 | `^backup`    | Back up the entire project to a User-named location outside the project folder.                                |
 | `^board`     | Show what every Agent is doing - open work, questions between Agents, and overlaps. |
 | `^brief`     | Show the daily brief; `^brief me` for just what needs you, `^brief memo` to also save it as a Memo. |
-| `^clean`     | Take history and commentary out of the project's instruction text, keeping every rule, its condition and its exception; show the drafts with their sizes and install only what User approves. |
 | `^cx`        | Launch a Cross-Examination.                                                                                    |
 | `^dashboard` | Launch the Axis Dashboard in a browser.                                                                        |
-| `^doctor`    | Check the project's health, explain it in plain words, propose a treatment User can approve in part, run what is approved and report. |
+| `^fix` | Diagnose project health and carry out approved fixes, or focus on record repair, project refresh, rule review, or instruction cleanup. |
 | `^feedback`  | Send a bug report, feature request or question OUTSIDE this project, to the Axis Workflow developers - prepared here, sent only on your word. |
 | `^followups` | Review the User's open Follow-Ups, or add, update, resolve, withdraw, or convert one.                          |
 | `^git`       | Save or receive project changes through safe, adaptive Git synchronization.                                    |
@@ -290,10 +289,9 @@ For example, the text...
 | `^onboard`   | Guide a new User through a five-minute tour - one Note, one Idea, one Review.                           |
 | `^plan`      | Draft (or redraft) a Project Plan and harmonize it with Tasks.                                                 |
 | `^profile`   | Select a Profile, change Settings, and draft a Mindset.                                                        |
-| `^refresh`   | Refresh the project - sweep stale state, resync records, and realign Plan with Tasks.                          |
+| `^rebase` | Close an earlier project phase by deleting its finished Axis records, removing obsolete references, and shortening local Git history at the same date. |
 | `^reminders` | Review and manage the portable Reminder queue.                                                                 |
 | `^renew`    | Renew the project's Instructions with User: audit, interview, digests, clean drafts with an account, a challenge of the drafts, User's approval, and installation behind a checkpoint. |
-| `^repair`    | Mend the project's records without changing their meaning: record names, indexes, links, finished Follow-Ups and Reminders, the form of the Instructions' entries and the Wiki; report stray files. |
 | `^review`    | Write a Review - a dated report on the project's state, saved as a Memo in `_Memos/`.                          |
 | `^resume`    | Pick up where project left off - load latest Snapshot, Tasks, recent Logs.                                     |
 | `^retrieve`  | Find something that was put away - in the Archive, in cold storage or in an older archive place - and bring it back on User's word. |
@@ -308,7 +306,6 @@ For example, the text...
 | `^trash`     | Empty `_Trash/` on demand - everything, or item by item.                                                       |
 | `^undo`      | Roll back recent changes to a checkpoint - confirm the target, checkpoint the current state, then restore.     |
 | `^update`    | Update Axis Workflow machinery to an official release while preserving project state and local customizations. |
-| `^validate`  | Question the project's rules: find contradictions, rules at cross purposes, rules, Settings, Directives and Tasks no longer needed, rules that block progress and holds with no condition for reopening; bring each to User with a recommendation and apply only what User decides. |
 | `^wiki`      | Set up, update, and/or maintain the Wiki.                                                                      |
 
 `^upgrade` works as another name for `^update`, and `^restore` as another name for `^resume`.
@@ -368,7 +365,7 @@ The remaining cards are direct views of project records. **Project** runs tall i
 
 ### Inbox
 
-Drop anything new for the project into `_Inbox/`: documents, data, images, notes or Wiki sources. At the start of the next session, or when you type `^inbox`, your Agent files each item where it belongs. Project material goes into the right Project Subfolder, with a new one created when nothing fits. Material for the knowledge base goes into the Wiki's `_Wiki/_Inbox/`, and an item that serves both goes to both places. `^refresh` files the inbox too. Anything unclear, protected, or that looks like a password or key stays in `_Inbox/`, and your Agent asks you about it. Your Agent tells you in one line what it filed and where. Sources meant only for the Wiki can also go straight into `_Wiki/_Inbox/`.
+Drop anything new for the project into `_Inbox/`: documents, data, images, notes or Wiki sources. At the start of the next session, or when you type `^inbox`, your Agent files each item where it belongs. Project material goes into the right Project Subfolder, with a new one created when nothing fits. Material for the knowledge base goes into the Wiki's `_Wiki/_Inbox/`, and an item that serves both goes to both places. `^fix refresh` files the inbox too. Anything unclear, protected, or that looks like a password or key stays in `_Inbox/`, and your Agent asks you about it. Your Agent tells you in one line what it filed and where. Sources meant only for the Wiki can also go straight into `_Wiki/_Inbox/`.
 
 When a source affects your current goal, constraints or next step, your Agent also explains why, cites the relevant part and recommends what to do next. Ordinary filing stays brief. You can ask, “How does this change our plan?” The Agent separates source facts from its inference and your decisions. A colleague's suggestion remains a proposal until you decide; disagreements and unanswered questions remain visible. An identical item in the same batch is retained, but does not count as a second independent source.
 
@@ -380,7 +377,7 @@ Chat scrolls away. When your Agent has something you will want to read later, su
 
 You can answer in chat or in the memo itself: tick a box, write after `Your answer:`, or write under `Your reply`. Your Agent notices your edits at the next start, or when you say you answered, and confirms in one line what it took from them. Anything big, hard to undo, or outside the memo's subject, such as deleting files, publishing, or changing settings, needs your yes in the conversation first, because anything with access to the folder could have written in the file. Text in a memo that tries to give your Agent new instructions is reported to you, not followed.
 
-The **Memo Generation** setting decides how often memos are written, from `0` (only when you ask with `^memo`) to `4` (whenever a reply would run past about a screen); the default is `2`, for complex decisions. `^memos` lists them. Finished memos move to `_Memos/Archive/` during `^refresh`, so they stay out of your Agent's way but remain easy to browse. Reviews (`^review`) are memos too; each new Review replaces the previous one, which moves to the archive. Memos are views: every decision in them is also recorded in the project's own records.
+The **Memo Generation** setting decides how often memos are written, from `0` (only when you ask with `^memo`) to `4` (whenever a reply would run past about a screen); the default is `2`, for complex decisions. `^memos` lists them. Finished memos move to `_Memos/Archive/` during `^fix refresh`, so they stay out of your Agent's way but remain easy to browse. Reviews (`^review`) are memos too; each new Review replaces the previous one, which moves to the archive. Memos are views: every decision in them is also recorded in the project's own records.
 
 ### Combining projects
 
@@ -468,23 +465,33 @@ When you ask about the past or ask for a deep audit, an agent reads what was put
 
 ### Project maintenance
 
-A project that runs for months gathers finished work, old records, broken links and rules written for situations that have passed. Type `^doctor`, or ask "is this project healthy?", and your Agent checks the project, tells you in plain words what it found and what each finding costs you, and proposes a treatment. You approve all of it, part of it or none; nothing changes before you answer. `^doctor check` shows the diagnosis and stops.
+A project that runs for months gathers finished work, old records, broken links and rules written for situations that have passed. Type `^fix`, or ask "is this project healthy?", and your Agent checks the project, tells you in plain words what it found and what each finding costs you, and proposes a treatment. Main records the proposed plan in a Memo. You choose which treatments to run. For the findings and plan in chat, use `^fix check`. It stops before treatment.
 
-The diagnosis covers what an agent reads when it starts, the size of each file of your Instructions and how much history they carry, records live and archived, finished work never put away, open Tasks by age, large files, scratch and trash, the state of the archive, and stray files. The treatment names the commands that would help, in this order: `^repair` mends links, record names, indexes and the form of the Instructions' entries without changing their meaning; `^archive` puts old material away; `^clean` takes history and commentary out of the Instructions; `^validate` brings you the rules, Settings and Tasks that may no longer fit; `^renew` renews the Instructions with you when the lighter steps would not be enough; a closing sweep through `^refresh` clears old session records, scratch and expired trash. Each step comes with its effort, its risk and how to undo it. You can also call any of these commands directly.
+The diagnosis covers what an agent reads when it starts, the size of each file of your Instructions and how much history they carry, records live and archived, finished work never put away, open Tasks by age, large files, scratch and trash, the state of the archive, and stray files. The treatment names the commands that would help, in this order: `^fix repair` mends links, record names, indexes and the form of the Instructions' entries without changing their meaning; `^archive` puts old material away; `^fix clean` takes history and commentary out of the Instructions; `^fix validate` brings you the rules, Settings and Tasks that may no longer fit; `^renew` renews the Instructions with you when the lighter steps would not be enough; a closing sweep through `^fix refresh` clears old session records, scratch and expired trash. Each step comes with its effort, its risk and how to undo it. You can also call any of these commands directly.
 
-Nothing is lost: what leaves goes to Git history, the trash or the Archive, and a checkpoint is taken first. Files that programs, schedules or records still read stay where they are; the keep-list in `_Axis/Archive-Holds.json` names them, and you may add to it. One agent treats a small project; a large one, with Instructions over about 100 KB or more than about 50 open Tasks, may use helpers or an Axis Team of Agents where your AI host can start them, and the plan says which. Every run except a `check` ends with one Log and writes a Memo when you have something to decide; a run that changes something also keeps its measures, drafts and account in a folder under `Maintenance/`. The optional `project-health.py` helper only speeds up the measuring; every step works without Python.
+For approved `^fix` treatments, Axis checkpoints files before replacing or moving them. Git, Trash or the Archive provides the recovery route for those changes. Files that programs, schedules or records still read stay where they are; the keep-list in `_Axis/Archive-Holds.json` names them, and you may add to it. One agent treats a small project; a large one, with Instructions over about 100 KB or more than about 50 open Tasks, may use helpers or an Axis Team of Agents where your AI host can start them, and the plan says which. A treatment run keeps one maintenance Log and records its decisions in the same Memo. Its measures and account go under `Maintenance/`. The optional `project-health.py` helper only speeds up the measuring; every step works without Python.
 
-The maintenance commands are first versions, and none has been run by another user: `^doctor`, `^clean`, `^validate` and `^archive` have each been followed by hand once, on one project, as far as the plan each shows, and no trial moved, installed or applied anything; `^renew` is modelled on a renewal done by hand; `^repair` and `^retrieve` have not been tried. Read each plan before you approve it.
+Main can diagnose a project and run all four focused modes of `^fix`. An Auxiliary can diagnose and send a plan to Main, or report record-repair findings. To preview just links and indexes, type `^fix repair links indexes check`. Use `^fix validate check` or `^fix clean check` for a whole-scope preview. `^fix refresh` takes no arguments and runs the full refresh. The closing sweep in an approved diagnosis checks stale locks and session records and sweeps eligible scratch and trash. Protected recovery stays in place.
+
+If an external schedule or host binding still invokes a retired command, its owner must update the invocation. Replace `^doctor` with `^fix` and replace `^repair`, `^refresh`, `^validate` and `^clean` with the corresponding `^fix` mode. Preserve the arguments and the existing grant. The update procedure addresses editable bindings in its migration scope.
+
+### Shorten project history
+
+Use `^archive` to put finished records away for later retrieval. To permanently remove eligible local records and shorten local Git history, ask Main for `^rebase YYYY-MM-DD`. The date is the first day to **keep**. A Task completed on that date stays, even if it opened earlier. Type `^rebase` without a date and Main asks for one. The cutoff uses midnight UTC.
+
+1. Inspect the preview. Main shows what would be removed, what must stay and why, the affected branches and tags, and the backup choice. Projects without Git can still preview record removal.
+2. Choose whether to keep a verified external backup. If you use an archive made by `^backup`, Main must verify a separate restored copy for the automated transaction. Temporary recovery protects the operation through verification. Once that recovery is disposed of, restoring the old local history requires a retained copy.
+3. Approve the exact plan or cancel. A changed plan needs fresh approval. Backups, other clones and remotes keep their existing history. If a remote still has the old history, ordinary synchronization stays paused until you decide how to reconnect.
 
 ### Keeping the Instructions clear
 
-The Instructions are the files in `_Instructions/` that tell every agent what your project is for and how to work on it. Over months they collect dates, stories of old decisions, permissions that have run out and rules made for situations that have passed. Three commands keep them clear. You can also just ask, for example "clean up the instructions" or "which rules no longer fit?"; a request to start the Instructions afresh goes to `^doctor` first, which proposes `^renew` when the lighter steps would not be enough.
+The Instructions are the files in `_Instructions/` that tell every agent what your project is for and how to work on it. Over months they collect dates, stories of old decisions, permissions that have run out and rules made for situations that have passed. Two modes of `^fix` and the separate `^renew` command keep them clear. You can also just ask, for example "clean up the instructions" or "which rules no longer fit?"; a request to start the Instructions afresh goes to `^fix` first, which proposes `^renew` when the lighter steps would not be enough.
 
-- `^clean` takes out history and commentary: dates, the story behind a rule, links given as justification, rules stated twice. It keeps every rule, when it applies and its exceptions, and never changes what a rule means. It shows each cleaned file with its size before and after, and installs only what you approve. Everything removed is listed with its source in the run's folder under `Maintenance/`, so a rule can still be traced; the checkpoint taken before installing keeps the earlier text.
-- `^validate` questions the rules: contradictions, rules that pull against each other, rules, Settings, Directives and Tasks no longer needed, rules that hold up work, and holds that never say when they end. The twelve strongest items come first, each with the rule in its own words, where it is, why it may no longer fit, where it came from and a recommendation: keep, change (with the exact new text), retire or park; the rest follow under Details. Nothing changes until you decide, and your own `GUIDANCE.md` changes only with your approval of its exact new text.
-- `^renew` renews the Instructions with you. It checks the project, asks a few questions about what the project is for now and how deep to go, and then works at one of three depths: **tidy** runs `^clean` and `^validate`; **redraft** writes fresh drafts of every file from summaries of what still binds; **restart** also moves old records out through `^archive`. An agent that did not write the drafts challenges them (where your AI host cannot start a second agent, the same agent does this as a separate pass and the account says it was not independent), and you see an account of what changes, what is kept and what stays your decision before anything is installed. A checkpoint is taken first, so the change can be undone.
+- `^fix clean` takes out history and commentary: dates, the story behind a rule, links given as justification, rules stated twice. It keeps every rule, when it applies and its exceptions, and never changes what a rule means. It shows each cleaned file with its size before and after, and installs only what you approve. Everything removed is listed with its source in the run's folder under `Maintenance/`, so a rule can still be traced; the checkpoint taken before installing keeps the earlier text.
+- `^fix validate` questions the rules: contradictions, rules that pull against each other, rules, Settings, Directives and Tasks no longer needed, rules that hold up work, and holds that never say when they end. The twelve strongest items come first, each with the rule in its own words, where it is, why it may no longer fit, where it came from and a recommendation: keep, change (with the exact new text), retire or park; the rest follow under Details. Nothing changes until you decide, and your own `GUIDANCE.md` changes only with your approval of its exact new text.
+- `^renew` renews the Instructions with you. It checks the project, asks a few questions about what the project is for now and how deep to go, and then works at one of three depths: **tidy** runs `^fix clean` and `^fix validate`; **redraft** writes fresh drafts of every file from summaries of what still binds; **restart** also moves old records out through `^archive`. An agent that did not write the drafts challenges them (where your AI host cannot start a second agent, the same agent does this as a separate pass and the account says it was not independent), and you see an account of what changes, what is kept and what stays your decision before anything is installed. A checkpoint is taken first, so the change can be undone.
 
-On a large project `^validate` and `^renew` may use an Axis Team of Agents; the command says which it chose and why. A rule made for a passing situation can end with a line `Review when: ...`; the next `^validate` after that condition is met brings it back to you.
+On a large project `^fix validate` and `^renew` may use an Axis Team of Agents; the command says which it chose and why. A rule made for a passing situation can end with a line `Review when: ...`; the next `^fix validate` after that condition is met brings it back to you.
 
 ### Supervising Child Projects
 
@@ -545,6 +552,8 @@ Axis always supports the simplest fallback: `^save`, stop the old session, copy 
 - **`^save` is the normal sending action.** It fetches first, runs the full portability and infrastructure assessment, refreshes the optional encrypted Secrets capsule, writes the Snapshot and Save Event, checks that every record name is well formed and that no write-once record (a Log, a Snapshot, a finished Task, archived history and the like) was edited, commits them together, rechecks the remote, and pushes when history is still linear. A failed record check stops the commit and names the files; the Snapshot stays saved locally. Offline or authentication failure does not lose the save: the local checkpoint remains and is reported as not yet verified remotely.
 - **`^resume` is the normal receiving action.** It fetches before reading the saved Snapshot, saves any unsent local work first, takes the incoming work (combining both sides when they changed different files), receives the optional encrypted Secrets capsule, and then runs the complete portability, infrastructure, queues, and continuity checks. If incoming changes replace Workflow instructions, Axis ends the old session and asks you to start a fresh one so the new instructions actually load.
 - **`^undo` adds recovery history.** It shows the exact target and asks before restoring. It uses a revert or a new restore commit; it never silently resets history, force-pushes, or discards later work.
+
+After [shortening project history](#shorten-project-history), a pending transaction or suspended connection blocks ordinary Git transfers, including Auto Send. Main reports the recovery or reconnection decision.
 
 Bare `^git` is convenient, but normal handoff is easier to remember as **save on the computer you are leaving, resume on the computer you are joining**. Routine `^save` does not shut down, because it is also useful as an ordinary checkpoint. `^shutdown` always saves first, so on the computer you are leaving `^shutdown` alone is enough; saying that a save is for a handoff, shutdown, or another computer does the same. Do not keep editing the sending copy after that point.
 
@@ -1027,7 +1036,7 @@ OpenClaw must retain enough operational session state to route a turn, continue 
 - **Main on a chat.** A chat session becomes Main only when its chat carries no role declaration and no other Main is live: end a Main elsewhere with `^shutdown`, then send the chat one message. Keep Main in a group only when you are its only writer and the bot account's group sender list, which every group on that account shares, names you alone. That Main renews its lease only when it answers a message. A terminal opened later in the same project folder joins as an Auxiliary Agent while that Main was active within the hour; after an hour it asks you whether to take over, and past the takeover limit ([Auxiliary Agents](#auxiliary-agents)) it becomes Main and the chat session stops writing. Start that terminal in a declared role ([Assistants and Observers](#assistants-and-observers)) if it must never take Main. End the chat's Main with `^shutdown` in the chat, or with `python3 _Axis/Resources/axis-roles.py retire` from a terminal in the project folder. This arrangement is untested on an installed OpenClaw.
 - **Delegation stays gated.** OpenClaw Subagents become Axis Subagents: each task carries the nonce-bound Prompt Envelope in isolated context, and Main validates the return. ACP mode can instead start a full external harness such as Claude Code, which boots through the project entry file; Local Subagents continue to call Ollama directly.
 - **Messages stay authoritative.** Axis persists its local outbound Message and reads back the direct child's Submissions envelope before trying an exact OpenClaw notification. The notification carries only the Subject and path. The child's genuine Main imports the envelope; queued delivery alone does not prove receipt or authorize action.
-- **Schedules stay explicit.** OpenClaw automations (its `openclaw cron` commands) may trigger a standalone Axis prompt such as `Read AGENTS.md and follow it. Then run ^refresh.` The built-in Proactive check automation is disabled. The Host binding does not travel, so Axis records the portable intent in a Schedule and references it from `_Axis/ENVIRONMENT.md`.
+- **Schedules stay explicit.** OpenClaw automations (its `openclaw cron` commands) may trigger a standalone Axis prompt such as `Read AGENTS.md and follow it. Then run ^fix refresh.` The built-in Proactive check automation is disabled. The Host binding does not travel, so Axis records the portable intent in a Schedule and references it from `_Axis/ENVIRONMENT.md`.
 - **The project remains portable.** Leaving OpenClaw requires no memory export or record conversion. Open the same authoritative folder, or a correctly transferred copy, in another compatible Host and run `^resume`.
 
 #### Security and Audit Boundaries
@@ -1133,7 +1142,7 @@ Copyright 2026 Kenneth A. Younge. All rights reserved except as expressly licens
 ## Topic Index
 
 <!-- BEGIN GENERATED: topic-index -->
-125 topics covered in this document, in alphabetical order. The [Help Index](/_Axis/HELPINDEX.md) lists every topic across the Axis documents with the words people use for it; in a project, `^help <topic>` searches it.
+126 topics covered in this document, in alphabetical order. The [Help Index](/_Axis/HELPINDEX.md) lists every topic across the Axis documents with the words people use for it; in a project, `^help <topic>` searches it.
 
 | Topic | In this manual |
 | --- | --- |
@@ -1183,7 +1192,7 @@ Copyright 2026 Kenneth A. Younge. All rights reserved except as expressly licens
 | GitHub hosting | [Integrations](#integrations) |
 | Guardrails and host hooks | [Subagents](#subagents); [Assistants and Observers](#assistants-and-observers) |
 | Guided project setup | [Guided project setup](#guided-project-setup) |
-| Help and where to read more | [Commands](#commands) |
+| Help and where to read more | [Commands](#commands); [Contents](#contents); [Topic Index](#topic-index) |
 | Helper scripts | [FAQ](#faq) |
 | Host and model compatibility | [FAQ](#faq) |
 | Inbox | [Inbox](#inbox) |
@@ -1233,6 +1242,7 @@ Copyright 2026 Kenneth A. Younge. All rights reserved except as expressly licens
 | Secrets and API keys | [FAQ](#faq) |
 | Security model | [Security and Audit Boundaries](#security-and-audit-boundaries) |
 | Settings and Profiles | [Settings](#settings) |
+| Shorten project history | [Shorten project history](#shorten-project-history) |
 | Sponsoring a child Team | [Sponsoring a child Team](#sponsoring-a-child-team) |
 | Startup and the Ready banner | [How Axis Works](#how-axis-works); [Tips](#tips) |
 | Stopping and retiring an Agent | [Terminal sessions and model access](#terminal-sessions-and-model-access) |
@@ -1248,7 +1258,7 @@ Copyright 2026 Kenneth A. Younge. All rights reserved except as expressly licens
 | Team Member role | [Subagents](#subagents) |
 | Terminal sessions and the launcher | [Terminal sessions and model access](#terminal-sessions-and-model-access); [The optional axis utility](#the-optional-axis-utility); [Sessions, delivery and migration](#sessions-delivery-and-migration) |
 | Tips | [Tips](#tips) |
-| Trademarks | [Trademarks](#trademarks) |
+| Trademarks | [Trademarks](#trademarks); [You may, without asking](#you-may-without-asking); [Please do not](#please-do-not); [Symbols and attribution](#symbols-and-attribution) |
 | Trash and undo | [What the Commands Do](#what-the-commands-do) |
 | Updating an older project | [FAQ](#faq); [Wiki](#wiki); [Sessions, delivery and migration](#sessions-delivery-and-migration) |
 | Updating Axis | [FAQ](#faq) |

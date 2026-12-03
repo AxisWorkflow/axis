@@ -11,7 +11,7 @@
 	- Which decisions or rules must stay word for word?
 	- How deep: tidy, redraft or restart ([Practices > Renewal > Three depths]), with the recommendation from step 2 and its reason.
 	- What must not change while the run works?
-	Record the answers in `interview.md` in the run folder ([Practices > Maintenance > Where a run keeps its work]). For tidy, run `^clean` and then `^validate` inside this run, their accounts in its folder and its Log covering them, and go to step 11.
+	Record the answers in `interview.md` in the run folder ([Practices > Maintenance > Where a run keeps its work]). For tidy, run `^fix clean` and then `^fix validate` inside this run, their accounts in its folder and its Log covering them, and go to step 11.
 
 4. Plan the run: the parts for the digests, one agent or a Team ([Practices > Maintenance > Sizing a run]), the effort in hours and the risk. Tell User, then continue.
 

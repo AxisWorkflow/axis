@@ -6,7 +6,7 @@
 ## When to process
 
 - At Session Start, before the Ready banner, whenever `_Inbox/` holds items: `boot.py` lists it as pending, and the one-line report follows the greeting.
-- On `^inbox`, and as a step of `^refresh`.
+- On `^inbox`, and as a step of `^fix refresh`.
 - Main Agent only. An Auxiliary Agent or Subagent lists what it sees and routes filing to Main through a Message; it never moves an item.
 
 Skip `.gitkeep`, other dotfiles, and any item still arriving (modified within the last minute, or changing size between two reads).

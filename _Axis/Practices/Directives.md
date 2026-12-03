@@ -21,7 +21,7 @@ Follow these principles when you draft triggers for a new Directive:
 
 - **Test non-activation.** Conditional Directives are harder to evaluate than unconditional instructions because non-activation can be correct (the "counterfactual blindness" problem). Therefore, test cases where condition is false and verify that the trigger correctly _does not_ fire.
 
-- **Say when to review.** A Directive made for a passing situation ends its Behavior with one line, `Review when: {condition}.`, naming something an agent can check from the records; `^validate` brings it to User when the condition is met.
+- **Say when to review.** A Directive made for a passing situation ends its Behavior with one line, `Review when: {condition}.`, naming something an agent can check from the records; `^fix validate` brings it to User when the condition is met.
 
 ## Default Directives
 

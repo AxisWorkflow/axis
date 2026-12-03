@@ -142,6 +142,8 @@ def fast_forward(git, root, session, head, target, count, logs):
 
 def check(args):
     root=ordinary(Path(args.project_root).absolute(),directory=True)
+    if any(os.path.lexists(root/'_Axis/Flags'/name) for name in ('rebase-pending','rebase-sync-suspended')):
+        return result('disabled', reason='local-history-cutoff')
     mode=setting(root,'Remote Freshness')
     if mode in (None,'off'):return result('disabled')
     require(mode in ('on','auto'))

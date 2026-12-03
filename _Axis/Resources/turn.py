@@ -23,7 +23,7 @@ ROLE_TABLE=(
     {'name': 'Assistant', 'cls': 'session', 'subject': 'Assistant: ', 'match': 'prefix', 'shape': 'single-session-line', 'created_by': 'helper', 'exclusive': False, 'version_bound': True, 'reply_frame': True, 'blocks_save': False, 'survey': 'list', 'survey_key': 'fresh_assistant', 'notice': 'An Assistant is serving this project ({id}).', 'issuer': 'worker', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': 'axis.external-submission/v1', 'guard': {'config_key': 'assistantAgents', 'flag': None, 'block_spawn': False, 'new_files': ('subfolders', '_Axis/Submissions/', '_Temp/')}, 'reference_word': 'Assistant', 'log_by': 'Assistant', 'title': 'Assistant', 'plural': 'Assistants', 'short': 'Assistant', 'article': 'an', 'serves': 'User', 'file': 'Assistant', 'families': ('Ideas', 'Logs', 'Notes'), 'recovery': ('@core', '@role', '@state')},
     {'name': 'GroupAgent', 'cls': 'session', 'subject': 'Group Agent: ', 'match': 'prefix', 'shape': 'single-session-line', 'created_by': 'helper', 'exclusive': False, 'version_bound': True, 'reply_frame': True, 'blocks_save': False, 'survey': 'list', 'survey_key': 'fresh_groupagent', 'notice': 'An Assistant on a shared channel is serving this project ({id}).', 'issuer': 'worker', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': 'axis.external-submission/v1', 'guard': {'config_key': 'groupAgents', 'flag': None, 'block_spawn': True, 'new_files': ('subfolders', '_Axis/Submissions/', '_Temp/')}, 'reference_word': 'GroupAgent', 'log_by': 'Assistant', 'title': 'Assistant on a shared channel', 'plural': 'Assistants on shared channels', 'short': 'Assistant', 'article': 'an', 'serves': 'User and named participants', 'file': 'Assistant', 'families': ('Ideas', 'Logs', 'Notes'), 'recovery': ('@core', '@role', '@state')},
     {'name': 'Observer', 'cls': 'session', 'subject': 'Observer: ', 'match': 'prefix', 'shape': 'single-session-line', 'created_by': 'none', 'exclusive': False, 'version_bound': False, 'reply_frame': True, 'blocks_save': False, 'survey': None, 'survey_key': None, 'notice': None, 'issuer': 'worker', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': None, 'guard': {'config_key': 'observerAgents', 'flag': None, 'block_spawn': True, 'new_files': ()}, 'reference_word': 'Observer', 'log_by': None, 'title': 'Observer', 'plural': 'Observers', 'short': 'Observer', 'article': 'an', 'serves': 'anyone on the surface', 'file': 'Observer', 'families': (), 'recovery': ('@core', '@role')},
-    {'name': 'Subagent', 'cls': 'session', 'subject': 'Subagent: ', 'match': 'prefix', 'shape': 'free', 'created_by': 'spawner', 'exclusive': False, 'version_bound': False, 'reply_frame': False, 'blocks_save': True, 'survey': 'count', 'survey_key': 'orphan_subagents', 'notice': '{count} orphaned Subagent record(s) from a crashed spawn; ^refresh can clear them', 'issuer': 'worker', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': None, 'guard': None, 'reference_word': 'Subagent', 'log_by': None, 'title': 'Subagent', 'plural': 'Subagents', 'short': 'Subagent', 'article': 'a', 'serves': 'spawner', 'file': 'Subagent', 'families': 'delegated', 'recovery': None},
+    {'name': 'Subagent', 'cls': 'session', 'subject': 'Subagent: ', 'match': 'prefix', 'shape': 'free', 'created_by': 'spawner', 'exclusive': False, 'version_bound': False, 'reply_frame': False, 'blocks_save': True, 'survey': 'count', 'survey_key': 'orphan_subagents', 'notice': '{count} orphaned Subagent record(s) from a crashed spawn; ^fix refresh can clear them', 'issuer': 'worker', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': None, 'guard': None, 'reference_word': 'Subagent', 'log_by': None, 'title': 'Subagent', 'plural': 'Subagents', 'short': 'Subagent', 'article': 'a', 'serves': 'spawner', 'file': 'Subagent', 'families': 'delegated', 'recovery': None},
     {'name': 'CX', 'cls': 'delegated', 'token': 'CX', 'carries_blocks': True, 'agent_type': 'axis-cx', 'write_scope': (('_Axis/CX/', True), ('_Temp/', False)), 'deny': None, 'file': 'CX'},
     {'name': 'Wiki', 'cls': 'delegated', 'token': 'WIKI', 'carries_blocks': True, 'agent_type': 'axis-wiki', 'write_scope': (('_Wiki/', False), ('_Axis/Wiki/', False), ('_Temp/', False)), 'deny': None, 'file': 'Wiki'},
     {'name': 'Local', 'cls': 'delegated', 'token': 'LOCAL', 'carries_blocks': False, 'agent_type': None, 'write_scope': None, 'deny': None, 'file': 'Local'},
@@ -63,6 +63,8 @@ o=a.parse_args()
 if o.check_only and (o.recover or o.prove or o.reloaded or o.gate):a.error('--check-only cannot combine with --recover, --prove, --reloaded or --gate')
 if o.check_only:sys.dont_write_bytecode=True
 root=Path.cwd().resolve();agents=root/'_Axis/Agents'
+if os.path.lexists(root/'_Axis/Flags/rebase-pending'):
+    print('STOP: local history cutover pending. Follow _Axis/Resources/Rebase.md to recover before startup or writes.');sys.exit(9)
 if not re.fullmatch(r'\d{4}(\.\d{2}){5}\.\d{3}Z',o.session):print('ERROR: not a Session ID.');sys.exit(2)
 marker=agents/f'{o.session}.md'
 def safe_file(path):
@@ -451,7 +453,6 @@ if role['name'] in ('Main','Auxiliary','Assistant') and not o.gate:
         for x in brief.due_lines(root,o.session):print(x)
     except Exception:pass
 if role['reply_frame']:
-    folder=root.name or str(root)  # the folder name without its path, as the banners show it
     project='Not set'  # the messaging opening names the Project as the startup banner does
     try:
         if safe_file(root/'_Instructions/PROJECT.md'):
@@ -473,10 +474,10 @@ if role['reply_frame']:
     effort=(o.effort if o.effort is not None else frame.get('effort') if isinstance(frame.get('effort'),str) else '') or ''
     effort=effort.strip() if re.fullmatch(r'[A-Za-z][A-Za-z0-9-]{0,15}',effort.strip()) and effort.strip().lower() not in ('unknown','none','cleared') else ''
     shown=model_label(model)+(' '+effort if effort else '');surface=o.interaction or (frame.get('interaction') if isinstance(frame.get('interaction'),str) else '')
-    name=role['short'];div='> '+'-'*27
+    name=role['short']
     print('Reply frame: open every reply that hands the turn back to the user with these lines, then one blank line; on terminals end it with one blank line and the status line as its last line. '+'On WhatsApp, SMS and equivalent messaging channels, every message you send, including interim notes sent through a message tool, opens with the three lines; on terminals, progress notes get no frame.')
     if surface!='channel':
-        print(f"Per-turn banner (terminals and desktop apps):\n{div}\n>  A X I S   W O R K F L O W\n{div}\n>  Project:  {project}\n>  Model:    {shown}\n>  Agent:    {name}{' v'+installed if installed else ' (version unavailable)'}")
-        print(f'Status line, the last line on terminals: > /{folder}: (READY)\nWhile background work you started still runs: > /{folder}: (READY) - Working in background...\nWhen this session has ended or may not continue: > /{folder}: (STOPPED)')
+        print(f"Per-turn banner (terminals and desktop apps):\n>  A X I S   W O R K F L O W\n>  Project:  {project}\n>  Model:    {shown}\n>  Agent:    {name}{' v'+installed if installed else ' (version unavailable)'}")
+        print(f'Status line, the last line on terminals: > {project} - READY:\nWhile background work you started still runs: > {project} - READY: Working in background...\nWhen this session has ended or may not continue: > {project} - STOPPED:')
     if surface not in ('interactive','terminal'):
         print(f"Messaging opening (WhatsApp, SMS and equivalent channels; no status line):\nA X I S   W O R K F L O W\n{name}{' '+installed if installed else ''} {shown}\n{project}")

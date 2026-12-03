@@ -10,7 +10,7 @@ Every record in an Index-Detail directory is named by its timestamp, and that na
 - An identifier timestamp is one that becomes a filename in the Index-Detail directories or their `_Axis/Archive/` families, or the prefix of a new Memo filename in `_Memos/` or `_Memos/Archive/`. Only identifiers pass through this procedure. Memo subjects follow ` - ` after the identifier; legacy date-prefixed Memos are not identifier timestamps.
 - Metadata stamps are values, not identities: Flag bodies and Line 2 refreshes, `reviewed:` and `completed:` field values, times quoted in prose. Mint them directly; never check or claim them.
 - Initial Main and Auxiliary Markers use the narrow Bootstrap Markers exception below. Their identifiers still require a claim, a post-claim check, and exclusive creation; only the prior-Marker lease check is exempt.
-- A rename keeps identity: archiving a record, or repairing a malformed name under `^refresh`, moves an existing identity - it is not a new mint (the existence check still guards the repaired name's destination).
+- A rename keeps identity: archiving a record, or repairing a malformed name under `^fix refresh`, moves an existing identity - it is not a new mint (the existence check still guards the repaired name's destination).
 - Approved project imports under [Practices > Merging] start from each original identifier, reserve free source identities first, and advance collisions by the smallest available millisecond. They still claim, recheck and exclusively create each new destination record; the import date belongs in its provenance, not a fabricated historical date.
 - Each Subproject is its own uniqueness domain. Never scan into a nested Subproject and never claim across the parent/child boundary - separate processes may be running against each side.
 
@@ -54,8 +54,8 @@ Claim every identifier, whether or not another writer has been noticed. The excl
 
 ## Stale Claims
 
-An expired claim is evidence of an interrupted or delayed writer, not proof that the writer cannot resume. Session Start and `^refresh` inventory and report stale `*.tsclaim/` directories; they never rename or delete them while writers may be active. Reclaim only under [Lock-File > Quiescent Recovery], with all other writers and pending launches stopped for the entire maintenance window. Ordinary minting skips an occupied candidate without stealing it.
+An expired claim is evidence of an interrupted or delayed writer, not proof that the writer cannot resume. Session Start and `^fix refresh` inventory and report stale `*.tsclaim/` directories; they never rename or delete them while writers may be active. Reclaim only under [Lock-File > Quiescent Recovery], with all other writers and pending launches stopped for the entire maintenance window. Ordinary minting skips an occupied candidate without stealing it.
 
 ## Duplicates Found Later
 
-Records created before this Practice, or slipped past it, can still collide. `^audit` scans for duplicate identifier names read-only; `^refresh` repairs them with User approval: keep the older or index-linked record under the contested name, rename the other by incrementing its milliseconds to the first free value, and relink its mutable index entry when it has one. Renaming repairs identity, not content - it does not violate WORM - and a stale reference inside an old WORM record is history, not a defect.
+Records created before this Practice, or slipped past it, can still collide. `^audit` scans for duplicate identifier names read-only; `^fix refresh` repairs them with User approval: keep the older or index-linked record under the contested name, rename the other by incrementing its milliseconds to the first free value, and relink its mutable index entry when it has one. Renaming repairs identity, not content - it does not violate WORM - and a stale reference inside an old WORM record is history, not a defect.

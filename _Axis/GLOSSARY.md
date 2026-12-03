@@ -129,20 +129,20 @@
 - **Archive** - Each record family's own `Archive/` folder inside the project (such as `_Axis/Logs/Archive/` or `_Memos/Archive/`), where finished records go out of routine reading and are read in place when a task needs them; `_Axis/Archive/` and [Settings > Archive Location] are older places still searched - see [Practices > Archiving].
 - **Cold Storage** - One folder User chooses outside the project and its repository, on another drive or in a cloud folder, that holds old archived records and need not always be connected; agents read it in place when it is reachable, and the catalog says what is there when it is not.
 - **Catalog** - What the project knows about put-away material: the Archive folders' listings, the cards in `_Axis/ColdStorage/` and each family's `Archive/COLD.md`; agents find put-away items through it, and `^retrieve` searches it.
-- **Trash** - Deletion staging under `_Trash/`: each item is dated on arrival and kept at least 2 days before a sweep (Session Start, `^resume`, `^refresh`) deletes it - see [Practices > Trash].
+- **Trash** - Deletion staging under `_Trash/`: each item is dated on arrival and kept at least 2 days before a sweep (Session Start, `^resume`, `^fix refresh`) deletes it - see [Practices > Trash].
 - **Placeholder** - A snippet of text needing completion, surrounded by `{{` and then `}}`.
 - **Template Form** - A shipped file still containing `{{...}}` placeholders (not yet filled in).
 
 ### Maintenance
 
-- **Maintenance** - Periodic care that keeps a long-running project as clear as a new one, led by `^doctor` - see [Practices > Maintenance].
-- **Diagnosis** - The plain account `^doctor` gives of a project's health: what it found, what each finding costs and a treatment plan to approve in whole, in part or not at all.
+- **Maintenance** - Periodic care that keeps a long-running project as clear as a new one, led by `^fix` - see [Practices > Maintenance].
+- **Diagnosis** - The plain account `^fix` gives of a project's health: what it found, what each finding costs and a treatment plan to approve in whole, in part or not at all.
 - **Weight** - What makes a project slow and heavy to work in, such as what an agent reads at start, history in the Instructions and finished work never put away; `^audit` and `project-health.py` measure it.
 - **Keep-list** - `_Axis/Archive-Holds.json`: files whose exact local bytes a program, schedule or record still needs, so maintenance and archiving never move or remove them.
 - **Run Folder** - `Maintenance/{YYYY-MM-DD} {command}/`, where one maintenance run keeps its measures, drafts and account.
-- **Renewal** - Judging and rewriting the **Instructions** so that they say what to do now: `^clean` removes history, `^validate` questions rules, `^renew` renews the whole set - see [Practices > Renewal].
+- **Renewal** - Judging and rewriting the **Instructions** so that they say what to do now: `^fix clean` removes history, `^fix validate` questions rules, `^renew` renews the whole set - see [Practices > Renewal].
 - **Removal Digest** - The `removed.md` file a renewal run writes: every passage cut from the **Instructions**, with its kind and source, so a rule can be traced after its history is gone.
-- **Review Condition** - A last line `Review when: {condition}` on a rule made for a passing situation; `^validate` brings the rule back to User when the condition is met.
+- **Review Condition** - A last line `Review when: {condition}` on a rule made for a passing situation; `^fix validate` brings the rule back to User when the condition is met.
 
 ### Wiki
 

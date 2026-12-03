@@ -1,6 +1,8 @@
 # Claim Session
 > **Purpose:** Commit provisional Main admission exclusively before creating Main startup artifacts.
 
+If `_Axis/Flags/rebase-pending` exists, stop before admission, renewal or ordinary writes. Follow [Rebase recovery](Rebase.md#backup-installation-and-recovery).
+
 Run after the loading notice and initial timestamp recipe, before [Start-Session]. This is first-boot admission, not lease renewal. Never use it to resurrect a missing live Marker.
 
 Before admission, follow `_Axis/Resources/Check-Update-Handoff.md` in `inspect` phase. An incomplete or inconsistent update stops before ordinary startup; only absent/closed evidence or verified ready success may reach the normal claim. Never reclaim an update barrier to enter this boot.

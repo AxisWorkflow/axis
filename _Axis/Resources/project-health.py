@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure an Axis project's weight and upkeep for ^doctor and ^audit, read-only.
+"""Measure an Axis project's weight and upkeep for ^fix and ^audit, read-only.
 
 python3 _Axis/Resources/project-health.py --root . [--format text|json] [--top N]
     [--large-bytes N] [--time-limit SECONDS] [--now yyyy.mm.dd.hh.mm.ss.xxxZ]
@@ -223,7 +223,7 @@ class Health:
         if len(places) > 1:
             self.find('instructions-two-places', 'act',
                       'Project files exist in more than one place: ' + ', '.join(p + '/' for p in places),
-                      'the next start moves them; ^repair reports what is left', places)
+                      'the next start moves them; ^fix repair reports what is left', places)
         return out
 
     def settings(self):
@@ -291,15 +291,15 @@ class Health:
         out['files'].sort(key=lambda m: -m['bytes'])
         if out['total_bytes'] > LINES['instructions_bytes']:
             self.find('instructions-heavy', 'act', 'The Instructions total %s, over the rough line of about 100 KB'
-                      % fmt_bytes(out['total_bytes']), '^clean, ^validate or ^renew', out['total_bytes'])
+                      % fmt_bytes(out['total_bytes']), '^fix clean, ^fix validate or ^renew', out['total_bytes'])
         long_files = [m for m in out['files'] if m['bytes'] > LINES['instruction_file_bytes']]
         if long_files:
             self.find('instruction-files-long', 'consider', 'Long Instructions files: ' + ', '.join(
                 '%s %s' % (m['path'].split('/')[-1], fmt_bytes(m['bytes'])) for m in long_files),
-                '^clean', [m['path'] for m in long_files])
+                '^fix clean', [m['path'] for m in long_files])
         if out['record_ids'] > LINES['instruction_record_ids']:
             self.find('instruction-history', 'consider', 'The Instructions carry %d record identifiers, a sign of '
-                      'history kept in rules' % out['record_ids'], '^clean', out['record_ids'])
+                      'history kept in rules' % out['record_ids'], '^fix clean', out['record_ids'])
         return out
 
     # -- start reading ----------------------------------------------------------------------
@@ -391,7 +391,7 @@ class Health:
             self.find('start-heavy', 'act', 'An agent reads %s at start, %s of it from this project (largest: %s)'
                       % (fmt_bytes(out['total_bytes']), fmt_bytes(out['owner_bytes']),
                          ', '.join('%s %s' % (i['path'], fmt_bytes(i['bytes'])) for i in heavy)),
-                      '^clean, ^archive or ^renew', out['owner_bytes'])
+                      '^fix clean, ^archive or ^renew', out['owner_bytes'])
         return out
 
     # -- records ----------------------------------------------------------------------------
@@ -556,7 +556,7 @@ class Health:
         done = out['by_status'].get('completed', 0) + out['by_status'].get('cancelled', 0)
         if done:
             self.find('initiatives-finished', 'consider', '%d of %d Initiatives are finished but still in the '
-                      'Instructions' % (done, out['sections']), '^validate or ^clean', done)
+                      'Instructions' % (done, out['sections']), '^fix validate or ^fix clean', done)
         return out
 
     # -- Tasks ------------------------------------------------------------------------------
@@ -629,11 +629,11 @@ class Health:
                 out['details_without_entry'] += 1
         if out['open'] > LINES['open_tasks']:
             self.find('open-tasks-many', 'act', '%d open Tasks, over the rough line of about 50' % out['open'],
-                      '^validate', out['open'])
+                      '^fix validate', out['open'])
         stale = out['active_not_updated_7_days'] + out['blocked_not_updated_14_days']
         if stale:
             self.find('tasks-stale', 'consider', '%d open Tasks not updated recently (Active over 7 days, Blocked '
-                      'over 14)' % stale, '^validate', stale)
+                      'over 14)' % stale, '^fix validate', stale)
         if out['finished_in_index_over_window']:
             self.find('tasks-finished-in-index', 'act', '%d finished Tasks still in the Task list after 30 days'
                       % out['finished_in_index_over_window'], '^archive', out['finished_in_index_over_window'])
@@ -641,7 +641,7 @@ class Health:
             self.find('tasks-index-mismatch', 'act', 'Task list and Task details disagree: %d entries without a '
                       'detail file, %d detail files without an entry' % (out['index_links_missing'],
                                                                          out['details_without_entry']),
-                      '^repair', [out['index_links_missing'], out['details_without_entry']])
+                      '^fix repair', [out['index_links_missing'], out['details_without_entry']])
         return out
 
     # -- finished work not put away ----------------------------------------------------------
@@ -681,7 +681,7 @@ class Health:
         n = len(out['followups_finished_live']) + len(out['reminders_finished_live'])
         if n:
             self.find('finished-followups-reminders-live', 'act', '%d finished Follow-Ups or Reminders still in '
-                      'their live folders' % n, '^repair', n)
+                      'their live folders' % n, '^fix repair', n)
         if out['ideas_closed_live']:
             self.find('ideas-closed-live', 'consider', '%d closed Ideas still live' % out['ideas_closed_live'],
                       '^archive', out['ideas_closed_live'])
@@ -800,11 +800,11 @@ class Health:
         if t.get('present') and (t['bytes'] > LINES['temp_bytes'] or t['files'] > LINES['temp_files']):
             self.find('scratch-heavy', 'act', 'The scratch folder holds %s in %d files%s' % (
                 fmt_bytes(t['bytes']), t['files'], ' (count cut short)' if t['partial'] else ''),
-                '^refresh (scratch sweep)', t['bytes'])
+                '^fix refresh (scratch sweep)', t['bytes'])
         tr = out['trash']
         if tr.get('present') and tr.get('due'):
             self.find('trash-due', 'consider', '%d items in the trash are past their two days, %s'
-                      % (tr['due'], fmt_bytes(tr['due_bytes'])), '^trash or ^refresh', tr['due'])
+                      % (tr['due'], fmt_bytes(tr['due_bytes'])), '^trash or ^fix refresh', tr['due'])
         return out
 
     def scratch(self, rel):
@@ -900,7 +900,7 @@ class Health:
                 out['keep_list'] = {'present': True, 'valid': False}
             if not ok:
                 self.find('keep-list-invalid', 'act', 'The keep-list (_Axis/Archive-Holds.json) cannot be read',
-                          '^repair', None)
+                          '^fix repair', None)
         else:
             out['keep_list'] = {'present': False}
         if self.is_dir('_Axis/Archive'):
@@ -957,7 +957,7 @@ class Health:
         if out['markers_over_24_hours'] or out['kill_over_1_hour'] or out['tracking_over_7_days']:
             self.find('hygiene', 'consider', '%d old session markers, %d old stop marks, %d activity files over 7 days'
                       % (out['markers_over_24_hours'], out['kill_over_1_hour'], out['tracking_over_7_days']),
-                      '^refresh', out)
+                      '^fix refresh', out)
         return out
 
 
@@ -981,7 +981,7 @@ def measure(root, now, top=15, large=1024 * 1024, time_limit=300):
         for s in h.strays:
             kinds[s['kind']] = kinds.get(s['kind'], 0) + 1
         h.find('strays', 'consider', '%d stray files in record folders (%s)' % (len(h.strays), ', '.join(
-            '%d %s' % (v, k) for k, v in sorted(kinds.items()))), '^repair (report only)', len(h.strays))
+            '%d %s' % (v, k) for k, v in sorted(kinds.items()))), '^fix repair (report only)', len(h.strays))
     result['strays'] = {'count': len(h.strays), 'items': h.strays[:200]}
     result['skipped'] = {'count': len(h.skipped), 'items': h.skipped[:200], 'protected_names': h.protected_skipped,
                          'symbolic_links': h.symlinks}

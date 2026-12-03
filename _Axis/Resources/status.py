@@ -473,7 +473,7 @@ def page(d, root, out):
 
 # --- Daily brief and "what needs me?" (Practices > Status > What needs me, Daily brief). Reads only the sources the
 # Practice names; its only write is the day file `_Temp/status/brief/{day}`, created without overwriting after the
-# brief is composed. `--view prune` is Main's ^refresh sweep. The rule for when a brief or its Memo is due is stated
+# brief is composed. `--view prune` is Main's ^fix refresh sweep. The rule for when a brief or its Memo is due is stated
 # once, in the Practice and in `due_state()`, which turn.py and boot.py call.
 ID_RE = r'\d{4}(?:\.\d{2}){5}\.\d{3}Z'
 ID_FILE = re.compile(r'^' + ID_RE + r'\.md$')
@@ -1065,7 +1065,7 @@ def claim_day(root, day, now, sid, role, problems=None):
 
 
 def prune_days(root, problems):
-    """Main's ^refresh sweep: keep the newest KEEP_DAY_FILES day files; never through a link, checked before each deletion."""
+    """Main's ^fix refresh sweep: keep the newest KEEP_DAY_FILES day files; never through a link, checked before each deletion."""
     d, unsafe = day_folder(root)
     if d is None:
         if unsafe: problems.append(unsafe)
@@ -1108,7 +1108,7 @@ def brief_main(a, root):
         return 3
     if a.view == 'prune':
         if role != 'Main':
-            print('NOT FOR THIS SESSION: only Main prunes the day files, in ^refresh.'); return 3
+            print('NOT FOR THIS SESSION: only Main prunes the day files, in ^fix refresh.'); return 3
         problems = []; deleted = prune_days(root, problems)
         print(json.dumps({'deleted': deleted, 'not_checked': problems})); return 0
     now = parse_id(a.now) if a.now else dt.datetime.now(dt.timezone.utc)

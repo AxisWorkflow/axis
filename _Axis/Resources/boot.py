@@ -17,7 +17,7 @@ ROLE_TABLE=(
     {'name': 'Assistant', 'cls': 'session', 'subject': 'Assistant: ', 'match': 'prefix', 'shape': 'single-session-line', 'created_by': 'helper', 'exclusive': False, 'version_bound': True, 'reply_frame': True, 'blocks_save': False, 'survey': 'list', 'survey_key': 'fresh_assistant', 'notice': 'An Assistant is serving this project ({id}).', 'issuer': 'worker', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': 'axis.external-submission/v1', 'guard': {'config_key': 'assistantAgents', 'flag': None, 'block_spawn': False, 'new_files': ('subfolders', '_Axis/Submissions/', '_Temp/')}, 'reference_word': 'Assistant', 'log_by': 'Assistant', 'title': 'Assistant', 'plural': 'Assistants', 'short': 'Assistant', 'article': 'an', 'serves': 'User', 'file': 'Assistant', 'families': ('Ideas', 'Logs', 'Notes'), 'recovery': ('@core', '@role', '@state')},
     {'name': 'GroupAgent', 'cls': 'session', 'subject': 'Group Agent: ', 'match': 'prefix', 'shape': 'single-session-line', 'created_by': 'helper', 'exclusive': False, 'version_bound': True, 'reply_frame': True, 'blocks_save': False, 'survey': 'list', 'survey_key': 'fresh_groupagent', 'notice': 'An Assistant on a shared channel is serving this project ({id}).', 'issuer': 'worker', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': 'axis.external-submission/v1', 'guard': {'config_key': 'groupAgents', 'flag': None, 'block_spawn': True, 'new_files': ('subfolders', '_Axis/Submissions/', '_Temp/')}, 'reference_word': 'GroupAgent', 'log_by': 'Assistant', 'title': 'Assistant on a shared channel', 'plural': 'Assistants on shared channels', 'short': 'Assistant', 'article': 'an', 'serves': 'User and named participants', 'file': 'Assistant', 'families': ('Ideas', 'Logs', 'Notes'), 'recovery': ('@core', '@role', '@state')},
     {'name': 'Observer', 'cls': 'session', 'subject': 'Observer: ', 'match': 'prefix', 'shape': 'single-session-line', 'created_by': 'none', 'exclusive': False, 'version_bound': False, 'reply_frame': True, 'blocks_save': False, 'survey': None, 'survey_key': None, 'notice': None, 'issuer': 'worker', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': None, 'guard': {'config_key': 'observerAgents', 'flag': None, 'block_spawn': True, 'new_files': ()}, 'reference_word': 'Observer', 'log_by': None, 'title': 'Observer', 'plural': 'Observers', 'short': 'Observer', 'article': 'an', 'serves': 'anyone on the surface', 'file': 'Observer', 'families': (), 'recovery': ('@core', '@role')},
-    {'name': 'Subagent', 'cls': 'session', 'subject': 'Subagent: ', 'match': 'prefix', 'shape': 'free', 'created_by': 'spawner', 'exclusive': False, 'version_bound': False, 'reply_frame': False, 'blocks_save': True, 'survey': 'count', 'survey_key': 'orphan_subagents', 'notice': '{count} orphaned Subagent record(s) from a crashed spawn; ^refresh can clear them', 'issuer': 'worker', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': None, 'guard': None, 'reference_word': 'Subagent', 'log_by': None, 'title': 'Subagent', 'plural': 'Subagents', 'short': 'Subagent', 'article': 'a', 'serves': 'spawner', 'file': 'Subagent', 'families': 'delegated', 'recovery': None},
+    {'name': 'Subagent', 'cls': 'session', 'subject': 'Subagent: ', 'match': 'prefix', 'shape': 'free', 'created_by': 'spawner', 'exclusive': False, 'version_bound': False, 'reply_frame': False, 'blocks_save': True, 'survey': 'count', 'survey_key': 'orphan_subagents', 'notice': '{count} orphaned Subagent record(s) from a crashed spawn; ^fix refresh can clear them', 'issuer': 'worker', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': None, 'guard': None, 'reference_word': 'Subagent', 'log_by': None, 'title': 'Subagent', 'plural': 'Subagents', 'short': 'Subagent', 'article': 'a', 'serves': 'spawner', 'file': 'Subagent', 'families': 'delegated', 'recovery': None},
     {'name': 'CX', 'cls': 'delegated', 'token': 'CX', 'carries_blocks': True, 'agent_type': 'axis-cx', 'write_scope': (('_Axis/CX/', True), ('_Temp/', False)), 'deny': None, 'file': 'CX'},
     {'name': 'Wiki', 'cls': 'delegated', 'token': 'WIKI', 'carries_blocks': True, 'agent_type': 'axis-wiki', 'write_scope': (('_Wiki/', False), ('_Axis/Wiki/', False), ('_Temp/', False)), 'deny': None, 'file': 'Wiki'},
     {'name': 'Local', 'cls': 'delegated', 'token': 'LOCAL', 'carries_blocks': False, 'agent_type': None, 'write_scope': None, 'deny': None, 'file': 'Local'},
@@ -79,6 +79,8 @@ a.add_argument('--surface',help='the surface the host declared for this session;
 a.add_argument('--undeclared',action='store_true',help='the answer to the declaration check of a messaging-channel start: the host configuration declares no Axis role for this chat')
 a.add_argument('--effort',help='the model effort when the host told it (for example xhigh); the banners show it after the model')
 o=a.parse_args();root=Path.cwd().resolve();R=root/'_Axis/Resources'
+if os.path.lexists(root/'_Axis/Flags/rebase-pending'):
+    print('STOP: local history cutover pending. Follow _Axis/Resources/Rebase.md to recover before startup or writes.');sys.exit(9)
 
 def stamp():
     n=datetime.datetime.now(datetime.timezone.utc);return n.strftime('%Y.%m.%d.%H.%M.%S.')+'%03dZ'%(n.microsecond//1000)
@@ -1142,9 +1144,6 @@ def before_claim(*args,operation):
 def banner_project(text):
     """The Project name as the Main banner shows it: Line 1 `# Project: {name}`; `Not set` when missing or an unfilled template."""
     name=re.match(r'# Project: (.+)',text);return name.group(1).strip() if name and name.group(1).strip() and '{{' not in name.group(1) else 'Not set'
-def banner_folder():
-    """The project folder as the banners and the status line show it: its name without its path."""
-    return root.name or str(root)
 def installed_version():
     """`current-version` from the installed _Axis/CHANGELOG.md; None when missing, unreadable or not exactly one line."""
     try:found=re.findall(r'^current-version: (\S+)$',(root/'_Axis/CHANGELOG.md').read_text(),re.M)
@@ -1287,7 +1286,7 @@ else:
         sys.exit(5)
     if c.get('status')!='admitted':stop('session claim failed'+(': an earlier start did not finish and left its startup lock. When that start ran on a computer that received an Axis update in the middle of its own start, recover it once under _Axis/Resources/Lock-File.md > Quiescent Recovery; on every other computer, receive the update before starting Axis there' if c.get('code') in ('occupied_admission','unfinished_starting') else ''),claim=c)
     sid,owner=c['session'],c['owner']
-    # One line for the records the claim cleared; it replaces the old advice to run ^refresh.
+    # One line for the records the claim cleared; it replaces the old advice to run ^fix refresh.
     swept=f"Cleared {c.get('cleared',0)} stale session record(s)" if c.get('cleared') or c.get('took_over') else None
     if c.get('took_over'):swept+=f"; took over from idle Main {mains(c)}"+(' at your word' if o.take_over else f" (Permissions {c['permissions']} takes over after {c['threshold_hours']} hours)")+'; that session stops at its next turn'
     if swept:swept+='.'
@@ -1399,9 +1398,9 @@ try:
  t=s.get('trash') or {}
  if t.get('count'):later.append('sweep _Trash/ under _Axis/Practices/Trash.md')
  ix=s.get('indexes') or {}
- if ix.get('outcome') not in (None,'clear'):notices.append('Task or Snapshot index mismatch; run ^refresh')
+ if ix.get('outcome') not in (None,'clear'):notices.append('Task or Snapshot index mismatch; run ^fix refresh')
  locks=s.get('locks') or {}
- if locks.get('lock_dirs') or locks.get('timestamp_claims'):notices.append('Stale lock or claim directories found; recovery needs a quiet moment (^refresh)')
+ if locks.get('lock_dirs') or locks.get('timestamp_claims'):notices.append('Stale lock or claim directories found; recovery needs a quiet moment (^fix refresh)')
  proj=(root/'_Instructions/PROJECT.md').read_text() if (root/'_Instructions/PROJECT.md').is_file() else ''
  if instructions_unsorted():later.append('offer once to sort _Instructions/GUIDANCE.md for helpers: raise one Follow-Up "Sort your Guidance for helpers" under _Axis/Practices/Followups.md that proposes which lines go under "For every agent" and which under "For only the Main Agent"; until User sorts it, helpers receive nothing from that file')
  if 'axis:project-overlay:begin' in proj:pending.append('validate and activate the declared project overlay with _Axis/Resources/Load-Project-Overlay.md (confirm, then activate); its guidance applies only after that')
@@ -1439,7 +1438,6 @@ try:
 
  name=banner_project(proj)
  ver=re.search(r'^current-version: (\S+)$',(root/'_Axis/CHANGELOG.md').read_text(),re.M);ver=ver.group(1) if ver else 'Unavailable'
- folder=banner_folder()
  m=run(R/'startup-state.py','--root',root,'commit','--session',sid,'--owner',owner,'--starting-log',i['starting_log'])
  if m.get('status')!='committed':interrupted('commit failed',commit=m)
  # 3.17: bind the host session to this Axis Session ID for the optional compaction hooks; never inside Startup.claim (N9).
@@ -1449,14 +1447,16 @@ try:
  try:frame_record(sid)
  except BaseException:pass  # optional; turn.py then shows the model Flag and both surface forms
 
- bar='> '+'-'*27;agent='Main'+(' v'+ver if ver!='Unavailable' else ' (version unavailable)')
+ agent='Main'+(' v'+ver if ver!='Unavailable' else ' (version unavailable)')
  print(json.dumps({'axis_boot':'READY','session':sid,'notices':notices,'pending':pending,'later':later,**({'config_move':config[3]} if config else {})}))
  print('Banner for the user (start your reply with these lines exactly as they stand, after any pending items: your SID_ line, one blank line, then the banner):')
  # User design of 26 November 2026: the SID_ line first, then the banner, printed as it stands (no fence, no leading blank lines).
  if o.interaction=='channel':
   print(f"SID_{sid}\n\n{channel_lines('Main',name,'' if ver=='Unavailable' else ver)}")
  else:
-  print(f"SID_{sid}\n\n{bar}\n>  A X I S   W O R K F L O W\n{bar}\n>  Time:     {local_time()}\n>  Project:  {name}\n>  Folder:   {folder}\n>  Model:    {model_text(o.model,o.effort)}\n>  Agent:    {agent}\n>  Context:  {context_label}\n>  Status:   Ready\n{bar}")
+  home=Path.home()
+  display_path=('~' if root==home else '~/' + str(root.relative_to(home))) if root.is_relative_to(home) else str(root)
+  print(f"SID_{sid}\n\n>  ## A X I S   W O R K F L O W\n>  \n>  Time:     {local_time()}\n>  Project:  {name} ({display_path})\n>  Model:    {model_text(o.model,o.effort)}\n>  Agent:    {agent}\n>  Context:  {context_label}\n>  Status:   Ready")
  print('Greeting: one blank line under the banner, greet the user in one line as the Main Agent of this project, with no persona name (for example "Hi, Main Agent for Acme here.").')
  for x in notices:print('Notice for the user: '+x)
  for x in pending:print('Pending before the first answer: '+x)
@@ -1466,11 +1466,11 @@ try:
  except Exception:pass  # Practices > Status > Daily brief; without status.py, Boot-Manual step 12 applies
  print('Before any answer other than the greeting or a requested exact reply: read _Axis/Resources/Load-Starting-Context.md (core rules), _Axis/Roles/Main.md, _Instructions/GUIDANCE.md, _Instructions/MINDSET.md, _Instructions/DIRECTIVES.md, _Instructions/PLAN.md, _Instructions/TASKS.md, the newest Snapshots and the Notes index'+('; and: '+'; '.join(later) if later else '')+'.')
  print(f'On every later turn, first run: python3 _Axis/Resources/turn.py --session {sid}')
- print('Reply frame, required on every reply that hands the turn back to the user, this one included (exceptions: _Axis/Rules/Speaking.md > Final response boundary): this reply opens with the SID_ line and the banner instead of the per-turn banner; every later reply starts with the per-turn banner, with nothing before it, not even a sentence; on WhatsApp, SMS and equivalent messaging channels open every message with the three lines instead (A X I S   W O R K F L O W, then your role, version and model, then the Project name, each at the left margin with nothing before it) followed by a blank line, without dividers; on terminals every reply ends with one blank line and the status line; on WhatsApp, SMS and equivalent discrete-message channels that already identify the turn, omit the status line; on terminals, progress notes get neither. The status line is "> /{folder}: (READY)", "> /{folder}: (READY) - Working in background..." while background work you started still runs, or "> /{folder}: (STOPPED)" when this session has ended or may not continue; turn.py hands you these lines filled in on every later turn. A later terminal reply looks like this (the fence only marks the example; never print the fence itself):')
+ print('Reply frame, required on every reply that hands the turn back to the user, this one included (exceptions: _Axis/Rules/Speaking.md > Final response boundary): this reply opens with the SID_ line and the banner instead of the per-turn banner; every later reply starts with the per-turn banner, with nothing before it, not even a sentence; on WhatsApp, SMS and equivalent messaging channels open every message with the three lines instead (A X I S   W O R K F L O W, then your role, version and model, then the Project name, each at the left margin with nothing before it) followed by a blank line, without dividers; on terminals every reply ends with one blank line and the status line; on WhatsApp, SMS and equivalent discrete-message channels that already identify the turn, omit the status line; on terminals, progress notes get neither. The status line is "> {project} - READY:", "> {project} - READY: Working in background..." while background work you started still runs, or "> {project} - STOPPED:" when this session has ended or may not continue; turn.py hands you these lines filled in on every later turn. A later terminal reply looks like this (the fence only marks the example; never print the fence itself):')
  if o.interaction=='channel':
   print(f'Later messaging reply: the same three lines ({channel_lines("Main",name,"" if ver=="Unavailable" else ver).replace(chr(10),", then ")}), one blank line, then the answer with blank lines between paragraphs; no status line.')
  else:
-  print(f'```text\n{bar}\n>  A X I S   W O R K F L O W\n{bar}\n>  Project:  {name}\n>  Model:    {model_text(o.model,o.effort)}\n>  Agent:    {agent}\n\n{{the answer, leading with the outcome}}\n\n> /{folder}: (READY)\n```')
+  print(f'```text\n>  A X I S   W O R K F L O W\n>  Project:  {name}\n>  Model:    {model_text(o.model,o.effort)}\n>  Agent:    {agent}\n\n{{the answer, leading with the outcome}}\n\n> {name} - READY:\n```')
  if config:
   # The start is complete and its output is out: clear the sign of an unfinished move. If that fails the sign stays, and the next start repeats the notice.
   try:sys.stdout.flush();config_sign(root)

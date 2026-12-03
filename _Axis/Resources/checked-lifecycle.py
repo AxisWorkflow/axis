@@ -21,7 +21,7 @@ ROLE_TABLE=(
     {'name': 'Assistant', 'cls': 'session', 'subject': 'Assistant: ', 'match': 'prefix', 'shape': 'single-session-line', 'created_by': 'helper', 'exclusive': False, 'version_bound': True, 'reply_frame': True, 'blocks_save': False, 'survey': 'list', 'survey_key': 'fresh_assistant', 'notice': 'An Assistant is serving this project ({id}).', 'issuer': 'worker', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': 'axis.external-submission/v1', 'guard': {'config_key': 'assistantAgents', 'flag': None, 'block_spawn': False, 'new_files': ('subfolders', '_Axis/Submissions/', '_Temp/')}, 'reference_word': 'Assistant', 'log_by': 'Assistant', 'title': 'Assistant', 'plural': 'Assistants', 'short': 'Assistant', 'article': 'an', 'serves': 'User', 'file': 'Assistant', 'families': ('Ideas', 'Logs', 'Notes'), 'recovery': ('@core', '@role', '@state')},
     {'name': 'GroupAgent', 'cls': 'session', 'subject': 'Group Agent: ', 'match': 'prefix', 'shape': 'single-session-line', 'created_by': 'helper', 'exclusive': False, 'version_bound': True, 'reply_frame': True, 'blocks_save': False, 'survey': 'list', 'survey_key': 'fresh_groupagent', 'notice': 'An Assistant on a shared channel is serving this project ({id}).', 'issuer': 'worker', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': 'axis.external-submission/v1', 'guard': {'config_key': 'groupAgents', 'flag': None, 'block_spawn': True, 'new_files': ('subfolders', '_Axis/Submissions/', '_Temp/')}, 'reference_word': 'GroupAgent', 'log_by': 'Assistant', 'title': 'Assistant on a shared channel', 'plural': 'Assistants on shared channels', 'short': 'Assistant', 'article': 'an', 'serves': 'User and named participants', 'file': 'Assistant', 'families': ('Ideas', 'Logs', 'Notes'), 'recovery': ('@core', '@role', '@state')},
     {'name': 'Observer', 'cls': 'session', 'subject': 'Observer: ', 'match': 'prefix', 'shape': 'single-session-line', 'created_by': 'none', 'exclusive': False, 'version_bound': False, 'reply_frame': True, 'blocks_save': False, 'survey': None, 'survey_key': None, 'notice': None, 'issuer': 'worker', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': None, 'guard': {'config_key': 'observerAgents', 'flag': None, 'block_spawn': True, 'new_files': ()}, 'reference_word': 'Observer', 'log_by': None, 'title': 'Observer', 'plural': 'Observers', 'short': 'Observer', 'article': 'an', 'serves': 'anyone on the surface', 'file': 'Observer', 'families': (), 'recovery': ('@core', '@role')},
-    {'name': 'Subagent', 'cls': 'session', 'subject': 'Subagent: ', 'match': 'prefix', 'shape': 'free', 'created_by': 'spawner', 'exclusive': False, 'version_bound': False, 'reply_frame': False, 'blocks_save': True, 'survey': 'count', 'survey_key': 'orphan_subagents', 'notice': '{count} orphaned Subagent record(s) from a crashed spawn; ^refresh can clear them', 'issuer': 'worker', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': None, 'guard': None, 'reference_word': 'Subagent', 'log_by': None, 'title': 'Subagent', 'plural': 'Subagents', 'short': 'Subagent', 'article': 'a', 'serves': 'spawner', 'file': 'Subagent', 'families': 'delegated', 'recovery': None},
+    {'name': 'Subagent', 'cls': 'session', 'subject': 'Subagent: ', 'match': 'prefix', 'shape': 'free', 'created_by': 'spawner', 'exclusive': False, 'version_bound': False, 'reply_frame': False, 'blocks_save': True, 'survey': 'count', 'survey_key': 'orphan_subagents', 'notice': '{count} orphaned Subagent record(s) from a crashed spawn; ^fix refresh can clear them', 'issuer': 'worker', 'proposal_owner': False, 'proposal_issuer': None, 'submit_schema': None, 'guard': None, 'reference_word': 'Subagent', 'log_by': None, 'title': 'Subagent', 'plural': 'Subagents', 'short': 'Subagent', 'article': 'a', 'serves': 'spawner', 'file': 'Subagent', 'families': 'delegated', 'recovery': None},
     {'name': 'CX', 'cls': 'delegated', 'token': 'CX', 'carries_blocks': True, 'agent_type': 'axis-cx', 'write_scope': (('_Axis/CX/', True), ('_Temp/', False)), 'deny': None, 'file': 'CX'},
     {'name': 'Wiki', 'cls': 'delegated', 'token': 'WIKI', 'carries_blocks': True, 'agent_type': 'axis-wiki', 'write_scope': (('_Wiki/', False), ('_Axis/Wiki/', False), ('_Temp/', False)), 'deny': None, 'file': 'Wiki'},
     {'name': 'Local', 'cls': 'delegated', 'token': 'LOCAL', 'carries_blocks': False, 'agent_type': None, 'write_scope': None, 'deny': None, 'file': 'Local'},
@@ -36,11 +36,11 @@ ROLE_LEDGER={'issuers': ('auxiliary', 'external', 'main', 'worker'), 'submission
 SAVE_BLOCKING = tuple(r['subject'].rstrip() for r in ROLE_TABLE if r['cls'] == 'session' and r['blocks_save'])
 
 # 3.26: the banner forms of _Axis/Resources/Lifecycle-Presentation.md and _Axis/Rules/Speaking.md (terminals and desktop
-# apps): every line marked `> `, dividers of 27 hyphens, the status line `> /{Folder}: (READY)` or `(STOPPED)` last.
+# apps): every line marked `> `, the status line `> {Project} - READY:` or `> {Project} - STOPPED:` last.
 DIVIDER = '> ' + '-' * 27
-HEADER = DIVIDER + '\n>  A X I S   W O R K F L O W\n' + DIVIDER
+HEADER = '>  A X I S   W O R K F L O W'
 OLD_HEADER = '- - - - - - - - - - - - - -\n A X I S   W O R K F L O W\n- - - - - - - - - - - - - -'
-FRAME = re.compile(r'(?m)^\s*>?\s*(READY\b|/[^\n]*: \((READY|STOPPED)\))|A X I S   W O R K F L O W')
+FRAME = re.compile(r'(?m)^\s*>?\s*([^\n]+ - (?:READY|STOPPED):[ \t]*(?:Working in background\.\.\.)?[ \t]*$|READY\b|/[^\n]*: \((READY|STOPPED)\))|A X I S   W O R K F L O W')
 INDEX = '_Axis/SNAPSHOTS.md'
 
 
@@ -226,10 +226,6 @@ class Lifecycle:
         root = self.io.root
         return '~/' + str(root.relative_to(home)) if root != home and root.is_relative_to(home) else ('~' if root == home else str(root))
 
-    def folder_name(self):
-        """The project folder as the banners and the status line show it: its name without its path."""
-        return self.io.root.name or str(self.io.root)
-
     def row(self, label, value):
         return '>  ' + (label + ':').ljust(10) + value
 
@@ -277,7 +273,7 @@ class Lifecycle:
         self.need(not any(ord(c) < 32 and c not in '\n\t' for c in body), 'response-body')
         self.b.guard()
         title, model, agent, _ = self.facts()
-        status = '> /' + self.folder_name() + ': (READY)' + (' - Working in background...' if background_tasks_running else '')
+        status = f'> {title} - READY:' + (' Working in background...' if background_tasks_running else '')
         banner = '\n'.join((HEADER, self.row('Project', title), self.row('Model', model), self.row('Agent', agent)))
         return {'text': banner + '\n\n' + body + '\n\n' + status,
                 'relay': 'Return text verbatim as the final application response; no additional frame.'}
@@ -290,11 +286,11 @@ class Lifecycle:
 
     def stopped_presentation(self):
         """The stopped notice: the SID_ line of the session that stopped, the startup banner's rows with Stopped, the
-        instruction to start a new session and the (STOPPED) status line last."""
+        instruction to start a new session and the STOPPED status line last."""
         title, model, agent, context = self.facts()
-        rows = (('Time', self.local_time()), ('Project', title), ('Folder', self.folder_name()), ('Model', model), ('Agent', agent), ('Context', context), ('Status', 'Stopped'))
-        return ('SID_' + self.io.sid + '\n\n' + HEADER + '\n' + '\n'.join(self.row(k, v) for k, v in rows) + '\n' + DIVIDER
-                + '\n\nThis session has stopped. Start a new session to continue.\n\n> /' + self.folder_name() + ': (STOPPED)')
+        rows = (('Time', self.local_time()), ('Project', title + ' (' + self.folder() + ')'), ('Model', model), ('Agent', agent), ('Context', context), ('Status', 'Stopped'))
+        return ('SID_' + self.io.sid + '\n\n' + '>  ## A X I S   W O R K F L O W\n>  \n' + '\n'.join(self.row(k, v) for k, v in rows)
+                + '\n\nThis session has stopped. Start a new session to continue.\n\n> ' + title + ' - STOPPED:')
 
     def retire_session(self):
         # A distinct fixed launcher grant represents explicit shutdown authority.

@@ -1,7 +1,7 @@
 # Changelog
 > **Purpose:** Record Axis release identity and the structural migrations needed to update an existing project safely.
 
-current-version: 3.28
+current-version: 3.29
 changelog-format: 1
 self-update-baseline: 26.08.19
 
@@ -35,6 +35,33 @@ update-impact: automatic
 ### Retired Paths
 
 - None.
+
+### Verification
+
+- None.
+
+## 3.29
+
+released: 2026-12-03
+
+update-impact: automatic
+
+### Structural Changes
+
+- Consolidate maintenance under `^fix`. Add the preview-first `^rebase` local history transaction. Simplify terminal loading, startup and reply banners. The terminal footer uses the displayed project name followed by ` - READY:` or ` - STOPPED:`.
+
+
+### Project-State Migrations
+
+- Translate editable scheduled instructions and host bindings from `^doctor`, `^repair`, `^refresh`, `^validate`, `^clean` to `^fix`, `^fix repair`, `^fix refresh`, `^fix validate`, `^fix clean` respectively, preserving arguments and grants. Report external bindings to their owner. Preserve historical records.
+
+### Retired Paths
+
+- `_Axis/Commands/doctor.md` - now `^fix`.
+- `_Axis/Commands/repair.md` - now `^fix repair`.
+- `_Axis/Commands/refresh.md` - now `^fix refresh`.
+- `_Axis/Commands/validate.md` - now `^fix validate`.
+- `_Axis/Commands/clean.md` - now `^fix clean`.
 
 ### Verification
 

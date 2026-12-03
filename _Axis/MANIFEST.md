@@ -188,7 +188,6 @@ Optional project state: `EXCEPTIONS.md` in the Axis control folder, created on f
 
 - `_Axis/Commands/archive.md`
 - `_Axis/Commands/audit.md`
-- `_Axis/Commands/clean.md`
 - `_Axis/Commands/backup.md`
 - `_Axis/Commands/brief.md`
 - `_Axis/Commands/board.md`
@@ -198,8 +197,8 @@ Optional project state: `EXCEPTIONS.md` in the Axis control folder, created on f
 - `_Axis/Commands/team.md`
 - `_Axis/Commands/cx.md`
 - `_Axis/Commands/dashboard.md`
-- `_Axis/Commands/doctor.md`
 - `_Axis/Commands/feedback.md`
+- `_Axis/Commands/fix.md`
 - `_Axis/Commands/followups.md`
 - `_Axis/Commands/git.md`
 - `_Axis/Commands/help.md`
@@ -218,10 +217,9 @@ Optional project state: `EXCEPTIONS.md` in the Axis control folder, created on f
 - `_Axis/Commands/onboard.md`
 - `_Axis/Commands/plan.md`
 - `_Axis/Commands/profile.md`
+- `_Axis/Commands/rebase.md`
 - `_Axis/Commands/reminders.md`
 - `_Axis/Commands/renew.md`
-- `_Axis/Commands/refresh.md`
-- `_Axis/Commands/repair.md`
 - `_Axis/Commands/resume.md`
 - `_Axis/Commands/retrieve.md`
 - `_Axis/Commands/save.md`
@@ -233,7 +231,6 @@ Optional project state: `EXCEPTIONS.md` in the Axis control folder, created on f
 - `_Axis/Commands/trash.md`
 - `_Axis/Commands/undo.md`
 - `_Axis/Commands/update.md`
-- `_Axis/Commands/validate.md`
 - `_Axis/Commands/wiki.md`
 
 ### Resources
@@ -259,13 +256,17 @@ Optional project state: `EXCEPTIONS.md` in the Axis control folder, created on f
 - `_Axis/Resources/Connect-Sources.md` - conditional material relevance after Inbox filing; existing Wiki and decision records.
 
 - `_Axis/Resources/Continue-Session.md`
+- `_Axis/Resources/rebase-project.py`
+- `_Axis/Resources/rebase-git.py`
+- `_Axis/Resources/rebase-records.py`
+- `_Axis/Resources/Rebase.md` - transaction, dependency and Git procedures for an explicitly approved history cutoff
 - `_Axis/Resources/Load-Starting-Context.md`
 - `_Axis/Resources/Startup-Records-Manual.md` - complete manual startup record fallback, loaded only when selected.
 - `_Axis/Resources/startup-state.py` - optional local startup record accelerator and `record` command for any Index-Detail record; manual startup and minting remain available.
 - `_Axis/Resources/record-check.py` - optional `^save` checks of record names and write-once files before a commit; the manual checks remain available.
 - `_Axis/Resources/envelope.py` - optional send-side Subagent envelope check (carried blocks, Role Text, Task Contract labels), nonce generator, prompt assembler, governance list and Guidance extractor; it writes only a governance list file on request, and Main's reading check remains available.
 - `_Axis/Resources/status.py` - optional `^status` and `^brief` helper; its only writes are under `_Temp/status/`; the Agent can compose the same by hand.
-- `_Axis/Resources/project-health.py` - optional read-only measure of a project's weight and upkeep for `^doctor` and `^audit`; the same measures can be taken by hand.
+- `_Axis/Resources/project-health.py` - optional read-only measure of a project's weight and upkeep for `^fix` and `^audit`; the same measures can be taken by hand.
 - `_Axis/Resources/startup-survey.py` - optional one-call startup survey; the numbered Start-Session steps remain available.
 - `_Axis/Resources/boot.py` - one-command Main startup used by the entry files.
 - `_Axis/Resources/turn.py` - per-turn lease check and renewal used by the entry files.

@@ -49,7 +49,7 @@ The archive destination is intentionally created on demand. Before the first ter
 - **Cancel:** add a short reason to the body; set `cancelled`, advance, archive, verify, and Log.
 - **Reopen:** mint a new Reminder whose `reopens:` points to the old archived ID. Never edit archived history.
 
-When an Axis operation deterministically completes or cancels an exact target, close every open Reminder pointing exactly to it in the same logical operation. `^refresh` may finish a crash-left closure. If a target moves to one uniquely identifiable archive path, retarget and surface it for review; if missing or ambiguous, keep the Reminder open and unhealthy rather than guessing.
+When an Axis operation deterministically completes or cancels an exact target, close every open Reminder pointing exactly to it in the same logical operation. `^fix refresh` may finish a crash-left closure. If a target moves to one uniquely identifiable archive path, retarget and surface it for review; if missing or ambiguous, keep the Reminder open and unhealthy rather than guessing.
 
 A Follow-Up date never auto-creates a Reminder. Create a paired Reminder only when User asks for exact-time surfacing; then its `target:` points to the Follow-Up, its local date agrees with the Follow-Up's `due:` or that field is `N/A`, and the body does not duplicate the ask.
 
@@ -63,7 +63,7 @@ New Reminders commit through [Practices > Timestamps] with exclusive creation; t
 
 - Session Start is silent when no Reminder is due. With due items, show a compact count and at most three Subjects; with untrusted time, show one compact unverified notice.
 - Every Main Agent Command dispatch checks metadata for newly due Reminders before its own procedure and speaks only when an item crossed due or was created/rescheduled already due since the last trustworthy check.
-- `^resume` shows due items and the nearest upcoming items; `^reminders` manages the queue; Dashboard deterministically shows current due ordering; `^review`, `^audit`, `^refresh`, and Snapshots carry their bounded views.
+- `^resume` shows due items and the nearest upcoming items; `^reminders` manages the queue; Dashboard deterministically shows current due ordering; `^review`, `^audit`, `^fix refresh`, and Snapshots carry their bounded views.
 
 Main Agent alone writes `_Axis/Flags/reminder-check`, which makes per-session deduplication durable: Line 1 is the current Session ID; Line 2 is the last trustworthy UTC check. Session Start writes it after its check. A later Command surfaces an open item when `due-at` is at or before now and either `due-at` or `updated` is after Line 2, then advances Line 2. This catches a newly crossed due time plus an already-due item created or rescheduled since the check. Creation/reschedule to an already-due time speaks in that mutation response before advancing the checkpoint. Missing, malformed, foreign-session, untrusted-time, or a Line 2 later than current trustworthy UTC causes a full check; after that full check, rewrite Line 2 with current UTC. Never preserve a future checkpoint or make a false advance.
 

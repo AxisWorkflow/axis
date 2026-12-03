@@ -11,9 +11,9 @@
 - Files in `_Axis/Supervision/` are WORM, once saved and presented to User.
 - Files in `_Axis/Followups/` are mutable only while open; terminal Follow-Ups move to `_Axis/Followups/Archive/` and are WORM.
 - Files in `_Axis/Reminders/` are mutable only while open; terminal Reminders move to `_Axis/Reminders/Archive/` and are WORM.
-- In a write-once record, cite another record by its bare identifier and family (for example `Log 2026.05.18.22.33.24.230Z`), not by a relative link: paths change when records are archived, identifiers never do. Links are fine in editable files, which `^refresh` repairs.
+- In a write-once record, cite another record by its bare identifier and family (for example `Log 2026.05.18.22.33.24.230Z`), not by a relative link: paths change when records are archived, identifiers never do. Links are fine in editable files, which `^fix refresh` repairs.
 - Exact reference correction is one narrow edit exception: follow [Practices > LinkMaintenance] for Permissions, evidence, the narrow helper and correction Log. Autonomous never asks for repair permission; Default confirms only exceptional or drastic cases; Restricted confirms every repair. The only additional exception is audited, meaning-preserving prose whitespace repair at Fault Tolerance 2 under [Practices > FaultTolerance]. Verified release adoption also permits the transaction-scoped convention repairs in [Check-Update-Handoff], including WORM filenames, wrappers and links. Preserve actual facts, authorship, event dates, failures and spending; ambiguous repairs stay unchanged. The completed adoption receipt binds exact preimages, replacements and path mappings for record checks, and the exact bytes of each reconciliation edit the update required. Outside that transaction, no other content changes. Preserve intentional quotations through exact exceptions, not rewritten history; sealed evidence, update receipts and checked Coordination history remain unchanged.
-- Logs and Snapshots are retained indefinitely unless User moves inactive history through `^archive`; archived copies remain unchanged and WORM.
+- Retain Logs and Snapshots unless User approves a `^rebase` transaction or moves inactive history through `^archive`; archived copies remain unchanged and WORM.
 - Never overwrite a Review - each has its own timestamped file.
 - Task Status values are: Active, Blocked, Completed, Cancelled.
 - Log files: Line 1=Subject (≤ 80 chars), Line 2=blank, Line 3=`by:` author (e.g., `by: Main Agent`), Lines 4+ = body.
@@ -38,3 +38,5 @@
 - Durable update evidence in `_Axis/Updates/` is append-only; never rewrite a completed receipt or erase interrupted prefixes. It is project state, never Temp or release content.
 
 - Split receipts and exact preimages in `_Axis/Splits/` are retained immutable history. Cosmetic repair originals and audit receipts are immutable evidence under [Practices > FaultTolerance].
+
+A User-approved `^rebase` can retire only the exact historical objects and reference edits in its verified transaction. [Rebase procedure](../Resources/Rebase.md).

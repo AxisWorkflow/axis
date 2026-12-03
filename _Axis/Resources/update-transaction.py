@@ -333,6 +333,7 @@ def classification(p):
     except (ValueError,KeyError,TypeError) as e:return {'classification':'blocked','reason':str(e)}
 
 def lease(root,sid,boot=False):
+    require(not os.path.lexists(root/'_Axis/Flags/rebase-pending'),'local history cutover pending')
     require(re.fullmatch(ID,sid),'invalid session');p=safe(root,f'_Axis/Agents/{sid}.md');lines=read(p).decode().splitlines()
     require(len(lines)==4 and lines[:3]==['Main: session','','session: '+sid] and lines[3].startswith('host: ') and lines[3][6:],'Main authority required')
     require(not safe(root,f'_Axis/Agents/{sid}.kill').exists() and 0<=time.time()-p.stat().st_mtime<3600,'Main lease inactive')

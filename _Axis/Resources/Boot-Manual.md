@@ -1,6 +1,8 @@
 # Boot Manual
 > **Purpose:** Start an Axis Main session with shell commands only, when `boot.py` cannot run. Same records as `boot.py`; run each step from the project root.
 
+If `_Axis/Flags/rebase-pending` exists, stop before admission, renewal or ordinary writes. Follow [Rebase recovery](Rebase.md#backup-installation-and-recovery).
+
 Before admission or ordinary work, inspect `_Axis/Flags/merge-pending` and `_Axis/Merges/` under [Practices > Merging] (or run the installed `merge-project.py --root . status`). A retired source or source-side barrier stops startup; do not create a Marker there. An incomplete destination journal permits Main admission only for merge recovery before unrelated work. Malformed state holds; Auxiliary Agents never perform that recovery.
 
 Stop at any failed check, tell the user which step failed, and leave everything else unchanged.

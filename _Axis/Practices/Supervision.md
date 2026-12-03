@@ -90,7 +90,7 @@ Use the directory-as-index shape:
 
 Keep Line 1 at or below 80 characters by shortening the display scope; the exact path remains in `scope:`. A Supervision record is WORM once presented. It records what parent Main observed or attempted; it never claims the child performed work without child-side evidence.
 
-The active window is the newest 30 Supervision records. Immediately after writing and verifying a new record, move the oldest excess records unchanged into `_Axis/Supervision/Archive/` until 30 remain. Then Log one parent Event naming the command, record, child scope, outcome, Host action, and any overflow paths. This automatic overflow is reversible, preserves timestamp identity, requires no extra confirmation, and is also repaired by `^refresh`. `^archive` may move additional Supervision history under a User-selected boundary. Nothing automatically deletes Supervision history.
+The active window is the newest 30 Supervision records. Immediately after writing and verifying a new record, move the oldest excess records unchanged into `_Axis/Supervision/Archive/` until 30 remain. Then Log one parent Event naming the command, record, child scope, outcome, Host action, and any overflow paths. This automatic overflow is reversible, preserves timestamp identity, requires no extra confirmation, and is also repaired by `^fix refresh`. `^archive` may move additional Supervision history under a User-selected boundary. Nothing automatically deletes Supervision history.
 
 ## Message-First Host Acceleration
 

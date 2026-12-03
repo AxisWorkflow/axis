@@ -53,7 +53,7 @@ Renaming a stale path is not an ownership check: a fresh replacement may arrive 
 
 ## Stale-Lock Sweep
 
-Session Start and `^refresh` inventory directories ending exactly in `.lock/`, excluding their own startup admission directory. Re-read ownership and `mtime`, report stale or malformed candidates, and leave them untouched. Never directly delete or rename a live lock name. A requested cleanup follows Quiescent Recovery only after the quiescent recovery conditions above hold. The same restriction applies to abandoned timestamp claims; age is diagnostic, never authority to reclaim them.
+Session Start and `^fix refresh` inventory directories ending exactly in `.lock/`, excluding their own startup admission directory. Re-read ownership and `mtime`, report stale or malformed candidates, and leave them untouched. Never directly delete or rename a live lock name. A requested cleanup follows Quiescent Recovery only after the quiescent recovery conditions above hold. The same restriction applies to abandoned timestamp claims; age is diagnostic, never authority to reclaim them.
 
 ## Batch
 

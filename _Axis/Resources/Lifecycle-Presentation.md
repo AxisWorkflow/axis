@@ -7,9 +7,9 @@ A new session's first reply starts with the line `SID_{Session ID}`, then one bl
 
 On WhatsApp, SMS and equivalent messaging channels, begin every message with exactly three lines, without fences or dividers, each at the left margin with nothing before it: `A X I S   W O R K F L O W`, then the role's short name, the installed version without `v`, the model and its effort when known (for example `Main 3.25 Opus 5.5 xhigh`), then the Project name. Then one blank line and the greeting, answer or closing notice. On WhatsApp, SMS and equivalent messaging channels, every message you send, including interim notes sent through a message tool, opens with the three lines; on terminals, progress notes get no frame. Show no session rows and no status line there. Until the Project name is verified (the loading notice, a failed startup), print the title line alone. A declared role takes the three lines from `boot.py`'s output for its declaration. Use the same opening before compact notices. Keep all startup and lifecycle gates.
 
-On other channels print the banners below as plain text, never in a fence. Every line starts with `> `. Every Axis divider is exactly `> ` and 27 ASCII hyphen-minus (`-`) characters. The title line is `> `, one space and the spaced title `A X I S   W O R K F L O W`, directly between two dividers. Each row is `> `, one space and its label, padded with spaces so that every value starts in the same column; a closing divider sits directly under the last row. Use ordinary spaces, no color codes or emoji; the agent introduces itself in the greeting that follows the banner, not inside it, and only an Assistant names itself Axel. Never shorten an identity.
+On other channels print the banners below as plain text, never in a fence. Every line starts with `> `. Start the Ready block with a quote mark, two spaces, and the level-two heading shown below, then a quoted blank line containing `>` and two spaces. Omit horizontal dividers. Each information row begins with `>` and two spaces, with labels padded with spaces so that every value starts in the same column. Use ordinary spaces, no color codes or emoji; the agent introduces itself in the greeting that follows the banner, not inside it, and only an Assistant names itself Axel. Never shorten an identity.
 
-`Project:` is the Project name from Line 1 of `_Instructions/PROJECT.md` (`_Config/PROJECT.md` or `_Axis/PROJECT.md` in a project not yet moved), `Not set` for an unfilled Project template. `Folder:` is the verified project folder's name without its path, `Unavailable` when unverified. `Model:` is the reported model (the `model` Flag) in readable form, for example `claude-fable-5-2` as `Fable 5.2`, an unrecognized form unchanged and `Unknown` when none is reported, followed by one space and the effort only when the effort is known (the host told it at start: `boot.py --effort`). `Agent:` is the role's short name, a space, `v` and `current-version` from the installed `_Axis/CHANGELOG.md` exactly as written (for example `Main v3.25` or `Assistant v3.25`); never take the version from memory, a release page or the folder name. Never print template tokens or guess.
+`Project:` is the Project name from Line 1 of `_Instructions/PROJECT.md` (`_Config/PROJECT.md` or `_Axis/PROJECT.md` in a project not yet moved), `Not set` for an unfilled Project template. Append the verified directory in parentheses on the startup Project row. Show the current home as `~`, a path below it as `~/…`, and other directories in full. Use the project name in the footer. Show `Unavailable` when the directory cannot be verified. `Model:` is the reported model (the `model` Flag) in readable form, for example `claude-fable-5-2` as `Fable 5.2`, an unrecognized form unchanged and `Unknown` when none is reported, followed by one space and the effort only when the effort is known (the host told it at start: `boot.py --effort`). `Agent:` is the role's short name, a space, `v` and `current-version` from the installed `_Axis/CHANGELOG.md` exactly as written (for example `Main v3.25` or `Assistant v3.25`); never take the version from memory, a release page or the folder name. Never print template tokens or guess.
 
 ## Main startup
 
@@ -22,17 +22,14 @@ The terminal Ready reply (the fence only marks the example):
 ```text
 SID_{yyyy.mm.dd.hh.mm.ss.xxxZ}
 
-> ---------------------------
->  A X I S   W O R K F L O W
-> ---------------------------
+>  ## A X I S   W O R K F L O W
+>  
 >  Time:     {local time, YYYY-MM-DD hh:mm}
->  Project:  {verified Project name}
->  Folder:   {verified folder name}
+>  Project:  {verified Project name} ({verified project path})
 >  Model:    {reported model in readable form, then its effort when known}
 >  Agent:    Main v{installed Axis Workflow version}
 >  Context:  {effective context-management method}
 >  Status:   Ready
-> ---------------------------
 ```
 
 Only an independently validated RSI Main identity replaces the title with the spaced uppercase title for Axis RSI. Axis Workflow and Axis RSI share the same metadata and gates. A stale cache, folder or Project name alone never selects RSI. Failed startup has no `SID_` line or Ready banner. Do not print a second banner after overlay activation. Under Fast Boot `boot.py` prints a fixed banner before the overlay is validated, so it uses the Workflow title; an RSI identity is announced by the overlay activation notice and applies to later presentation.
@@ -41,7 +38,7 @@ Only an independently validated RSI Main identity replaces the title with the sp
 
 After verified shutdown start with the `SID_` line of the session that stopped and one blank line, then use the startup banner's form and rows, with `Stopped` in the `Status:` row; on messaging channels the three lines of Shared style, with the status in the notice. Retain the just-ended session details before removing its live records; this is a stopped-session receipt, not a fresh Main startup. An RSI Main keeps its validated boot brand. Auxiliary and Subagent shutdown use the Workflow brand and their actual role, with their own known identifier in an `Agent ID:` row directly after the `Agent:` row; omit an unavailable identifier. A Subagent prints no `SID_` line.
 
-Follow the banner with `This session has stopped. Start a new session to continue.` and, on terminals, the status line `> /{Folder}: (STOPPED)` as the last line. If a Snapshot was saved, identify it immediately before the banner. Successful update shows `Updated and stopped` in the `Status:` row, adds the verified old and new versions as rows directly after the `Agent:` row (on messaging channels, in the notice with the status), and retains the required fresh-session instruction. Never print Ready, a startup greeting or the per-turn banner after a terminal lifecycle block.
+Follow the banner with `This session has stopped. Start a new session to continue.` and, on terminals, the status line `> {Project} - STOPPED:` as the last line. If a Snapshot was saved, identify it immediately before the banner. Successful update shows `Updated and stopped` in the `Status:` row, adds the verified old and new versions as rows directly after the `Agent:` row (on messaging channels, in the notice with the status), and retains the required fresh-session instruction. Never print Ready, a startup greeting or the per-turn banner after a terminal lifecycle block.
 
 ## Compact notices
 
@@ -49,4 +46,4 @@ Resume, Auxiliary readiness, role changes and startup failures remain compact no
 
 ## Final response
 
-Before each actual final application answer, apply [Rules > Speaking]: its per-turn banner and, on terminals, its status line `> /{Folder}: (READY)` using this banner's Folder value. On WhatsApp, SMS and equivalent discrete-message channels, use the three-line opening above and no status line. Do not use the lifecycle banner for an ordinary answer. Subagent returns have no final-response decoration; progress notes follow Shared style. Exact-output and machine-readable contracts retain their required shape.
+Before each actual final application answer, apply [Rules > Speaking]: its per-turn banner and, on terminals, its status line `> {Project} - READY:` using the displayed project name. On WhatsApp, SMS and equivalent discrete-message channels, use the three-line opening above and no status line. Do not use the lifecycle banner for an ordinary answer. Subagent returns have no final-response decoration; progress notes follow Shared style. Exact-output and machine-readable contracts retain their required shape.

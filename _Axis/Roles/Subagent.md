@@ -61,7 +61,7 @@
     "brand": null,
     "reply_frame": false,
     "reference_word": "Subagent",
-    "notice": "{count} orphaned Subagent record(s) from a crashed spawn; ^refresh can clear them"
+    "notice": "{count} orphaned Subagent record(s) from a crashed spawn; ^fix refresh can clear them"
   }
 }
 ```

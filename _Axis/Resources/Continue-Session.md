@@ -1,6 +1,8 @@
 # Continue Session
 > **Purpose:** Recover the context of an already booted identity without adopting another session.
 
+If `_Axis/Flags/rebase-pending` exists, stop before admission, renewal or ordinary writes. Follow [Rebase recovery](Rebase.md#backup-installation-and-recovery).
+
 Normal visible Main or Auxiliary boot records use the entry fast path. A Subagent keeps its envelope identity. Never recreate a Marker, infer identity from age, or adopt the shared session-id Flag as your own identity.
 
 ## Session ID check

@@ -11,4 +11,4 @@
 
 4. Log one Event with the mode used and the count deleted.
 
-Note: sweeps at Session Start, `^resume`, and `^refresh` delete only items 2 or more days old ([Practices > Trash]) - `^trash` empties younger items on demand. If User asks in plain language to empty the trash (without typing `^trash`), confirm with the literal reply `TRASH` before deleting - a conversational request to destroy files irreversibly warrants one explicit token. STOP.
+Note: sweeps at Session Start, `^resume`, and `^fix refresh` delete only items 2 or more days old ([Practices > Trash]) - `^trash` empties younger items on demand. If User asks in plain language to empty the trash (without typing `^trash`), confirm with the literal reply `TRASH` before deleting - a conversational request to destroy files irreversibly warrants one explicit token. STOP.

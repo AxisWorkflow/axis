@@ -46,6 +46,8 @@ Fresh remote ancestry may recommend `^resume`; it does not authorize receipt or 
 
 ## Shared Synchronization State Machine
 
+If `_Axis/Flags/rebase-pending` or `_Axis/Flags/rebase-sync-suspended` is present, stop before any Git send, receive, fetch, integration or Auto Send. Keep the suspension until User decides how to bind the replacement history. Read [the rebase procedure](../Resources/Rebase.md).
+
 `^git`, `^save`, and `^resume` use this one procedure. Fetch before classifying whenever an upstream exists. `git fetch {remote}` updates remote-tracking references but does not merge project files. Suppress credential-bearing output and never place a remote URL in a Log.
 
 ### Resolve the upstream
@@ -218,3 +220,7 @@ Before any parent-level `git add -A`, inspect every KNOWN nested Subproject - re
 - Cloud-synced folders can corrupt repository state and file locks; prefer a plain local folder for Git-backed projects.
 - Git clones still omit Wiki content, plaintext Secrets when the encrypted capsule is disabled/unavailable, ignored independent Subprojects, host authentication, installed tools, machine/session Flags, Markers, Tracking, scratch, and Trash. `^save` and `^resume` report those omissions; a full-folder transfer remains the universal fallback.
 - GitHub authentication must be established on each computer before it can fetch the encrypted capsule. Never put the bootstrap credential inside that capsule.
+
+## Local history cutoff
+
+`^rebase` follows [the rebase transaction](../Resources/Rebase.md). Suspend synchronization with an upstream on the old graph across startup, save and resume. Reconnecting requires a separate User decision.

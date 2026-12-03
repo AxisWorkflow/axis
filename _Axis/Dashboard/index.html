@@ -813,7 +813,7 @@ async function collectOperationalNotices(partial){ // actionable notices for the
       const age = await fileAgeHours(DIRS.Agents + f, partial, "Status");
       if (age !== null && age > 24) stale++;              // 1-24 h may be an idle session that will resume (2.01 lease)
     }
-    if (stale) notices.push({html:`${stale} stale Marker${stale>1?"s":""} in _Axis/Agents/ - <code>^refresh</code> sweeps them`, important:false});
+    if (stale) notices.push({html:`${stale} stale Marker${stale>1?"s":""} in _Axis/Agents/ - <code>^fix refresh</code> sweeps them`, important:false});
   } catch(e){ markPartial(partial, "Status"); }
   try {                                            // stale locks only; fresh locks are active work, not a Status notice
     const locks = [];
@@ -837,7 +837,7 @@ async function collectOperationalNotices(partial){ // actionable notices for the
   try {                                            // Notes over the Max Notes limit
     const max = parseInt(vals["Max Notes"], 10);
     if (!isNaN(max)) { const n = (await listDir(DIRS.Notes)).length;
-      if (n > max) notices.push({html:`Notes exceed the configured limit (${n}/${max}) - <code>^refresh</code> archives them.`, important:false}); }
+      if (n > max) notices.push({html:`Notes exceed the configured limit (${n}/${max}) - <code>^fix refresh</code> archives them.`, important:false}); }
   } catch(e){ markPartial(partial, "Status"); }
   try {                                            // project setup incomplete
     if ((await read(F.project)).includes("{{")) notices.push({html:`⚠&nbsp; Project setup incomplete - ask your Agent for help.`, important:true});
@@ -912,12 +912,12 @@ async function renderAgentActivity(partial){       // Agent-owned due work, rank
     for (const t of entries.slice(0, 12)) {
       const updatedMs = axisTimestampMs(t.updated);
       if (t.updated === "Unknown" || updatedMs === null) { rows.push({rank:Infinity, warn:true,
-        html:`Active task <b>${esc(t.name)}</b> has unknown portable recency - <code>^refresh</code> to review it`}); continue; }
+        html:`Active task <b>${esc(t.name)}</b> has unknown portable recency - <code>^fix refresh</code> to review it`}); continue; }
       const age = (Date.now() - updatedMs) / 3600000;
       if (age !== null && (!worst || age > worst.age)) worst = { name:t.name, age };
     }
     if (worst && worst.age > 168) rows.push({ rank: worst.age, warn: true,
-      html: `Active task <b>${esc(worst.name)}</b> untouched ${Math.round(worst.age/24)}d - <code>^refresh</code> to realign it` });
+      html: `Active task <b>${esc(worst.name)}</b> untouched ${Math.round(worst.age/24)}d - <code>^fix refresh</code> to realign it` });
   } catch(e){ markPartial(partial, "Agent Activity"); }
   if (anyLogs) {
     try {                                           // Snapshot recency (48-hour nudge)

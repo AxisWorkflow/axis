@@ -75,10 +75,10 @@ Read before the matching action.
   *Load when a malformed, missing, moved or broken reference is found, or before changing an exception.*
 
 - [Practices > Maintenance] - Rules every maintenance command follows; plain requests to check or tidy the project.
-  *Load before `^doctor`, `^repair`, `^archive`, `^clean`, `^validate` or `^renew`, and when User asks in plain words to check, mend, tidy, put away or renew the project.*
+  *Load for all `^fix` modes, `^archive`, `^renew`, or a request to check, mend, tidy, put away or renew the project.*
 
 - [Practices > Renewal] - Judging and rewriting instruction text; questioning rules; the depths of a renewal.
-  *Load for `^clean`, `^validate` and `^renew`, and before rewriting a file of the Instructions.*
+  *Load for `^fix clean`, `^fix validate` and `^renew`, and before rewriting a file of the Instructions.*
 
 - [Practices > Timestamps] - Project-unique identifier timestamps (check plus claim).
   *Load before minting your first record timestamp of the session.*
@@ -103,7 +103,7 @@ Read before the matching action.
   *Load for `^idea`, `^ideas`, or an Ideas review.*
 
 - [Practices > Inbox] - Filing what User drops into `_Inbox/`.
-  *Load when `_Inbox/` holds items, and for `^inbox` or `^refresh`.*
+  *Load when `_Inbox/` holds items, and for `^inbox` or `^fix refresh`.*
 
 - [Practices > Status] - The quick-look `^status`, the daily brief and "what needs me?".
   *Load for `^status`, `^brief`, or a request for either.*

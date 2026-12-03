@@ -1,7 +1,7 @@
 # Renewal
 > **Purpose:** How instruction text is judged and rewritten: what to cut and what to keep, how a rule stays traceable, how a rule is questioned, the three depths of a renewal, and when one agent or a Team does the work.
 
-Load for `^clean`, `^validate` and `^renew`, and before rewriting a file of the Instructions. [Practices > Maintenance] owns what every maintenance run shares: showing first, losing nothing, the keep-list, sizing, the run folder and the report.
+Load for `^fix clean`, `^fix validate` and `^renew`, and before rewriting a file of the Instructions. [Practices > Maintenance] owns what every maintenance run shares: showing first, losing nothing, the keep-list, sizing, the run folder and the report.
 
 ## Instruction text
 
@@ -35,7 +35,7 @@ Keep:
 - a review condition;
 - wording a program or test reads: search scripts and tests for a fragment before cutting or rewording.
 
-Cleaning never changes what a rule requires, permits or forbids, when it applies or who decides. Where a shorter sentence would change any of these, leave it and list it for `^validate`. List a broken reference for `^repair`. A contradiction is listed, never resolved by cleaning.
+Cleaning never changes what a rule requires, permits or forbids, when it applies or who decides. Where a shorter sentence would change any of these, leave it and list it for `^fix validate`. List a broken reference for `^fix repair`. A contradiction is listed, never resolved by cleaning.
 
 ## Tracing a rule
 
@@ -62,13 +62,13 @@ User receives, for each item: the rule in its own words, where it is, why it may
 
 ## Review conditions
 
-A rule made for a passing situation ends with one line: `Review when: {condition}.` The condition is something an agent can check from the records: a release, a finished Task, a date, "after two releases". `^validate` brings up every rule whose condition is met.
+A rule made for a passing situation ends with one line: `Review when: {condition}.` The condition is something an agent can check from the records: a release, a finished Task, a date, "after two releases". `^fix validate` brings up every rule whose condition is met.
 
 ## Three depths
 
 | Depth | What happens | When it fits |
 | --- | --- | --- |
-| Tidy | `^clean`, then `^validate`, on the existing files. | The files are current; the weight is history and a few stale rules. |
+| Tidy | `^fix clean`, then `^fix validate`, on the existing files. | The files are current; the weight is history and a few stale rules. |
 | Redraft | New drafts of every file of the Instructions, written from digests of what still binds. Records stay where they are. | User can no longer get the overview from the files, or most of their text is history or finished work. |
 | Restart | Redraft, then old records leave through `^archive` under a rule User approves, behind the keep-list. | Old records weigh on every start, save or test, and User wants history out of sight. |
 
@@ -76,15 +76,15 @@ A rule made for a passing situation ends with one line: `Review when: {condition
 
 ## One agent or a Team
 
-Size the run under [Practices > Maintenance]. `^clean` needs one agent; for many files, Subagents may each clean one file against this practice, and Main checks each draft against its rule check before showing it. `^validate`, and the digests and challenge of `^renew`, take an Axis Team of Agents at the size [Practices > Maintenance] names or when User asks. Set it up under [Practices > Teams] and [Practices > Collaboration]: independent assessment for the opening notes, then challenge and stress test. The author of the drafts never sits on their challenge. Each seat owns one question:
+Size the run under [Practices > Maintenance]. `^fix clean` needs one agent; for many files, Subagents may each clean one file against this practice, and Main checks each draft against its rule check before showing it. `^fix validate`, and the digests and challenge of `^renew`, take an Axis Team of Agents at the size [Practices > Maintenance] names or when User asks. Set it up under [Practices > Teams] and [Practices > Collaboration]: independent assessment for the opening notes, then challenge and stress test. The author of the drafts never sits on their challenge. Each seat owns one question:
 
 | Seat | Used by | Question it owns |
 | --- | --- | --- |
 | Reader, one per part | `^renew` digests | What in this part still binds, where did it come from, and what is dead weight? |
-| Keeper (chair) | `^validate`, `^renew` challenge | Is a decision User made, a hold or wording a program reads lost or weakened? |
-| Challenger | `^validate`, `^renew` challenge | Which rules contradict, are spent or orphaned, or work at cross purposes? |
-| Progress | `^validate` | Which rules made work wait, stop or ask while nothing was at risk? |
-| Plain reader | `^validate`, `^renew` challenge | Can a fresh agent act on each sentence, and User get the overview at a first reading? What is heavier than its job? |
+| Keeper (chair) | `^fix validate`, `^renew` challenge | Is a decision User made, a hold or wording a program reads lost or weakened? |
+| Challenger | `^fix validate`, `^renew` challenge | Which rules contradict, are spent or orphaned, or work at cross purposes? |
+| Progress | `^fix validate` | Which rules made work wait, stop or ask while nothing was at risk? |
+| Plain reader | `^fix validate`, `^renew` challenge | Can a fresh agent act on each sentence, and User get the overview at a first reading? What is heavier than its job? |
 | Fact-checker | `^renew` challenge | Does the account match what programs, tests and schedules actually read? |
 
 One agent doing the work answers the same questions in the order of the table, the Keeper's last, against its own list.
