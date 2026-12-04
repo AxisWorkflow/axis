@@ -29,6 +29,9 @@ Read before the matching action.
 - [Manifest] - Complete required project layout.
   *Load before the startup presence check or a project-layout change.*
 
+- [Practices > Plugins], [Practices > Customizations] - A project's own programs and changes.
+  *Load for either or its Command; read an enabled Customization before the text it replaces.*
+
 - [Practices > Delegation] - Choose if, where, how to delegate, validate, accept work.
   *Load before delegating work or accepting a Subagent result.*
 

@@ -1,0 +1,69 @@
+{
+  "id": "axis-axel-gateway",
+  "name": "Axel gateway service",
+  "description": "Poll dedicated Gmail routes and receive a fixed Twilio SMS webhook.",
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "python",
+      "runtime",
+      "serviceDir",
+      "gmailRoutes",
+      "intervalSeconds"
+    ],
+    "properties": {
+      "python": {
+        "type": "string",
+        "minLength": 1
+      },
+      "runtime": {
+        "type": "string",
+        "minLength": 1
+      },
+      "serviceDir": {
+        "type": "string",
+        "minLength": 1
+      },
+      "gmailRoutes": {
+        "type": "array",
+        "maxItems": 16,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+        }
+      },
+      "intervalSeconds": {
+        "type": "integer",
+        "minimum": 30,
+        "maximum": 3600
+      },
+      "smsWebhook": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "route"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "maxLength": 256,
+            "pattern": "^/([A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+$"
+          },
+          "route": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+          }
+        }
+      }
+    }
+  },
+  "activation": {
+    "onStartup": true
+  },
+  "categories": [
+    "scheduling"
+  ]
+}

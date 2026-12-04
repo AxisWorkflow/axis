@@ -97,12 +97,23 @@ Optional project state: `EXCEPTIONS.md` in the Axis control folder, created on f
 
 ### Optional project files
 
+- `_Axis/AxelFilings/{digest}.json` stores a private filing and its source details. Main creates this folder on the first filing. Preserve across update and transfer.
+- `_Axis/Flags/axel-revoked-{digest}` records a project-wide owner revocation across enrolled channels. It is durable project authority and travels with the project.
+
+- Axel service instructions (`_Instructions/ASSISTANT.md`) are project-owned and created during setup.
+
 - `_Axis/Splits/` - created on demand for approved split provenance and recovery; never template history.
 - `_Axis/Repairs/` - optional durable originals for audited cosmetic repairs; created on demand, never release history.
 
 - `_Instructions/INITIATIVES.md` - optional shared outcomes and Task groups; absent is valid, and no startup detail load is required.
 - Channel table (`_Axis/SURFACES.md`) - optional and User-owned ([Practices > Channels]); Main creates it on the User's first declaration, and absent means no declared channels.
 - `_Axis/Branding/` - the product brand package (stylesheet with light and dark themes, WOFF2 fonts, tokens, mark, logo, favicons), shipped read-only and replaced whole by each update; `manifest.json` lists every file with its SHA-256. Its assets are not under the MIT License (see `LICENSE-ASSETS.md`). A project updated by an updater older than 2.01 (from any earlier version) receives it with its next update after 2.01 (updaters before 2.01 cannot install a new folder); absent until then is valid, and the Dashboard and `^status` pages fall back to plain brand colours.
+- Plugins folder (`_Axis/Plugins/`) - optional ([Practices > Plugins]): one folder per Plugin with its `PLUGIN.md`. Folders named `axis-` ship with Axis, switched off, and `^update` replaces them; every other folder is the project's own and `^update` never changes or removes it.
+- `_Axis/Plugins/axis-gmail/` - Gmail connector Plugin: `PLUGIN.md`, `connector.py`, `start.py`, `axel-gmail-web.py`, `axel-gmail-ingress.py`, `axel-gmail-monitor.py`, `axel-gmail-enroll.py`, `axel-gmail-pilot.py`.
+- `_Axis/Plugins/axis-sms/` - SMS connector Plugin: `PLUGIN.md`, `connector.py`, `start.py`, `axel-sms-ingress.py`.
+- `_Axis/Plugins/axis-whatsapp/` - WhatsApp connector Plugin: `PLUGIN.md`, `connector.py`, `start.py`, `axel-openclaw-phone.py` and the OpenClaw extension `openclaw-axel-phone/` (`INTEGRATION.md`, `index.mjs`, `openclaw.plugin.json`, `package.json`).
+- Plugin list (`_Axis/PLUGINS.md`) - optional and project-owned: which Plugins are on, their settings and the owner's approval. Absent means none is on; no release ships it.
+- Customizations folder (`_Axis/Customizations/`) and its list (`_Axis/CUSTOMIZATIONS.md`) - optional and project-owned ([Practices > Customizations]). Absent means none; a release ships nothing in them and `^update` never changes them.
 
 ### Practices
 
@@ -110,6 +121,7 @@ Optional project state: `EXCEPTIONS.md` in the Axis control folder, created on f
 - `_Axis/Practices/Archiving.md`
 - `_Axis/Practices/Commands.md`
 - `_Axis/Practices/CX.md`
+- `_Axis/Practices/Customizations.md`
 - `_Axis/Practices/Dashboard.md`
 - `_Axis/Practices/Context.md`
 - `_Axis/Practices/Delegation.md`
@@ -131,6 +143,7 @@ Optional project state: `EXCEPTIONS.md` in the Axis control folder, created on f
 - `_Axis/Practices/OpenClaw.md`
 - `_Axis/Practices/Portability.md`
 - `_Axis/Practices/Planning.md`
+- `_Axis/Practices/Plugins.md`
 - `_Axis/Practices/References.md`
 - `_Axis/Practices/Submissions.md`
 - `_Axis/Practices/Messages.md`
@@ -212,6 +225,8 @@ Optional project state: `EXCEPTIONS.md` in the Axis control folder, created on f
 - `_Axis/Commands/split.md`
 - `_Axis/Commands/memo.md`
 - `_Axis/Commands/memos.md`
+- `_Axis/Commands/plugins.md`
+- `_Axis/Commands/customizations.md`
 - `_Axis/Commands/note.md`
 - `_Axis/Commands/notes.md`
 - `_Axis/Commands/onboard.md`
@@ -266,6 +281,7 @@ Optional project state: `EXCEPTIONS.md` in the Axis control folder, created on f
 - `_Axis/Resources/record-check.py` - optional `^save` checks of record names and write-once files before a commit; the manual checks remain available.
 - `_Axis/Resources/envelope.py` - optional send-side Subagent envelope check (carried blocks, Role Text, Task Contract labels), nonce generator, prompt assembler, governance list and Guidance extractor; it writes only a governance list file on request, and Main's reading check remains available.
 - `_Axis/Resources/status.py` - optional `^status` and `^brief` helper; its only writes are under `_Temp/status/`; the Agent can compose the same by hand.
+- `_Axis/Resources/plugins.py` - optional Plugins and Customizations helper: `list`, `check` and `state()` read and hash only; `scan`, `enable-record`, `disable` and `remove` change only the two lists (and move a removed item to `_Trash/`), for a live Main session with a Main Log of the project owner's yes; `activate` runs usable Plugins' start steps after start-up and `run` runs one usable tool, each with a stripped environment, its time limit and capped output. boot.py calls it for one start-up line and to launch the start steps; turn.py reports their result. Without Python the Agent makes the same checks by hand.
 - `_Axis/Resources/project-health.py` - optional read-only measure of a project's weight and upkeep for `^fix` and `^audit`; the same measures can be taken by hand.
 - `_Axis/Resources/startup-survey.py` - optional one-call startup survey; the numbered Start-Session steps remain available.
 - `_Axis/Resources/boot.py` - one-command Main startup used by the entry files.
@@ -288,6 +304,39 @@ Optional project state: `EXCEPTIONS.md` in the Axis control folder, created on f
 - `_Axis/Resources/OpenClaw/axis-guardrails/openclaw.plugin.json` and `index.ts` - optional OpenClaw plugin (`^install guardrails`) that applies `guardrails.py --external` to agents configured as Auxiliary Agents, and `--role` for the declared roles' configuration keys, and appends each listed agent's role guidance to its system prompt on every run.
 - `_Axis/Resources/OpenClaw/axis-guardrails/strict-chat.ts` and `identity-state.ts` - the plugin's dormant strict chat branch, loaded only when the plugin configuration has a `chatPolicy` key; on every installed build it refuses every chat in its domain.
 - `_Axis/Resources/OpenClaw/host-capabilities.py` and `axis-guardrails/host-capabilities.json` - read-only record and checker of what the installed OpenClaw build can guarantee to the strict chat gate; every carrier answers unavailable.
+- `_Axis/Resources/OpenClaw/transport-profile.json` - inactive, credential-free profile settings for transport setup.
+- `_Axis/Resources/Axel.md`
+- `_Axis/Resources/Template-Assistant.md`
+- `_Axis/Resources/axel-connectors-README.md`
+- `_Axis/Resources/axel-connectors.py`
+- `_Axis/Resources/axel-filing.py`
+- `_Axis/Resources/axel-gateway-map.py`
+- `_Axis/Resources/axel-host.md`
+- `_Axis/Resources/axel-host.py`
+- `_Axis/Resources/axel-incoming-wake.py`
+- `_Axis/Resources/axel-plugin-start.py` - the one-line start report every shipped connector Plugin runs.
+- `_Axis/Resources/axel-openclaw/index.js`
+- `_Axis/Resources/axel-openclaw/openclaw.plugin.json`
+- `_Axis/Resources/axel-openclaw/package.json`
+- `_Axis/Resources/axel-openclaw/sms.js`
+- `_Axis/Resources/axel-project-grants.py`
+- `_Axis/Resources/axel-project-owner.py`
+- `_Axis/Resources/axel-provider-io.py`
+- `_Axis/Resources/axel-routines-before-bed.json`
+- `_Axis/Resources/axel-routines.md`
+- `_Axis/Resources/axel-routines.py`
+- `_Axis/Resources/axel-routing-contract.py`
+- `_Axis/Resources/axel-routing-handoff.md`
+- `_Axis/Resources/axel-routing-handoff.py`
+- `_Axis/Resources/axel-routing-offline.py`
+- `_Axis/Resources/axel-routing-surface.py`
+- `_Axis/Resources/axel-routing.py`
+- `_Axis/Resources/axel-setup.py`
+- `_Axis/Resources/axel-threads-view.py`
+- `_Axis/Resources/axel-threads.py`
+- `_Axis/Resources/axel-wake.py`
+- `_Axis/Commands/axel.md` and `_Axis/Commands/openclaw.md` - project assistant and dedicated gateway setup.
+- `_Axis/Resources/assistant-accounts.py` - optional project channel account settings and sign-in guidance.
 - `_Axis/Resources/OpenClaw/group-check.py` - optional read-only checker of one OpenClaw configuration file for WhatsApp group and direct-message admission (an admitted group without a valid declaration, an empty or `*` group map with allowed senders, direct messages open to anyone besides User); reports every other channel as not checked, prints no identifier or path and never runs OpenClaw. `^audit openclaw` and `^install openclaw` use it when present.
 - `_Axis/Resources/OpenClaw/profile-staging.py` - operator-run H3 staging checker: stages a copied, stopped profile's `axis-guardrails` stanza with the schema-2 channel table as a numbered generation with retained preimages and checks it back; it refuses every live OpenClaw path and never activates anything (activation needs a qualified outer latch, which no installed build has).
 - `_Axis/Resources/team-plan.py` - optional structural plan validator.

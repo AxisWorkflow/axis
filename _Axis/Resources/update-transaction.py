@@ -31,7 +31,7 @@ DECLARABLE_DIR=r'_Axis/[A-Z][A-Za-z0-9_-]*/'
 # 2.01 two-step update: step one installs only these updater files (installed engine), so step two can be planned and
 # applied by the new release's updater in the same ^update. Step one changes no project state and no boot doctrine.
 UPDATER_FILES=('_Axis/Resources/update-transaction.py','_Axis/Commands/update.md','_Axis/Resources/Check-Update-Handoff.md','_Axis/Resources/record-check.py')
-STATE_DIRS=('Agents','Archive','Audit','CX','Flags','Followups','Ideas','Logs','Notes','Reminders','Requests','Teams','Messages','Jobs','Schedules','Submissions','Reviews','Secrets','Snapshots','Status','Supervision','Tasks','Tracking','Updates','Merges','Splits','Repairs','ColdStorage','Wiki')
+STATE_DIRS=('Agents','Archive','Audit','CX','Customizations','Flags','Followups','Ideas','Logs','Notes','Reminders','Requests','Teams','Messages','Jobs','Schedules','Submissions','Reviews','Secrets','Snapshots','Status','Supervision','Tasks','Tracking','Updates','Merges','Splits','Repairs','ColdStorage','Wiki')
 # BEGIN GENERATED: project-files
 PROJECT_FILES=('PROJECT.md','PLAN.md','INITIATIVES.md','TASKS.md','GUIDANCE.md','SETTINGS.md','MINDSET.md','DIRECTIVES.md')
 def project_file(root,name):
@@ -312,7 +312,7 @@ def declared(changelog,origin,target):
         elif line.startswith('### '):sub=line[4:].strip()
         elif keep and sub in ('Structural Changes','Retired Paths'):
             out.update(n for n in re.findall(r'`([^`]+)`',line) if re.fullmatch(DECLARABLE,n) or (re.fullmatch(DECLARABLE_DIR,n) and n[6:-1] not in STATE_DIRS))
-    return out-set(MUTABLE)-{'_Axis/INSTRUCTIONS.md'}
+    return out-set(MUTABLE)-{'_Axis/INSTRUCTIONS.md','_Axis/PLUGINS.md','_Axis/CUSTOMIZATIONS.md','_Axis/SURFACES.md','_Axis/THREADS.md'}
 
 def classification(p):
     try:
@@ -405,7 +405,7 @@ def validate_plan(root,p):
     log=[v for v in p['changes'] if isinstance(v,dict) and v.get('path')=='_Axis/CHANGELOG.md' and isinstance(v.get('staged'),str) and v['staged'].startswith('_Temp/')]
     extra=declared(read(safe(root,log[0]['staged'])).decode(),p['from_version'],p['to_version']) if len(log)==1 else set()
     for v in p['changes']:
-        require(set(v)=={'path','before','after','staged'},'invalid change fields');n=v['path'];safe(root,n);require(n in TOP or n in MANAGED or n.startswith(PREFIX) or n in extra or any(x.endswith('/') and n.startswith(x) for x in extra) or n in migrations or n=='.github/README.md' and v['after'] is None,'unmanaged or protected mutation target');require(n.casefold() not in seen,'duplicate target');seen.add(n.casefold());valid_identity(v['before']);valid_identity(v['after']);require(v['before']!=v['after'] or (n==CORE and v['after'] is not None and not p.get('updater_only') and core_matches_plan(root,p)),'no-op change (only an exact source-matching startup core may refresh)')
+        require(set(v)=={'path','before','after','staged'},'invalid change fields');n=v['path'];safe(root,n);require(n in TOP or n in MANAGED or n.startswith(PREFIX) or n in extra or any(x.endswith('/') and n.startswith(x) and (x!='_Axis/Plugins/' or n.count('/')>=3 and n.split('/')[2].startswith('axis-')) for x in extra) or n in migrations or n=='.github/README.md' and v['after'] is None,'unmanaged or protected mutation target');require(n.casefold() not in seen,'duplicate target');seen.add(n.casefold());valid_identity(v['before']);valid_identity(v['after']);require(v['before']!=v['after'] or (n==CORE and v['after'] is not None and not p.get('updater_only') and core_matches_plan(root,p)),'no-op change (only an exact source-matching startup core may refresh)')
         if any(n in places for places in PLACES):
             require(v['before'] is not None or v['after'] is None,'update cannot add a project-file template: '+n)
         if v['after'] is None:require(v['staged'] is None,'deletion has payload')

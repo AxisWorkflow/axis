@@ -1020,7 +1020,7 @@ def render_memo(d, now, tz):
     title = d['today'].strftime('%A ') + str(d['today'].day) + d['today'].strftime(' %B')
     body = brief_paragraphs(d, now, tz, title, local.strftime('%H:%M'), 90, {'needs': 10, 'since': 10, 'coming': 7})
     return (f"# Daily brief {d['today'].isoformat()}\n\n- **Status:** record\n- **Type:** memo\n- **Created:** {stamp}\n"
-            f"- **Updated:** {stamp}\n\n## Summary\n\n{body}\n")
+            f"- **Updated:** {stamp}\n\n## Executive Summary\n\n{body}\n")
 
 
 def render_needs(items, problems, now, tz, today, surface, cu=False):

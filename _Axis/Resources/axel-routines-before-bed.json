@@ -1,0 +1,20 @@
+{
+  "name": "before-bed",
+  "subject": "Before-bed check",
+  "content": ["needs", "reminders"],
+  "trigger": {
+    "type": "calendar",
+    "frequency": "daily",
+    "time": "21:30",
+    "timezone": "Europe/Zurich"
+  },
+  "timezone": "Europe/Zurich",
+  "route": "owner-private",
+  "quiet": {"start": "22:00", "end": "07:00"},
+  "policies": {
+    "missed": "coalesce-one",
+    "max_age_seconds": 3600,
+    "overlap": "queue-one",
+    "queue_limit": 1
+  }
+}

@@ -1,7 +1,7 @@
 # Changelog
 > **Purpose:** Record Axis release identity and the structural migrations needed to update an existing project safely.
 
-current-version: 3.29
+current-version: 3.30
 changelog-format: 1
 self-update-baseline: 26.08.19
 
@@ -39,6 +39,40 @@ update-impact: automatic
 ### Verification
 
 - None.
+
+## 3.30
+
+released: 2026-12-04
+
+update-impact: automatic
+
+### Structural Changes
+
+- Add the optional assistant Axel for email, WhatsApp and SMS: `_Axis/Resources/Axel.md`, `Template-Assistant.md`, `assistant-accounts.py`, the `axel-*` resources (among them `axel-connectors.py`, `axel-project-owner.py` and the bundled `axel-openclaw/` gateway service), and the Commands `^axel` and `^openclaw`. A Gmail route works through the owner's Google sign-in within the transport profile's browser; nothing is registered with Google. Configure each participating project and qualify a route before live use.
+- Project channel setup records dedicated email, WhatsApp and SMS accounts and provider sign-in instructions in the optional assistant preferences.
+- An assistant's mailbox is open to anyone: every inbox message is read and captured in the route's home project. Only mail from the verified Project Owner (the address in `_Axis/Secrets/Project-Owner.md`, verified by the provider's SPF, DKIM and DMARC) carries instructions; all other mail arrives as data with facts about its sender and audience. On WhatsApp and SMS the Project Owner is the number in that file, verified by the provider; a text message cannot authorize spending, deleting or sending to others until the owner confirms by email or at the desk. On WhatsApp and SMS a one-to-one text message from any other number is read and captured the same way as data. Held: group conversations, text with media, a location or a voice note, and every text message while the Project Owner file is missing. Another WhatsApp sender is never answered.
+- Ship the connector Plugins in `_Axis/Plugins/`: `axis-gmail/`, `axis-sms/` and `axis-whatsapp/`, switched off. A route serves only while its Plugin is enabled and approved in the project's `PLUGINS.md`. Each Plugin's `Replies` (`owner-only`, `with-approval`, `by-rules`) and the Gmail Plugin's `Answer unverified mail` (`never`, `by-setting`) decide at the send boundary whether anyone but the verified Project Owner is answered; the defaults are `owner-only` and `never`. The owner rules stay in the core for every connector, a user's own included. Mail works with Gmail only. Set-up by an operator at a terminal is unchanged. The assistant preferences template has Email, WhatsApp and SMS sections.
+- The Settings practice states where a project's choices are kept.
+- Memos have a new standard shape ([Practices > Memos]): dated update lines under the header's Updated field, an Executive Summary first, Decisions needed last but one with three boxes for each decision (Approve, Reject, Revise), and a closing Additional Comments/Instructions section. Existing memos keep their shape, and replies in them are read as before.
+- Plugins and Customizations, two separate ideas ([Practices > Plugins], [Practices > Customizations]). A Plugin is a folder `_Axis/Plugins/{name}/` with `PLUGIN.md` (checked data `plugin-schema: 2`, kind `tool` or `connector`, optional `start:` step and `settings:`); names starting `axis-` ship with Axis, switched off. A Customization is `_Axis/Customizations/{name}.md`, instructions agents follow in place of named shipped text; rewrites are not supported in this release. The project's lists `PLUGINS.md` and `CUSTOMIZATIONS.md` in `_Axis/` say which are on, with each Plugin's settings; one counts only while its `Approved:` pointer names a Main Log that holds the enable line for its present fingerprint, and an edited one is off until enabled again; `plugins.py renew` enables again after an update the shipped Plugins that were on. New Commands `^plugins` and `^customizations`; new helper `_Axis/Resources/plugins.py` with `state(root, name)` for other programs. Start-up reports both lists in one line, silent on shipped Plugins that are off, then starts usable Plugins' start steps after admission in a detached process that it does not wait for, under their time limits; `turn.py` reports the result on the next turn. Helpers may not write the folders or the lists. The Axis project does not write, review, test, sandbox or support a user's own Plugins and Customizations.
+- The Axel and OpenClaw guided commands have install aliases (`^install axel`, `^install openclaw`). Keep existing project assistant preferences, append explicitly requested logical operations only, and recheck actual host qualification before effects.
+- Add project operation grants in `_Axis/SURFACES.md`, versioned group-audience evidence, placement fencing and typed wake handling. Legacy private routes retain their existing representation. New mappings start pending.
+- Add file-backed Axel thread inspection, exact channel routing and scheduled assistance. The project can create `_Axis/THREADS.md` as a rebuildable index. `Axel` and `Assistant` resolve to the Assistant session role. Dedicated private connectors can retain an authenticated incoming message while the project is closed. An optional host supervisor handles a project-bound wake under a separate owner mandate.
+
+### Project-State Migrations
+
+- `_Axis/Secrets/Project-Owner.md` (manual, only for a project that uses the assistant on a channel): Main writes it on the Project Owner's word at the desk with `python3 -B _Axis/Resources/axel-project-owner.py --root . write`; without it no message carries the owner's authority, WhatsApp and SMS routes hold, and the route status says `missing`.
+- Preserve existing `_Axis/AxelFilings/` and `_Axis/Flags/axel-revoked-*` on transfer or update. Projects create these records only when the owner files private material or withdraws a project-wide channel identity.
+- On Axel setup, create `_Instructions/ASSISTANT.md` from the service-preference template only if absent. Preserve project instructions, role declarations, channel rows, Message identities and prior authorship. Older exchanges without a verified thread remain available in the legacy view.
+
+### Retired Paths
+
+- None.
+
+### Verification
+
+- The project's lists `PLUGINS.md` and `CUSTOMIZATIONS.md` in `_Axis/`, the folder of Customizations and every Plugin folder not named `axis-` keep their bytes through the update.
+- Exercise the private home, bound group, late replies, parallel and nested delegations, revised briefs, recovery after duplicate delivery and one closed-project routine on disposable projects. Qualify real channels with their owner.
 
 ## 3.29
 

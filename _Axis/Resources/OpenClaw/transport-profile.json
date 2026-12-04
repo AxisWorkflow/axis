@@ -1,0 +1,41 @@
+{
+  "gateway": {
+    "mode": "local",
+    "bind": "loopback"
+  },
+  "agents": {
+    "defaults": {
+      "skipBootstrap": true,
+      "skipOptionalBootstrapFiles": [
+        "SOUL.md",
+        "USER.md",
+        "IDENTITY.md"
+      ],
+      "compaction": {
+        "memoryFlush": {
+          "enabled": false
+        }
+      }
+    }
+  },
+  "memory": {
+    "search": {
+      "enabled": false,
+      "rememberAcrossConversations": false
+    }
+  },
+  "hooks": {
+    "internal": {
+      "enabled": false
+    }
+  },
+  "cron": {
+    "enabled": false
+  },
+  "plugins": {
+    "enabled": false,
+    "slots": {
+      "memory": "none"
+    }
+  }
+}

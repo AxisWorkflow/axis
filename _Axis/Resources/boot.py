@@ -26,7 +26,7 @@ ROLE_TABLE=(
     {'name': 'TeamMember', 'cls': 'delegated', 'token': 'GENERAL', 'carries_blocks': True, 'agent_type': None, 'write_scope': None, 'deny': None, 'file': 'TeamMember'},
     {'name': 'TeamLeader', 'cls': 'delegated', 'token': 'GENERAL', 'carries_blocks': True, 'agent_type': None, 'write_scope': None, 'deny': None, 'file': 'TeamLeader'},
 )
-ROLE_LEDGER={'issuers': ('auxiliary', 'external', 'main', 'worker'), 'submission_schemas': ('axis.external-submission/v1', 'axis.external-submission/v2'), 'proposal_member_subject': 'Subagent: External proposal Team', 'survey_keys': ('fresh_assistant', 'fresh_auxiliary', 'fresh_external', 'fresh_groupagent', 'orphan_subagents'), 'proposal_owners': (('External:', 'external'), ('Auxiliary:', 'auxiliary')), 'log_by': ('Assistant', 'Auxiliary Agent', 'External Agent', 'Group Agent', 'Main Agent'), 'role_aliases': {'external': 'Auxiliary', 'general': 'Worker'}}
+ROLE_LEDGER={'issuers': ('auxiliary', 'external', 'main', 'worker'), 'submission_schemas': ('axis.external-submission/v1', 'axis.external-submission/v2'), 'proposal_member_subject': 'Subagent: External proposal Team', 'survey_keys': ('fresh_assistant', 'fresh_auxiliary', 'fresh_external', 'fresh_groupagent', 'orphan_subagents'), 'proposal_owners': (('External:', 'external'), ('Auxiliary:', 'auxiliary')), 'log_by': ('Assistant', 'Auxiliary Agent', 'External Agent', 'Group Agent', 'Main Agent'), 'role_aliases': {'axel': 'Assistant', 'external': 'Auxiliary', 'general': 'Worker'}}
 # END GENERATED: role-table
 
 # BEGIN GENERATED: project-files
@@ -1401,6 +1401,15 @@ try:
  if ix.get('outcome') not in (None,'clear'):notices.append('Task or Snapshot index mismatch; run ^fix refresh')
  locks=s.get('locks') or {}
  if locks.get('lock_dirs') or locks.get('timestamp_claims'):notices.append('Stale lock or claim directories found; recovery needs a quiet moment (^fix refresh)')
+ # _Axis/Practices/Plugins.md and Customizations.md: read both lists within 300 ms; run, apply and write nothing here.
+ plugins=None
+ if any(os.path.lexists(root/x) for x in ('_Axis/Plugins','_Axis/PLUGINS.md','_Axis/Customizations','_Axis/CUSTOMIZATIONS.md')):
+  try:
+   import importlib.util as iu;pspec=iu.spec_from_file_location('axis_plugins_startup',R/'plugins.py');plugins=iu.module_from_spec(pspec);pspec.loader.exec_module(plugins)
+   plugin_line,plugin_later,plugin_starts=plugins.startup(root,budget=0.3)
+  except (Exception,SystemExit):plugin_line,plugin_later,plugin_starts='Plugins and Customizations not checked.',None,False
+  if plugin_line:notices.append(plugin_line)
+  if plugin_later:later.append(plugin_later)
  proj=(root/'_Instructions/PROJECT.md').read_text() if (root/'_Instructions/PROJECT.md').is_file() else ''
  if instructions_unsorted():later.append('offer once to sort _Instructions/GUIDANCE.md for helpers: raise one Follow-Up "Sort your Guidance for helpers" under _Axis/Practices/Followups.md that proposes which lines go under "For every agent" and which under "For only the Main Agent"; until User sorts it, helpers receive nothing from that file')
  if 'axis:project-overlay:begin' in proj:pending.append('validate and activate the declared project overlay with _Axis/Resources/Load-Project-Overlay.md (confirm, then activate); its guidance applies only after that')
@@ -1446,6 +1455,11 @@ try:
  except BaseException:pass  # optional; turn.py binds on the next renewed lease
  try:frame_record(sid)
  except BaseException:pass  # optional; turn.py then shows the model Flag and both surface forms
+ # Admission has committed: start enabled Plugins' start steps detached; turn.py reports them. Never delays or stops this start.
+ if plugins is not None and plugin_starts:
+  try:started=plugins.launch(root,sid)
+  except BaseException:started=False
+  if not started:notices[notices.index(plugin_line)]=plugin_line[:-1]+"; their start steps could not be launched, ^plugins shows each Plugin's state."
 
  agent='Main'+(' v'+ver if ver!='Unavailable' else ' (version unavailable)')
  print(json.dumps({'axis_boot':'READY','session':sid,'notices':notices,'pending':pending,'later':later,**({'config_move':config[3]} if config else {})}))

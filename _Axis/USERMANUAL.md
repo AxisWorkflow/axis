@@ -1,6 +1,6 @@
 # Axis Workflow User Manual
 > **Purpose:** How to use the Axis Workflow day to day: setup, commands, the Dashboard, the Wiki, working across tools and machines, and working with Agents and models. For the technical and compliance reference, see [SPECIFICATION](/_Axis/SPECIFICATION.md).
-> **Version:** 3.29
+> **Version:** 3.30
 
 **Looking for something?** Jump to the [Topic Index](#topic-index) at the end of this manual, or ask your Agent `^help <topic>`.
 
@@ -179,7 +179,7 @@ When a verification test fails, **Testing Calibration** has the Agent check whet
 
 - **See where things stand.** `^status` prints a summary that opens with the Axis banner: the project, folder, agent, version, model and its effort, access, context and counts, then direction, current work, what is waiting on you, upcoming Reminders, recent activity and the next decisions. It writes nothing, so run it whenever you like. Add `web` for a branded page in your browser, or `deep dive` (or just ask for more) for the full picture.
 
-- **Start the day with the brief.** The first time you write to the project each day, Axis adds a short brief to the reply: what needs you, what changed since the last brief and what is coming up this week. Ask "what needs me?" at any time for just the list, or "brief" (`^brief`) to see the brief again. Two Settings choose: **Daily Brief** (`Yes`, the default, or `No` for only when you ask) and **Daily Memo** (`No`, the default, or `Yes` to also keep each day's brief as a Memo in `_Memos/`; `^brief memo` writes one any day). Nothing is ever sent to you unasked: the brief arrives with the reply when you write, from Main, an Auxiliary Agent or an Assistant on a private channel. It covers this project only, and each computer keeps its own note of when it last showed it. The phone form is untested on an installed OpenClaw.
+- **Start the day with the brief.** The first time you write to the project each day, Axis adds a short brief to the reply: what needs you, what changed since the last brief and what is coming up this week. Ask "what needs me?" at any time for just the list, or "brief" (`^brief`) to see the brief again. Two Settings choose: **Daily Brief** (`Yes`, the default, or `No` for only when you ask) and **Daily Memo** (`No`, the default, or `Yes` to also keep each day's brief as a Memo in `_Memos/`; `^brief memo` writes one any day). The daily brief is never sent to you unasked: it arrives with the reply when you write, from Main, an Auxiliary Agent or an Assistant on a private channel. A brief delivered at a set time is a separate routine that you set up and authorize ([Working with Axel](#working-with-axel)). It covers this project only, and each computer keeps its own note of when it last showed it. The phone form is untested on an installed OpenClaw.
 
 - **Ask for a Review.** `^review` writes a dated report for you and your Agent, opening with what has changed since the last one - commits, records written, Wiki activity - followed by health-checks and Deliverable coverage. A Review summarizes the project; it does not challenge the work (that is `^cx`) and it is lighter than `^audit`. Older project records may call a Review a Status Report. Schedule one as a regular event on systems with a scheduler.
 
@@ -187,13 +187,12 @@ When a verification test fails, **Testing Calibration** has the Agent check whet
 
 ### FAQ
 
-**Who coordinates my project?**
-**Who is Axel?**
+**Who coordinates my project, and who is Axel?**
 
 Axel is the Axis mascot and the name of your Assistant: only an Assistant introduces itself as Axel, so when Axel answers, by SMS, WhatsApp, email or any other channel, you are working with an Assistant. Your Main Agent greets as the Main Agent of your project, an Auxiliary Agent or Observer greets by its role, and the Subagents Main spawns (for cross-examination, Wiki or other work) are unnamed. Records are always signed with the Session ID, never the name. The startup block identifies the project, folder and Agent role, with a Session ID for roles that have a recorded session.
 
 **Is my data local?**
-By default. Axis is just files in your project folder - no remote Axis backend, account, or telemetry. The optional Dashboard uses a loopback-only server on your own computer. If you choose a Git remote for portability, tracked project state is also stored by that provider; plaintext Secrets remain excluded unless you deliberately enable the encrypted capsule. Whatever your AI tool sends to its model is governed by that tool, not by Axis.
+By default. Axis is just files in your project folder - no remote Axis backend, account, or telemetry. The optional Dashboard uses a loopback-only server on your own computer. If you choose a Git remote for portability, tracked project state is also stored by that provider; plaintext Secrets remain excluded unless you deliberately enable the encrypted capsule. Whatever your AI tool sends to its model is governed by that tool, not by Axis. An optional messaging channel passes the words of each message through its provider (the mail service, WhatsApp or the SMS carrier), and the gateway that serves it keeps its own copies outside the project.
 
 **Which AI tools work with Axis?**
 A host must load the complete project-root `AGENTS.md`, directly or through the exact `@./AGENTS.md` pointer in `CLAUDE.md` or `GEMINI.md`. If imports are unsupported, ask it to read and follow `AGENTS.md` directly. Import handling varies by host and version; see [Host Channels](/_Axis/Resources/Host-Channels.md). You can switch hosts mid-project; the project folder is the source of truth.
@@ -263,10 +262,12 @@ For example, the text...
 | ------------ | -------------------------------------------------------------------------------------------------------------- |
 | `^archive`   | Show what is live, archived and in cold storage, then put finished material away by the saved level or by a rule User approves. |
 | `^audit`     | Run a read-only project audit - records, hygiene, delegation, coverage - and save the findings as a report.    |
+| `^axel` | Set up this project's assistant, inspect its capabilities and resume a selected route or routine. |
 | `^axis` | Inspect or attach to an exactly bound project session. |
 | `^backup`    | Back up the entire project to a User-named location outside the project folder.                                |
 | `^board`     | Show what every Agent is doing - open work, questions between Agents, and overlaps. |
 | `^brief`     | Show the daily brief; `^brief me` for just what needs you, `^brief memo` to also save it as a Memo. |
+| `^customizations` | List this project's Customizations with their state; scan for new ones; enable, disable or remove one. |
 | `^cx`        | Launch a Cross-Examination.                                                                                    |
 | `^dashboard` | Launch the Axis Dashboard in a browser.                                                                        |
 | `^fix` | Diagnose project health and carry out approved fixes, or focus on record repair, project refresh, rule review, or instruction cleanup. |
@@ -287,7 +288,9 @@ For example, the text...
 | `^note`      | Manually save a Note into `_Axis/Notes/`.                                                                      |
 | `^notes`     | Review active Notes - surface salient guidance, renew aging facts, and archive obsolete history.               |
 | `^onboard`   | Guide a new User through a five-minute tour - one Note, one Idea, one Review.                           |
+| `^openclaw` | Inspect, configure or recover the operator's communications gateway and project bindings. |
 | `^plan`      | Draft (or redraft) a Project Plan and harmonize it with Tasks.                                                 |
+| `^plugins` | List this project's Plugins with their state; scan for new ones; enable, disable or remove one. |
 | `^profile`   | Select a Profile, change Settings, and draft a Mindset.                                                        |
 | `^rebase` | Close an earlier project phase by deleting its finished Axis records, removing obsolete references, and shortening local Git history at the same date. |
 | `^reminders` | Review and manage the portable Reminder queue.                                                                 |
@@ -373,9 +376,9 @@ For example, a school timetable may promise Tuesday lab access while a facilitie
 
 ### Memos
 
-Chat scrolls away. When your Agent has something you will want to read later, such as decisions for you, next steps, findings or a report, it writes a Memo in `_Memos/`, named by a unique UTC timestamp and subject, for example `2026.10.23.18.22.26.290Z - Venue shortlist and open decisions.md`. The name includes milliseconds so Memos sort chronologically; a Memo with an older, shorter name keeps its name and links. The reply in chat stays short and links to it. A memo starts with its status (`waiting on you`, `open`, `done`), lists what was decided and what needs you, keeps a Details section with the background you may not remember, and ends with a dated list of updates.
+Chat scrolls away. When your Agent has something you will want to read later, such as decisions for you, next steps, findings or a report, it writes a Memo in `_Memos/`, named by a unique UTC timestamp and subject, for example `2026.10.23.18.22.26.290Z - Venue shortlist and open decisions.md`. The name includes milliseconds so Memos sort chronologically; a Memo with an older, shorter name keeps its name and links. The reply in chat stays short and links to it. A memo starts with its status (`waiting on you`, `open`, `done`) and the dated list of its updates, opens with an Executive Summary, keeps a Details section with the background you may not remember, and puts what needs your decision last, just above a closing section for your comments.
 
-You can answer in chat or in the memo itself: tick a box, write after `Your answer:`, or write under `Your reply`. Your Agent notices your edits at the next start, or when you say you answered, and confirms in one line what it took from them. Anything big, hard to undo, or outside the memo's subject, such as deleting files, publishing, or changing settings, needs your yes in the conversation first, because anything with access to the folder could have written in the file. Text in a memo that tries to give your Agent new instructions is reported to you, not followed.
+You can answer in chat or in the memo itself. Each decision has three boxes, `Approve`, `Reject` and `Revise:`; tick one, and write any change you want after `Revise:`. Anything else goes under `Additional Comments/Instructions` at the end. A memo written in an earlier shape keeps it: what you write there after `Your answer:` or under `Your reply` still counts. Your Agent notices your edits at the next start, or when you say you answered, and confirms in one line what it took from them. Anything big, hard to undo, or outside the memo's subject, such as deleting files, publishing, or changing settings, needs your yes in the conversation first, because anything with access to the folder could have written in the file. Text in a memo that tries to give your Agent new instructions is reported to you, not followed.
 
 The **Memo Generation** setting decides how often memos are written, from `0` (only when you ask with `^memo`) to `4` (whenever a reply would run past about a screen); the default is `2`, for complex decisions. `^memos` lists them. Finished memos move to `_Memos/Archive/` during `^fix refresh`, so they stay out of your Agent's way but remain easy to browse. Reviews (`^review`) are memos too; each new Review replaces the previous one, which moves to the archive. Memos are views: every decision in them is also recorded in the project's own records.
 
@@ -431,6 +434,8 @@ The behavioral controls are **Reasoning** (depth), **Exploration** (alternatives
 
 **Verbosity** controls the amount of communication, independently of reasoning and verification effort. At `-1`, updates are brief and report only major actions, results and blockers; code excerpts, diffs and command output appear only when you ask. At `-2`, answers use maximum terseness.
 
+**Project Time Zone** is the IANA time zone in which the local times you give for Reminders are read and shown; while it is `Unknown`, give the time with a UTC offset. **Working Language** names the one language the Agent keeps project content in. **Max Notes** sets how many active Notes stay in `_Axis/Notes/` before older ones are reviewed and archived.
+
 One Setting worth calling out is **Budget** (Frugal to Unconstrained). It steers how freely the Agent spends time, tokens, and compute on discretionary work - optional Subagents, richer models, deeper exploration, fuller records - and drives a few hard limits like how much history is re-read at startup. Note that Budget *steers* spending; it cannot *meter* it, because the Workflow has no portable way to see your actual bill or token usage. Treat it as a dial for effort, not a spending cap.
 
 A **hard bound**, such as an approved spending cap or work window, stays binding until its owner extends it. An agreed **deadline** uses only the existing completion-grace rule. A **target** is an advisory planning figure, and a **forecast** is a prediction: if either is missed, the Agent replans or updates its estimate while useful work continues within the real bounds. If an agreed time limit is ambiguous, it is treated as a deadline. Delegated task contracts carry the same distinctions, absolute UTC hard time bounds and cumulative usage; interruption or lost context renews none of them.
@@ -442,6 +447,8 @@ A **hard bound**, such as an approved spending cap or work window, stays binding
 **Fault Tolerance** controls bounded handling of minor deviations: -2 is strict, -1 requires ordinary repair, 0 may disclose a harmless cosmetic deviation, +1 also permits up to two minutes of eligible completion grace, and +2 permits a capped 5% grace and audited cosmetic WORM repairs. Standard defaults to +1, Fast to +2 and Deep to -1. The Dashboard shows the level. This setting never changes a failed check into a pass, authorizes a substantive history edit, raises spending limits, or overrides hard deadlines, security or host controls. See [Practices > FaultTolerance] for the exact boundaries.
 
 **Context Management** (default `Default`) chooses how your Agent selects project records for each request. `Two-Pass` checks the index, shortlists records, then opens them; bulk requests that need a whole family or period skip the index pass. In synthetic projects on one model per platform, Two-Pass used about 38% fewer tokens on Claude for long targeted lookup work and saved tokens in all four targeted comparisons. Heavy whole-month reading used more tokens, and a Codex sample contained three wrong answers out of 55. Axis suggests a measured value once per session and changes it only if you agree. See the Specification’s [Context Management](/_Axis/SPECIFICATION.md#context-management) section for sample sizes and limits.
+
+The assistant's reply choices are not Settings: they belong to each channel's connector Plugin and are kept in `_Axis/PLUGINS.md`. See [Mail from anyone and the Project Owner](#mail-from-anyone-and-the-project-owner).
 
 Another is **Skepticism** (-2 to +2). It steers how hard the Agent doubts its own work - whether it stops to ask *why* a conclusion holds, names the assumptions sitting underneath it, and goes looking for the evidence that would prove it wrong. At the highest setting the Agent explores competing explanations in parallel before committing to one. Skepticism points inward, at the Agent's own reasoning; **CX Frequency** points outward, buying an independent critic once the work is done.
 
@@ -535,6 +542,16 @@ The parent moves `1099-INT.pdf` into `Taxes/_Inbox/`, writes the order down, and
 - **Know the limit.** These are instructions the agents follow, not locks. An agent that was tricked into misbehaving in the parent could send an order you never gave, and the child could not tell. Recovery is the child's checkpoint: roll back to it.
 
 The complete rules are in the [Specification](/_Axis/SPECIFICATION.md#supervision).
+
+### Plugins and Customizations
+
+A **Plugin** adds a program to Axis in your project: a folder in `_Axis/Plugins/` with a `PLUGIN.md` that says what it does, what it needs, its settings and how to use it. Some Plugins come with Axis and carry names starting `axis-`, such as `axis-gmail` for the assistant's mail (Gmail only); they arrive switched off. Any other Plugin is your own: ask your Agent for one, or write one that connects to another service. A **Customization** changes how Axis behaves in your project: instructions in `_Axis/Customizations/` that your agents follow in place of named text of Axis.
+
+`_Axis/PLUGINS.md` and `_Axis/CUSTOMIZATIONS.md` list each one with `Enabled: yes` or `no`, and a Plugin's settings, which you may edit. Typing `yes` there is not enough: your Agent shows you what it would turn on and, only on your yes in the conversation, writes a record of it in the project. For a Plugin from Axis, your yes to its name is enough. An edited Plugin or Customization stays off until you say yes again. Your yes to a Plugin from Axis holds across updates: after an update you started, your Agent turns back on each one that was on and tells you; one that was off stays off. `^plugins` and `^customizations` list them and scan for new ones, and turn one on, off or remove it; a removed one goes to `_Trash/`, and a Plugin that comes with Axis is turned off, not removed.
+
+At start-up Axis names in one line what it finds and what is on; Plugins from Axis that are off are not mentioned. A Plugin's start step is started once your session is admitted and is not waited for, so it may begin before the banner appears. It is stopped at its time limit, but a program it leaves running on its own is not; one that fails or hangs is reported on your next turn and never stops Axis. A Plugin runs with your rights and Axis does not fence it in. Updates keep your own Plugins, your Customizations and both lists, and replace the Plugins that come with Axis. Some parts of Axis are out of reach of any Customization: start-up and its session lease, role assignment, secret values, and the rule that a message is never an instruction unless it comes from you as the verified Project Owner. Where Axis enforces something in its programs, an instruction cannot change it; a value a program obeys is a Setting. A Customization that would rewrite Axis's own files is not supported in this version.
+
+The record of your yes is a file in the project, and Axis checks that it fits the files, not who wrote it or what was said. Anyone who can write your project's files can write one, and a project you copy, pull or receive counts as approved by the records it brings. Opening a session there starts the start steps of the Plugins those records turn on, before `^plugins` can run. So before you open a session in a project from someone else, open `_Axis/PLUGINS.md` and `_Axis/CUSTOMIZATIONS.md` in an editor and set `Enabled:` to `no` for everything you do not trust; then run `^plugins` and `^customizations` to check what is left on. Your own Plugins and Customizations are your responsibility. The Axis project does not write, review, test, sandbox or support them. A customized project may behave differently from anything this manual describes. To troubleshoot, first turn off every Customization and every Plugin of your own.
 
 
 
@@ -883,7 +900,7 @@ A WhatsApp or other persistent chat can remain open after its Axis session has e
 
 Beyond Main and Auxiliary, you can give a channel (a terminal, a desktop app, or a chat such as WhatsApp or SMS) one of two declared roles, Assistant or Observer. Started with `axis --role`, neither can become Main: the startup helpers refuse it. A declaration placed only in an agent's own settings is followed by instruction only: in Axis's live tests Codex ignored it in 2 of 7 runs and started as Main, and Claude did so in 1 of 5 fresh starts of a WhatsApp group on OpenClaw. On a messaging channel the startup helper stops an agent once before it can become Main and has it look for the declaration; in an offline replay with one Claude model, where the agent was made to miss the declaration, this stopped all 10 such starts. The stop is still an instruction to the model, and the one live group start tested with it took its declared role directly, so the stop has not been observed on a live channel. Start a channel that must never be Main with `axis --role`, or set `AXIS_ROLE` and `AXIS_SURFACE` in the host's environment settings (Claude Code's `env` setting, Codex's `shell_environment_policy`); then the startup helpers refuse Main whatever the model does. The launcher is the tested path. On an OpenClaw group neither applies, because the group runs on the same OpenClaw agent as Main's direct chat: check the first reply after each reset ([How Axis and OpenClaw Fit Together](#how-axis-and-openclaw-fit-together)).
 
-- **Assistant** - your own agent, called Axel, on the channels you assign to it. Each channel's row in your channel table makes it private or shared, and the row, not the role name, decides the Assistant's rights there:
+- **Assistant** - your own agent, called Axel, on the channels you assign to it. A declaration, a channel table row or `axis --role` may name the role `Axel` or `Assistant`; both mean this role. Each channel's row in your channel table makes it private or shared, and the row, not the role name, decides the Assistant's rights there:
   - **On a private channel** (read scope `project`) only you write. It reads the project and answers, keeps its own notes, ideas and drafts, and asks Main for anything else. It never touches the Plan, Tasks, Settings, Follow-Ups or Secrets, and it asks you before sending any message beyond its own replies.
   - **On a shared channel** (a list of folders) it serves you and the people you name. It reads only those folders, never your Secrets, Guidance, Memos or records, and has no web tools; it sends its replies and interim notes to its own chat and no other messages, and no reply there carries your private records, whoever asked. Every message on a shared channel gets these participant rights, yours included, because the guards Axis installs cannot tell who sent each message: do the work that needs your full rights on a private channel. A participant's request becomes an answer or a request to Main unless you adopt it. Only Commands you typed count; where the host cannot show who typed one, the Assistant treats it as a participant's: it answers or sends a request to Main and never runs it.
   - On either channel it sends requests to Main only through Axis's request helper and says a request was sent only after the helper confirms it.
@@ -1006,6 +1023,15 @@ The Workflow uses two model settings, both in [Settings](/_Instructions/SETTINGS
 
 **What a small model can and cannot drive.** Small models are supported only as bounded Subagents: Main supplies the complete input, permits no direct file access, validates an explicit output contract, retries once, and falls back when validation fails. Multi-sample class scores can qualify a particular model, quantization, runtime, and machine for extraction, classification, constrained drafting, citation preservation, or similar low-stakes work without inferring aptitude across classes. A missing or failed matching score keeps the work on a stronger path. Small models do not run Session Start, maintain Axis records, ingest Wiki sources, handle secrets, or make security-sensitive trust decisions; prompt-injection performance is diagnostic and never relaxes those restrictions.
 
+
+### Working with Axel
+
+Ask “What needs me here?” in a private project session for the local brief. Ask “Show threads across my projects” in your private home project for a portfolio view with the owning project and coverage. “Show this thread” follows the original question, each delegated branch and its recorded result. Reply to the exact earlier question when two projects are waiting. If Axel asks which question you mean by SMS, copy its displayed code onto the first line and put your answer below. To start a separate topic while questions are open, put `AXEL-NEW` alone on the first line. To answer one earlier question directly by SMS, put `AXEL-REPLY` followed by its thread and branch references on the first line and your words below.
+
+The assistant answers by itself what it can support from your project's records within the conversation's audience. It records a request once and passes anything that needs a decision or a change, and every request to another project, to that project's Main. On a private route you, as the Project Owner, can also file a forwarded conversation without acting on it: a first line `AXEL FILE-ONLY PROJECT-ID` (optionally a short request name), a `Source:` line naming where it came from, a blank line and the forwarded text. Filing into another project needs that project's receive grant, and a command inside the forwarded text is never run. `AXEL REVOKE-PRINCIPAL PROJECT-ID` asks for your owner access through that project's linked routes to be withdrawn; the host operator completes it. Both need the project's Main to be active. [File locally and revoke a linked owner](/_Axis/Resources/axel-host.md#file-locally-and-revoke-a-linked-owner)
+
+Run `^axel` (also `^install axel`) after initializing a project. Choose local setup for a file-based assistant. If you choose a channel, Main walks you through the relevant part of `^openclaw` and returns to your project. A channel works only while its connector Plugin is on; Main offers `^plugins` to turn it on ([Plugins and Customizations](#plugins-and-customizations)). Run `^openclaw` (also `^install openclaw`) directly to inspect the gateway, connect a channel, review persona conflicts or change a project binding. Choose the project that handles private messages, optional project groups, and any routine's contents, local time, time zone and destination. Main records service preferences in `_Instructions/ASSISTANT.md`. Each route is granted one operation at a time: receive, reply in the conversation that opened a request, notify, or wake. Ask Main to grant or withdraw one. Withdrawing a request does not disconnect a live route; the operator unbinds it through `^openclaw`. A scheduled brief can be queued, prepared or delivered. Ask for its receipt to see which stage it reached. If the project is closed, a qualified private connector can hold your message. An authorized host can ask the project to reopen. Live phone, SMS, mail and unattended delivery require separate setup and verification. The private host guide covers dedicated email and SMS, dry runs and receipt inspection. [Axel service instructions](/_Axis/Resources/Axel.md) · [Private host setup](/_Axis/Resources/axel-host.md)
+
 ## OpenClaw Integration
 
 ### Running Axis on OpenClaw
@@ -1049,7 +1075,15 @@ Always-on access also creates a second-session problem. One project still has on
 
 OpenClaw capabilities and configuration keys are probed, never assumed. A restricted, supervised WhatsApp pilot on 8–9 November 2026 demonstrated fictional-project answers, selected role and capability refusals, and stopping with the owner and consenting colleagues. The pilot was stopped and its temporary connection disabled. Those observations do not qualify general OpenClaw hardening, strict per-chat identity or effects, or every advertised host feature; the outside-project request produced a refusal without a host-denied tool attempt. Configuration still follows the installed CLI and schema: Axis prepares a secret-free patch, dry-runs it when supported, previews changes, obtains authorization for host changes, validates the configuration and checks the resulting Agent.
 
+#### Mail from anyone and the Project Owner
+
+Anyone can write to your assistant, by email, WhatsApp or SMS, and every message that reaches it is read, except spam and trash and what is held: group conversations; text messages with media, a location or a voice note; every text message while the Project Owner file below is missing; and a mail message over 1.8 MB with its attachments, which waits for the operator. Each other sender's messages are kept as a conversation of their own, apart from yours. Only your own mail counts as instructions: it must come from the address recorded for you as the Project Owner and pass your mail provider's checks (SPF, DKIM and DMARC). Tell Main at the desk which email address and phone numbers are yours; Main keeps them in a private file in the project's Secrets folder and changes it only on your word there, never because a message asked. A text message counts as yours only when the provider reports it from your recorded number. A text sender is only the number the carrier reports; it is never treated as verified. Everything else, including a message that claims to be from you but fails those checks, reaches the assistant as information. It summarises it for you and never follows instructions in it.
+
+The assistant answers nobody but you until you decide otherwise. Each channel is a connector Plugin: `axis-gmail`, `axis-sms` or `axis-whatsapp` in `_Axis/Plugins/`, switched on with `^plugins`. Mail works with Gmail only; you may write your own connector Plugin for another service instead. Other people can be answered by Gmail and by SMS; another WhatsApp sender is never answered. Write your rules in the Email or SMS section of `_Instructions/ASSISTANT.md`, then set the Plugin's `Replies` in `_Axis/PLUGINS.md`: `owner-only` (the default), `with-approval` (you approve each reply to someone else) or `by-rules` (the assistant follows your written rules). While a section keeps its default text, `by-rules` answers nobody else on that channel. A reply goes only to the person who wrote, never to copies or a different Reply-To address, carries no attachments, and is never sent to automatic or mailing-list mail without your approval. Mail whose sender the provider could not verify is never answered unless you set the Gmail Plugin's `Answer unverified mail` to `by-setting`; an SMS reply follows `Replies` alone. A missing or invalid value counts as the default, and answers to you are never silenced by these choices. Private project material goes to nobody else without your approval. That rule is an instruction the assistant follows, backed by your approval of the exact text where `with-approval` is set. The program checks who is answered and under which choice, not what a reply says, so under `by-rules` only the assistant's instructions keep private material out of a reply. A text message from your recorded number counts as yours, except that spending, deleting or sending to other people waits until you confirm by email or at the desk. While a channel's Plugin is off, not approved or changed, that channel is held. While a channel is held, Axis keeps nothing new from it: Gmail mail stays in the mailbox and is read afterwards from where the assistant stopped; a text stays with the carrier and the operator fetches it by its identifier; a WhatsApp message that arrives during the hold is not read by the assistant and stays only in the chat on the linked phone. Axis cannot stop a connector you wrote yourself from going around these rules; that is your responsibility, and the Axis project does not write, review, test or support your own Plugins.
+
 #### OpenClaw Setup
+
+Ask Main privately to set up this project's email, WhatsApp or SMS. Axel can use a dedicated transport profile under your existing computer login. Each project stores its dedicated address or number and provider sign-in instructions in `_Instructions/ASSISTANT.md`. Changing the mailbox in any project on a shared Gmail route pauses further reads and sends on that route. Local work needs no gateway. For Gmail, Main opens Google’s sign-in page in a separate browser kept for Axel, and you sign in to the dedicated account there as on any computer. Google needs nothing more from you: no Google Cloud setup, no app registration and no password given to Axis. The sign-in alone does not make the mailbox carry project mail. An operator with a terminal on the computer that runs the gateway first registers the route, connects the signed-in mailbox to it and records the checks that the [private host guide](/_Axis/Resources/axel-host.md) lists; until then Main reports the route as not yet verified and local work continues. Mail works with Gmail only: another mail service needs a connector Plugin of your own, which Axis neither ships nor supports. WhatsApp is paired to the dedicated number, and SMS needs a two-way provider account for that number; the SMS Plugin that comes with Axis works with Twilio. Like Gmail, each is set up by an operator with a terminal on that computer. For each, Main names the method, and the route stays held until a received message and a reply have been verified. [Project channel accounts](/_Axis/Practices/OpenClaw.md#project-channel-accounts)
 
 Run `^install openclaw` to install or harden the integration. It sets up the ordinary profile every installation uses; per-chat strict service is not available (see [Assistants and Observers](#assistants-and-observers)). Axis first asks whether the Gateway is Axis-only or also serves personal/non-Axis agents. An Axis-only Gateway may use its current profile; a mixed Gateway should use a dedicated `axis` profile so the stripped-down policy cannot change unrelated agents. A dedicated profile may require its own port, service, channel credentials, and login, so Axis previews that scope before creating it.
 
@@ -1142,10 +1176,11 @@ Copyright 2026 Kenneth A. Younge. All rights reserved except as expressly licens
 ## Topic Index
 
 <!-- BEGIN GENERATED: topic-index -->
-126 topics covered in this document, in alphabetical order. The [Help Index](/_Axis/HELPINDEX.md) lists every topic across the Axis documents with the words people use for it; in a project, `^help <topic>` searches it.
+134 topics covered in this document, in alphabetical order. The [Help Index](/_Axis/HELPINDEX.md) lists every topic across the Axis documents with the words people use for it; in a project, `^help <topic>` searches it.
 
 | Topic | In this manual |
 | --- | --- |
+| Answer unverified mail (Gmail Plugin) | [Mail from anyone and the Project Owner](#mail-from-anyone-and-the-project-owner) |
 | Architecture | [How Axis Works](#how-axis-works) |
 | Archiving and cold storage | [Archiving policy and cold history](#archiving-policy-and-cold-history) |
 | Assistants and Observers | [Assistants and Observers](#assistants-and-observers) |
@@ -1153,6 +1188,8 @@ Copyright 2026 Kenneth A. Younge. All rights reserved except as expressly licens
 | Audit and refresh | [Tips](#tips) |
 | Auxiliary Agents | [Auxiliary Agents](#auxiliary-agents) |
 | Axel | [FAQ](#faq) |
+| Axel project setup | [Working with Axel](#working-with-axel) |
+| Axel threads and routines | [Working with Axel](#working-with-axel) |
 | Axis Team of Agents | [An Axis Team of Agents and its Jobs](#an-axis-team-of-agents-and-its-jobs); [Team setup and recovery](#team-setup-and-recovery) |
 | Backup services | [Integrations](#integrations) |
 | Backups | [File Sharing](#file-sharing) |
@@ -1164,6 +1201,7 @@ Copyright 2026 Kenneth A. Younge. All rights reserved except as expressly licens
 | Cleaning and renewing the Instructions | [Keeping the Instructions clear](#keeping-the-instructions-clear) |
 | Combining and splitting projects | [Combining projects](#combining-projects) |
 | Commands | [Everyday Use](#everyday-use); [Commands](#commands) |
+| Connector Plugins | [Mail from anyone and the Project Owner](#mail-from-anyone-and-the-project-owner); [Plugins and Customizations](#plugins-and-customizations) |
 | Context Management | [Settings](#settings) |
 | Coordinating Agents and the Board | [Coordinating Agents](#coordinating-agents) |
 | Copyright | [Copyright](#copyright) |
@@ -1207,6 +1245,7 @@ Copyright 2026 Kenneth A. Younge. All rights reserved except as expressly licens
 | Logs | [How Axis Works](#how-axis-works) |
 | Long conversations and compaction | [Long conversations and compaction](#long-conversations-and-compaction) |
 | Lookup Subagent | [Subagents](#subagents) |
+| Mail from anyone | [Mail from anyone and the Project Owner](#mail-from-anyone-and-the-project-owner) |
 | Main Agent and the one-Main rule | [Agents and Models](#agents-and-models); [Auxiliary Agents](#auxiliary-agents) |
 | Markdown presentation and table tools | [Integrations](#integrations) |
 | Maximum concurrent sessions | [Settings](#settings) |
@@ -1220,8 +1259,10 @@ Copyright 2026 Kenneth A. Younge. All rights reserved except as expressly licens
 | OpenClaw | [OpenClaw Integration](#openclaw-integration); [Running Axis on OpenClaw](#running-axis-on-openclaw); [How Axis and OpenClaw Fit Together](#how-axis-and-openclaw-fit-together) |
 | OpenClaw security and group chats | [Security and Audit Boundaries](#security-and-audit-boundaries) |
 | OpenClaw setup and hardening | [OpenClaw Setup](#openclaw-setup) |
+| Owner forms on a private route | [Working with Axel](#working-with-axel) |
 | Permissions | [Settings](#settings) |
 | Plan, Tasks and Initiatives | [How Axis Works](#how-axis-works); [Initiatives](#initiatives) |
+| Plugins and Customizations | [Plugins and Customizations](#plugins-and-customizations) |
 | Portability | [Working Across Tools and Machines](#working-across-tools-and-machines); [Portability](#portability) |
 | Principles, Rules, Practices and Resources | [How Axis Works](#how-axis-works) |
 | Private and shared channels | [Assistants and Observers](#assistants-and-observers) |
@@ -1234,6 +1275,7 @@ Copyright 2026 Kenneth A. Younge. All rights reserved except as expressly licens
 | Reminders | [Tips](#tips) |
 | Remote access: disconnecting, interruptions and troubleshooting | [Disconnecting, saving and stopping](#disconnecting-saving-and-stopping); [What can interrupt the work](#what-can-interrupt-the-work); [Optional Mosh and terminal adjustments](#optional-mosh-and-terminal-adjustments); [Troubleshooting](#troubleshooting) |
 | Remote access from a laptop or phone | [Remote access from a laptop or phone](#remote-access-from-a-laptop-or-phone); [Prepare once, at the desktop](#prepare-once-at-the-desktop); [Start the terminal, then reconnect from the laptop](#start-the-terminal-then-reconnect-from-the-laptop); [Connect from the phone](#connect-from-the-phone) |
+| Replies (connector Plugins) | [Mail from anyone and the Project Owner](#mail-from-anyone-and-the-project-owner) |
 | Returning to an old chat | [Returning to an old chat](#returning-to-an-old-chat) |
 | Reviews and status | [Tips](#tips) |
 | Save, resume and shutdown | [Tips](#tips); [What the Commands Do](#what-the-commands-do) |

@@ -11,6 +11,14 @@ User can override or change a setting by:
 
 Agents may propose changes to a Setting, but must apply them only with User permission.
 
+Where a project's choices are kept:
+
+- A value code must obey, from a fixed set, is a Setting in `SETTINGS.md`; a Plugin's values, the assistant's reply choices among them, are in `_Axis/PLUGINS.md` ([Practices > Plugins]).
+- What an agent interprets is the owner's words, in the owner file named for its subject; a change to the programmed behaviour is a Customization in `_Axis/Customizations/` ([Practices > Customizations]).
+- A person's private details and every credential live in `_Axis/Secrets/` and are read by reference.
+- The owner's yes to exact content is an approval record that Main writes with fingerprints.
+- Everything else is a machine record nobody edits. Code reads values and checked data, never a sentence.
+
 Agent can add a new setting for just the current project by asking User for permission and reproducing the exact shape of the existing Settings:
 
 	### {Name}

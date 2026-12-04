@@ -32,7 +32,7 @@ ROLE_TABLE=(
     {'name': 'TeamMember', 'cls': 'delegated', 'token': 'GENERAL', 'carries_blocks': True, 'agent_type': None, 'write_scope': None, 'deny': None, 'file': 'TeamMember'},
     {'name': 'TeamLeader', 'cls': 'delegated', 'token': 'GENERAL', 'carries_blocks': True, 'agent_type': None, 'write_scope': None, 'deny': None, 'file': 'TeamLeader'},
 )
-ROLE_LEDGER={'issuers': ('auxiliary', 'external', 'main', 'worker'), 'submission_schemas': ('axis.external-submission/v1', 'axis.external-submission/v2'), 'proposal_member_subject': 'Subagent: External proposal Team', 'survey_keys': ('fresh_assistant', 'fresh_auxiliary', 'fresh_external', 'fresh_groupagent', 'orphan_subagents'), 'proposal_owners': (('External:', 'external'), ('Auxiliary:', 'auxiliary')), 'log_by': ('Assistant', 'Auxiliary Agent', 'External Agent', 'Group Agent', 'Main Agent'), 'role_aliases': {'external': 'Auxiliary', 'general': 'Worker'}}
+ROLE_LEDGER={'issuers': ('auxiliary', 'external', 'main', 'worker'), 'submission_schemas': ('axis.external-submission/v1', 'axis.external-submission/v2'), 'proposal_member_subject': 'Subagent: External proposal Team', 'survey_keys': ('fresh_assistant', 'fresh_auxiliary', 'fresh_external', 'fresh_groupagent', 'orphan_subagents'), 'proposal_owners': (('External:', 'external'), ('Auxiliary:', 'auxiliary')), 'log_by': ('Assistant', 'Auxiliary Agent', 'External Agent', 'Group Agent', 'Main Agent'), 'role_aliases': {'axel': 'Assistant', 'external': 'Auxiliary', 'general': 'Worker'}}
 # END GENERATED: role-table
 SESSION_ROLES=[r for r in ROLE_TABLE if r['cls']=='session']
 MAIN_SUBJECT=next(r['subject'] for r in SESSION_ROLES if r['exclusive'])
@@ -317,6 +317,13 @@ if role['exclusive']:
             changed=any((root/n).stat().st_mtime>since for n in ('_Instructions/PROJECT.md',lines[3].strip()))
         except OSError:changed=True
         if changed:items.append('the project overlay or its declaration changed since activation: revalidate it under _Axis/Resources/Load-Project-Overlay.md (activate phase) before applying its guidance')
+    # Plugins (_Axis/Practices/Plugins.md): this session's start steps, reported once when done or overdue.
+    if os.path.lexists(root/'_Temp/Plugin-Starts'/f'{o.session}.json'):
+        try:
+            spec=importlib.util.spec_from_file_location('axis_plugins',root/'_Axis/Resources/plugins.py');pl=importlib.util.module_from_spec(spec);spec.loader.exec_module(pl)
+            line=pl.report(root,o.session,mark=not (o.recover or o.check_only))
+            if line:items.append(line)
+        except (Exception,SystemExit):items.append("Plugin start results unreadable; ^plugins shows each Plugin's state")
 # Guidance versioning: name governing files changed since this session's previous turn (never before boot), so
 # version-bound sessions re-read them. A notice only; it changes no lease outcome and hashes nothing.
 if role['version_bound']:

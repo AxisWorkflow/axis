@@ -1,7 +1,9 @@
 # Status
-> **Purpose:** Define `^status`, the daily brief and "what needs me?": quick looks built from the project's records, and how they differ from a Review and the Dashboard.
+> **Purpose:** Give project status, the daily brief and owner decisions from current records.
 
-`^status` answers "where are we?" in one screen; the daily brief says what changed and what only User can do; "what needs me?" lists only the second. Each is built fresh from the project's canonical records, writes no record, and is safe to repeat. Main, an Auxiliary Agent or an Assistant gives them; an Assistant on a shared channel or an Observer gives none, says the project's status is for User's own sessions, and reads nothing to say so. The procedures are `_Axis/Commands/status.md` and `_Axis/Commands/brief.md`.
+`^status` answers "where are we?" in one screen; the daily brief says what changed and what only User can do; "what needs me?" lists only the second. Each reads current records and writes no record. Main, an Auxiliary Agent or an Assistant gives them; an Assistant on a shared channel or an Observer gives none, says the project's status is for User's own sessions, and reads nothing to say so. The procedures are `_Axis/Commands/status.md` and `_Axis/Commands/brief.md`.
+
+For cross-project requests, use [Axel messaging and threads](../Resources/Axel.md#messaging-and-threads).
 
 ## What it shows
 
@@ -39,7 +41,7 @@ Compose the brief first, then create `_Temp/status/brief/{yyyy-mm-dd}` for the l
 
 ### Daily memo
 
-With [Settings > Daily Memo] at `Yes` (missing or malformed means `No`), Main also saves the day's brief as a Memo at its first turn that day once the project is set up, whatever [Settings > Daily Brief] says. A request for the daily memo, in any words or `^brief memo`, always writes it or updates today's. Write it under [Practices > Memos] with Subject `Daily brief {yyyy-mm-dd}`, Status `record` and the brief as its Summary (`--format memo` prints it); one with that Subject, live or archived, means today's is written. An Auxiliary Agent or Assistant sends the request to Main instead. Give one line with its link.
+With [Settings > Daily Memo] at `Yes` (missing or malformed means `No`), Main also saves the day's brief as a Memo at its first turn that day once the project is set up, whatever [Settings > Daily Brief] says. A request for the daily memo, in any words or `^brief memo`, always writes it or updates today's. Write it under [Practices > Memos] with Subject `Daily brief {yyyy-mm-dd}`, Status `record` and the brief as its Executive Summary (`--format memo` prints it); one with that Subject, live or archived, means today's is written. An Auxiliary Agent or Assistant sends the request to Main instead. Give one line with its link.
 
 ## Formats
 

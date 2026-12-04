@@ -296,7 +296,14 @@ def lease(root,session):
     # This one operation lock covers every Main archive writer, including the manual equivalent.
     # It is never reclaimed automatically. On non-atomic storage, require the sole-writer lane.
     flag=Path(root)/'_Axis/Flags/host-storage'
-    atomic=setting(root,'Storage Policy')=='auto' and flag.exists() and read(flag).decode().splitlines()[:2]==['atomic',session]
+    lines=read(flag).decode().splitlines() if flag.exists() else []
+    atomic=False
+    if setting(root,'Storage Policy')=='auto' and len(lines)==2 and lines[0]=='atomic':
+        try:
+            observed=m.parse_stamp(lines[1])
+            atomic=m.parse_stamp(session)<=observed<=dt.datetime.now(dt.timezone.utc)
+        except m.Fault:
+            pass
     if not atomic:
         others=[p for p in (Path(root)/'_Axis/Agents').glob('*.md') if p.stem!=session]
         need(not others,'serialize all writers before archiving on degraded storage')

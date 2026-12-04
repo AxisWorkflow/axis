@@ -55,6 +55,8 @@
       "inbox": "lists the items it sees, writes a Message to Main under [Practices > Messages], and STOPs",
       "memo": "proposes the content to Main through a Message under [Practices > Messages] and STOPs",
       "memos": "lists only, and STOPs",
+      "plugins": "lists only, and STOPs",
+      "customizations": "lists only, and STOPs",
       "merge": "return a proposal to Main",
       "update": "refuse this Command",
       "kill": "refuses this command (Marker surgery is Mutating for that role): say so, Log it, and STOP",

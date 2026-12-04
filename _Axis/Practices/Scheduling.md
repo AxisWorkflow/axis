@@ -19,6 +19,8 @@ Old schedule Notes are migration inputs, not authority: preserve them, map revie
 
 If revision persistence succeeded but its mutable view update failed, inspect the retained linear revision chain and use `recover-revision SCHEDULE_ID REVISION_ID` for the exact accepted tip. Recovery validates source integrity, clears unadmitted candidates and leaves the Schedule paused. Forks, gaps and non-tip selections remain held; never delete history or replay an admitted occurrence to repair a view.
 
+For personal routines and their delivery evidence, follow [Axel delivery and routines](../Resources/Axel.md#delivery-and-routines).
+
 ## Native budgets and scoped capacity
 
 New definitions can supply the same `limits.budget` version 1 policy described in [Resources > Coordination-Manual > Native money/runtime budgets]. The scheduler carries that exact policy and original clock into every admitted occurrence; a new occurrence, definition revision or retry never resets its cumulative account. Native `duration_seconds`, launch/round/reserve estimates and `max_retries` do not create additional budget ceilings. The occurrence/missed-work queue and clock-integrity policies still apply in their own scheduling scope.

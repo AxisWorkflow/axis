@@ -12,9 +12,19 @@ A channel assigned to an Assistant is private or shared, as its row in the chann
 - **Shared:** the row names folders. The User and the participants the User named are on it. Every message gets the participant rights, whoever sent it, because no host tells Axis who sent the current message: the Assistant's own Notes, Ideas and Logs, new files in the channel's folders and requests to Main; no agent or session started, no outbound tool beyond its own chat, reads only in the row's folders and the Axis workflow files. Work that needs the User's full rights happens on the User's private channel.
 - A row that cannot be read, or a missing row, counts as shared wherever the launcher or the hook holds the session; admission refuses it.
 
+A provider calling a conversation a group describes its transport. On an enrolled WhatsApp group, private project permissions require the exact project grant and current provider evidence that the verified owner and Axel alone can read it, that later members cannot see the private history, and that the provider enforces the same audience at delivery. Use the group's own project and return path. A join, reconnect or unknown reader invalidates the prior private context. A separately declared shared surface may then serve only its published folders. If the installed gateway cannot establish those facts, withhold private content and show which check is missing.
+
+## Setting up Axel
+
+Use [the Axel walkthrough](../Commands/axel.md) after project initialization. Use [the OpenClaw walkthrough](../Commands/openclaw.md) before the first external route or unattended wake. Each channel serves only while its connector Plugin is on in `_Axis/PLUGINS.md` (`^plugins`). For conversation capture, threads, delegation, briefs and delivery receipts, follow [Axel service instructions](../Resources/Axel.md).
+
+Main asks “Which project should receive your private messages to Axel?” Record the chosen project's persistent identity with the authorized private account and conversation in the routing configuration. Offer separately bound project groups. Each group identifies its own project by a verified account and conversation identity. A missing or ambiguous binding holds that event for setup.
+
+On first setup, copy `_Axis/Resources/Template-Assistant.md` to `_Instructions/ASSISTANT.md` if absent. Preserve any existing file. With the owner, fill in responsibilities, interaction preferences, follow-through, schedules and the Email, WhatsApp and SMS rules. Before the first external channel, ask the Project Owner at the desk for their email and numbers and write `_Axis/Secrets/Project-Owner.md` ([Practices > OpenClaw > Project channel accounts]). Create each operational Schedule separately and link its identifier. Keep transport credentials and private provider identifiers in their host configuration.
+
 ## Declarations
 
-A declaration is one line in the host's standing configuration, stated in words: `Axis role: {Role}; surface: {name}`. The role is Auxiliary, Assistant or Observer; the older `Group Agent` still reads as an Assistant and is refused on a private channel. The channel name uses letters, digits, `.`, `_` or `-`. A host route, binding, agent name or session ID never declares a role. A terminal declaration needs its `surface:` field.
+A declaration is one line in the host's standing configuration, stated in words: `Axis role: {Role}; surface: {name}`. The role is Auxiliary, Axel (also spelled Assistant) or Observer; the older `Group Agent` still reads as an Assistant and is refused on a private channel. The channel name uses letters, digits, `.`, `_` or `-`. A host route, binding, agent name or session ID never declares a role. A terminal declaration needs its `surface:` field.
 
 Carriers: the `axis` launcher (`axis --role {Role} --surface {name}`), which also sets the role for the helpers and the guardrails hook; a Claude Code appended system prompt; an OpenClaw chat prompt; or another host's standing instructions. A declaration takes effect at the next boot.
 
