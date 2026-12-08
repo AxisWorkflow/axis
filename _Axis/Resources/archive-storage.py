@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Optional archive accelerator. Records stay authoritative; no provider or Git-history mutations."""
-import secrets, threading, time
-import argparse, datetime as dt, hashlib, importlib.util, json, os, re, shutil, stat, subprocess, sys
+import runpy, secrets, threading, time
+from types import SimpleNamespace
+import argparse, datetime as dt, hashlib, importlib.util, json, os, re, shutil, stat, subprocess, sys, tempfile
 from pathlib import Path
 ID = re.compile(r'\d{4}(?:\.\d{2}){5}\.\d{3}Z')
 FAMILIES = ('Tasks','Ideas','Notes','Logs','Snapshots','CX','Audit','Reviews','Status','Supervision','Followups','Reminders','Messages','Teams','Jobs','Schedules')
@@ -10,6 +11,7 @@ LIMIT = 1024 * 1024 * 1024
 INSTRUCTIONS = '_Instructions'
 COORDINATION = ('Messages','Teams','Jobs','Schedules')
 SCAN_LIMIT = 64 * 1024 * 1024
+ROUND_PENDING = '_Temp/archive-round.json'
 SKIP_DIRS = ('Secrets','.git','__pycache__','node_modules')
 
 class Held(ValueError): pass
@@ -102,7 +104,10 @@ def cold_lookup(root,identity):
 
 def protected_temporary(root):
     """Protect exact owned recovery and still-needed staging, including legacy pending transactions."""
-    root=Path(root);out=set()
+    root=Path(root);out={ROUND_PENDING} if (root/ROUND_PENDING).exists() else set()
+    if (root/NOTE_PENDING).exists():out.add(NOTE_PENDING)
+    preparation=round_preparation(root)
+    if preparation:out.add(preparation.relative_to(root).as_posix())
     for family in ('Updates','Merges'):
         base=root/'_Axis'/family
         if not base.exists():continue
@@ -242,7 +247,7 @@ def summarize(items,blocked):
     for hold in blocked:
         reason='named by a keep source' if hold['reason'].startswith('named by ') else hold['reason'];reasons[reason]=reasons.get(reason,0)+1
     # The digest binds an owner's approval to these exact files and bytes.
-    return {'items':len(items),'bytes':sum(i['bytes'] for i in items),'receipts':len(items),'by_family':families,'held_by_reason':reasons,
+    return {'items':len(items),'bytes':sum(i['bytes'] for i in items),'receipts':int(bool(items)),'by_family':families,'held_by_reason':reasons,
             'digest':sha(encode(sorted([i['source'],i['sha256']] for i in items)))}
 
 def inventory(root,level=None,now=None,rule=None):
@@ -290,7 +295,7 @@ def inventory(root,level=None,now=None,rule=None):
             items.append({'source':name,'destination':dest.relative_to(root).as_posix(),'sha256':sha(read(p)),'bytes':p.stat().st_size,'family':family})
     return {'level':level,'items':items,'held':blocked,'protected_temporary':protected_temporary(root),'rule':rule_text(rule),'summary':summarize(items,blocked)}
 
-def lease(root,session):
+def lease(root,session,note=False):
     spec=importlib.util.spec_from_file_location('axis_archive_state',Path(__file__).with_name('startup-state.py'));m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
     io=m.Session(root,session);io.guard();need(io.lease[2],'Main required')
     # This one operation lock covers every Main archive writer, including the manual equivalent.
@@ -307,7 +312,7 @@ def lease(root,session):
     if not atomic:
         others=[p for p in (Path(root)/'_Axis/Agents').glob('*.md') if p.stem!=session]
         need(not others,'serialize all writers before archiving on degraded storage')
-        return io
+        if not note:return io
     lock=local(root,'_Axis/Archive-Operation.lock',True);lock.mkdir()
     owner=secrets.token_hex(24)+'\n'+session+'\n';once(lock/'OWNER',owner.encode());once(lock/'BATCH',b'archiving\n');identity=(lock.stat().st_dev,lock.stat().st_ino)
     old_guard,old_close=io.guard,io.close;stopped=threading.Event();errors=[]
@@ -337,35 +342,200 @@ def persist_level(root,io,level):
     else:text+='\n### Archiving\n\n**Description:** Policy for family-local history and external cold storage; temporary operational cleanup is independent.\n\n**Range:** Never, Default, Aggressive\n\n**Value:** '+value+'\n'
     io.guard(starting=False);p.write_text(text);need(read(p).decode()==text,'setting readback')
 
-def apply_local(root,io,plan):
-    need(plan['level']!='Never' or not plan['items'],'disabled archive');moves=[]
-    # Preflight the whole selection before writing.
-    for item in plan['items']:
-        src=safe(Path(root)/item['source']);dst=safe(Path(root)/item['destination'],True)
-        need(sha(read(src))==item['sha256'] and not dst.exists(),'changed source or occupied archive destination')
-    for item in plan['items']:
-        io.guard(starting=False);src=safe(Path(root)/item['source']);dst=safe(Path(root)/item['destination'],True);need(sha(read(src))==item['sha256'] and not dst.exists(),'archive changed')
-        # The established move receipt makes historical references resolvable.
-        tool=Path(__file__).with_name('record-check.py')
-        reason='Archiving '+plan['level']+' lifecycle policy' if not plan.get('rule') else 'Archiving '+plan['level']+' approved rule: '+plan['rule']
-        subprocess.run([sys.executable,str(tool),'--root',str(root),'record-move','--session',io.sid,'--path',item['source'],'--to',item['destination'],'--reason',reason],check=True,capture_output=True)
-        dst.parent.mkdir(exist_ok=True);os.rename(src,dst);need(sha(read(dst))==item['sha256'] and not src.exists(),'archive move readback');moves.append(item)
-        for index,prefix in ((INSTRUCTIONS+'/TASKS.md','../_Axis/'),('_Axis/SNAPSHOTS.md','')):
-            p=Path(root)/index
-            if not p.exists():continue
-            old=read(p).decode();parts=re.split(r'(?m)(?=^## )',old);needle=']('+prefix+item['source'].removeprefix('_Axis/')+')'
-            removed=[part for part in parts[1:] if needle in part]
-            if removed:
-                need(len(removed)==1,'ambiguous active index entry');new=''.join(part for part in parts if part not in removed)
-                pointer='Archived history: ['+item['family']+'/Archive]('+prefix+item['family']+'/Archive/). Cold bundles are indexed there when present.\n\n'
-                if pointer not in new:
-                    at=new.find('\n## ');at=at if at>=0 else len(new);new=new[:at]+'\n'+pointer+new[at:]
-                io.guard();p.write_text(new)
-        initiative=Path(root)/INSTRUCTIONS/'INITIATIVES.md'
-        if initiative.exists():
-            old=read(initiative).decode();new=old.replace('](../'+item['source']+')','](../'+item['destination']+')')
-            if new!=old:io.guard();initiative.write_text(new)
-    return moves
+def record_checker():
+    # run_path reads the sibling script without writing a bytecode cache during find or locate.
+    return SimpleNamespace(**runpy.run_path(str(Path(__file__).with_name('record-check.py'))))
+
+
+def update_archive_indexes(root,io,items):
+    """Replayable after the last rename, including an interruption during an index update."""
+    def replace(path,old,new):
+        if new==old:return
+        io.guard()
+        with tempfile.NamedTemporaryFile(dir=path.parent,delete=False) as stream:
+            scratch=Path(stream.name)
+            try:
+                stream.write(new.encode());stream.flush();os.fsync(stream.fileno())
+            except BaseException:
+                stream.close();scratch.unlink();raise
+        try:
+            os.chmod(scratch,stat.S_IMODE(path.stat().st_mode))
+            io.guard();need(read(path).decode()==old,'index changed during archive: '+path.name)
+            os.replace(scratch,path)
+        finally:
+            if scratch.exists():scratch.unlink()
+
+    for index,prefix in ((INSTRUCTIONS+'/TASKS.md','../_Axis/'),('_Axis/SNAPSHOTS.md','')):
+        path=Path(root)/index
+        if not path.exists():continue
+        old=read(path).decode();parts=re.split(r'(?m)(?=^## )',old)
+        by_link={']('+prefix+i['source'].removeprefix('_Axis/')+')':i['family'] for i in items}
+        pattern=re.compile('|'.join(map(re.escape,by_link)))
+        kept=parts[:1];seen=set();families=[]
+        for section in parts[1:]:
+            links=set(pattern.findall(section))
+            need(not seen.intersection(links),'ambiguous active index entry');seen.update(links)
+            if not links:kept.append(section)
+            for target in sorted(links):
+                if by_link[target] not in families:families.append(by_link[target])
+        new=''.join(kept)
+        for family in families:
+            pointer='Archived history: ['+family+'/Archive]('+prefix+family+'/Archive/). Cold bundles are indexed there when present.\n\n'
+            if pointer not in new:
+                at=new.find('\n## ');at=at if at>=0 else len(new);new=new[:at]+'\n'+pointer+new[at:]
+        replace(path,old,new)
+    path=Path(root)/INSTRUCTIONS/'INITIATIVES.md'
+    if path.exists():
+        old=read(path).decode()
+        targets={'](../'+i['source']+')':'](../'+i['destination']+')' for i in items}
+        new=re.sub('|'.join(map(re.escape,targets)),lambda m:targets[m[0]],old)
+        replace(path,old,new)
+
+
+def move_list_bytes(items):
+    rows=[[i['source'],i['destination'],i['sha256']] for i in items]
+    return json.dumps(rows,ensure_ascii=False,separators=(',',':')).encode()
+
+
+def round_preparation(root):
+    files=list((root/'_Temp').glob('archive-round-*.prepare'))
+    need(len(files)<=1,'More than one archive round is pending.')
+    return files[0] if files else None
+
+
+def pending_receipt(root,check,pending,preparation):
+    """Read the original selection and find its published Log across a stopped write."""
+    value=None
+    if preparation:
+        raw=read(preparation,8192)
+        need(preparation.name=='archive-round-'+sha(raw)+'.prepare',
+             'The archive selection changed before its receipt Log was checked.')
+        value=json.loads(raw,object_pairs_hook=check._json_unique)
+    log=None
+    if pending.exists():
+        pointer=json.loads(read(pending,8192),object_pairs_hook=check._json_unique)
+        need(isinstance(pointer,dict),'The archive pointer does not identify a receipt Log.')
+        log=pointer.pop('log',None)
+        need(value is None or value==pointer,'The archive pointer differs from the selection for its receipt Log.')
+        value=pointer
+    need(isinstance(value,dict) and isinstance(value.get('list'),str) and check.ROUND_LIST.fullmatch(value['list']),
+         'The archive selection does not identify a list for its receipt Log.')
+    if log is not None:
+        need(isinstance(log,str) and check.MOVE_LOG.fullmatch(log),'The archive pointer has an invalid receipt Log path.')
+        path=local(root,log,True)
+        need(path.is_file() and path.stat().st_size<=8192,'The pending archive has no readable receipt Log.')
+        receipt=check.receipt_data(read(path,8192))
+        need(receipt==value,'The archive pointer differs from its receipt Log.')
+        return receipt,log
+    # A stop just after publishing the Log, or a pointer from the older writer.
+    # Match the list name first so a changed digest can never mint another Log.
+    found=[]
+    for path in check.working_logs(root):
+        file=local(root,path)
+        if file.stat().st_size>8192:continue
+        receipt=check.receipt_data(read(file,8192))
+        if receipt and receipt['kind']=='archive-round' and receipt.get('list')==value['list']:
+            need(receipt==value,'The archive pointer differs from its receipt Log.')
+            found.append(path)
+    need(len(found)<=1,'The archive list has more than one receipt Log.')
+    need(found or not pending.exists(),'The pending archive list has no matching receipt Log.')
+    return value,found[0] if found else None
+
+
+def apply_local(root,io,plan,approved=None,save_level=False):
+    """Publish intent once under the archive lease. Only the live policy inventory may authorize a pending rename."""
+    root=Path(root);check=record_checker();pending=local(root,ROUND_PENDING,True)
+    preparation=round_preparation(root)
+    resuming=pending.exists() or preparation is not None
+    log=None
+    items={i['source']:i for i in plan['items']}
+    need(plan['level']!='Never' or not items,'disabled archive')
+    if items or resuming:check.session_writer(root,io.sid)
+    reason='Archiving '+plan['level']+(' approved rule: '+plan['rule'] if plan.get('rule') else ' lifecycle policy')
+    raw=None
+    if resuming:
+        value,log=pending_receipt(root,check,pending,preparation)
+    else:
+        need(approved is None or approved==plan['summary']['digest'],'plan changed since approval; show the new plan')
+        if not items:
+            if save_level:persist_level(root,io,plan['level'])
+            return []
+        raw=move_list_bytes(plan['items'])
+        value=dict(schema=1,kind='archive-round',reason=reason,
+                   list='_Axis/archive-moves-'+secrets.token_hex(16)+'.json',sha256=sha(raw))
+
+    def list_bytes(rel):
+        nonlocal raw
+        path=local(root,rel,True)
+        if resuming and path.exists():return read(path,check.ROUND_LIMIT)
+        if log:return None
+        # An interrupt before list creation has moved nothing. Recreate only
+        # the exact bytes named by the pending pointer and current inventory.
+        if raw is None:raw=move_list_bytes(plan['items'])
+        return raw
+
+    rows=check.round_rows(value,list_bytes)
+    check.receipt_body(io.sid,value)
+    completed=[];remaining=[];conflicts=[]
+    for src,dst,digest in rows:
+        need(not any(check.foreign_link(root,root/'anchor',p) for p in (src,dst)),'move crosses a project boundary')
+        source=local(root,src,True);target=local(root,dst,True)
+        if resuming and not source.exists() and target.exists() and sha(read(target))==digest:
+            completed.append(dict(source=src,destination=dst,sha256=digest,bytes=target.stat().st_size,family=family_of(src)))
+        elif (src in items and items[src]['destination']==dst and items[src]['sha256']==digest
+              and source.exists() and not target.exists() and sha(read(source))==digest):
+            remaining.append(items[src])
+        else:conflicts.append(src)
+    need(value['reason']==reason,'another archive round is pending: '+value['reason'])
+    if resuming and approved is not None:
+        need(approved==sha(encode(sorted([s,h] for s,_,h in rows))),'pending round differs from the approved plan')
+    need(not conflicts,'archive source changed, is held, or destination occupied: '+', '.join(conflicts))
+    need(not completed or log,'The archive has moved files without its receipt Log.')
+    if save_level:persist_level(root,io,plan['level'])
+    io.guard(starting=False)
+    if not resuming:
+        intent=encode(value)
+        preparation=local(root,'_Temp/archive-round-'+sha(intent)+'.prepare',True)
+        once(preparation,intent)
+    if raw is not None:
+        io.guard(starting=False);once(local(root,value['list'],True),raw)
+    if log is None:
+        io.guard(starting=False);log=check.save_receipt(root,io.sid,value)
+    need(check.receipt_data(read(local(root,log),8192))==value,'The archive selection differs from its receipt Log.')
+    if not pending.exists():
+        io.guard(starting=False);once(pending,encode(dict(value,log=log)))
+    # The durable pair is the authority even for a freshly published round.
+    need(sha(read(local(root,value['list']),check.ROUND_LIMIT))==value['sha256'],
+         'The archive move list differs from its receipt Log.')
+    for item in remaining:
+        io.guard(starting=False);src=local(root,item['source']);dst=local(root,item['destination'],True)
+        need(sha(read(src))==item['sha256'] and not dst.exists(),'archive changed: '+item['source'])
+        dst.parent.mkdir(exist_ok=True);os.rename(src,dst)
+        need(sha(read(dst))==item['sha256'] and not src.exists(),'archive move readback: '+item['destination'])
+        completed.append(item)
+    update_archive_indexes(root,io,completed)
+    io.guard(starting=False)
+    need(pending_receipt(root,check,pending,preparation)==(value,log),'The archive recovery pointer changed.')
+    if preparation:preparation.unlink()
+    pending.unlink()
+    return completed
+
+def round_progress(root):
+    """Read-only evidence when retry is held, including a retained operation lock."""
+    check=record_checker()
+    value,_=pending_receipt(root,check,local(root,ROUND_PENDING,True),round_preparation(root))
+    rows=check.round_rows(value,lambda p:read(local(root,p),check.ROUND_LIMIT))
+    progress={'moved':[],'pending':[],'unverified':[]}
+    for src,dst,digest in rows:
+        state='unverified'
+        try:
+            source=local(root,src,True);target=local(root,dst,True)
+            if not source.exists() and target.is_file() and sha(read(target))==digest:state='moved'
+            elif not target.exists() and source.is_file() and sha(read(source))==digest:state='pending'
+        except (Held,OSError):pass
+        progress[state].append(src)
+    return progress
+
 
 def destination(root):
     name=setting(root,'Cold Storage Location') or 'default'
@@ -660,30 +830,60 @@ def when_of(name):
         except ValueError:return None
     return None
 
-def find(root,words=None,since=None,until=None,families=None,body=False,limit=50):
+def historical_paths(root):
+    check=record_checker();names={}
+    check.reference_history(root,set(),names,lambda rel:check._working_source(root,rel),check.working_logs(root))
+    return names['__history__']
+
+
+def find(root,words=None,since=None,until=None,families=None,body=False,limit=50,history=False):
     """Search the Archive, cold storage and the older places by words, dates or identity; read-only and tolerant."""
     root=safe(root);words=[w.casefold() for w in ' '.join(words or []).split()];low=bound(since,False);high=bound(until,True)
     need(words or low or high,'give words, a date or an identity to find')
     for family in families or []:need(family in FAMILIES or family=='Memos','unknown record family')
     need(type(limit) is int and limit>0,'limit must be a positive number')
-    matches=[];ignored=[];notes=[]
-    def keep(where,path,family,subject_text,text=None,**extra):
+    matches=[];ignored=[];notes=[];old_paths={}
+    if words:
+        for src,dst in historical_paths(root).items():old_paths.setdefault(dst,[]).append(src)
+    obsolete_skipped=0
+    def keep(where,path,family,subject_text,text=None,obsolete=False,external_note=None,**extra):
+        nonlocal obsolete_skipped
         if families and family not in families:return
         when=when_of(path)
         if (low or high) and (when is None or low and when<low or high and when>=high):return
-        hay=(path+' '+(subject_text or '')).casefold()
+        hay=' '.join([path,subject_text or '',*old_paths.get(path,[])]).casefold()
         if not all(w in hay for w in words):
             if text is None or not all(w in text.casefold() for w in words):return
+        if family=='Notes' and not history:
+            if external_note is not None:
+                try:
+                    with safe(external_note).open('rb') as stream:
+                        obsolete=stream.read(11)==b'OBSOLETE - '
+                except (Held,OSError):
+                    ignored.append({'path':path,'reason':'Note subject unavailable'})
+                    return
+            if obsolete is None:
+                ignored.append({'path':path,'reason':'Note subject unavailable'})
+                return
+            if obsolete:
+                obsolete_skipped+=1
+                return
         matches.append(dict(where=where,path=path,family=family,identity=Path(path).stem.split(' - ')[0] if ID.fullmatch(Path(path).stem.split(' - ')[0]) else None,date=when.isoformat() if when else None,subject=subject_text,**extra))
-    def local_file(where,q,family):
+    def local_file(where,q,family,stamped_only=False):
         rel=q.relative_to(root).as_posix();text=None
         try:
-            with safe(q).open('rb') as stream:head=stream.read(4096)
+            with safe(q).open('rb') as stream:
+                head=stream.read(11)
+                if stamped_only and head!=NOTE_PREFIX:return
+                head+=stream.read(4096-len(head))
             if body:
                 if q.stat().st_size<=1024*1024:text=read(q).decode('utf-8','replace')
                 else:ignored.append({'path':rel,'reason':'over 1 MiB: subject searched, body not searched'})
-            keep(where,rel,family,subject(head),text)
+            keep(where,rel,family,subject(head),text,obsolete=head.startswith(b'OBSOLETE - '))
         except (Held,OSError) as e:ignored.append({'path':rel,'reason':str(e) if isinstance(e,Held) else 'unreadable ('+type(e).__name__+')'})
+    if not families or 'Notes' in families:
+        for q in (root/'_Axis/Notes').glob('*.md'):
+            if ID.fullmatch(q.stem):local_file('retired in place',q,'Notes',stamped_only=True)
     for family in (*FAMILIES,'Memos'):
         archive=root/('_Memos' if family=='Memos' else '_Axis/'+family)/'Archive'
         if not archive.is_dir():continue
@@ -702,14 +902,18 @@ def find(root,words=None,since=None,until=None,families=None,body=False,limit=50
         except (Held,ValueError,KeyError) as e:ignored.append({'path':p.relative_to(root).as_posix(),'reason':str(e)});continue
         copied=(p.with_suffix('')/'copied.json').is_file()
         if v.get('layout')=='legacy' and copied:catalogued.update(v['existing_paths'].values())
-        for f in v['files']:keep('cold storage',f['source'],family_of(f['source']),subjects.get(f['source']),bundle=v['id'],state='copied' if copied else 'pending copy',available=configured==v['location'])
+        for f in v['files']:
+            title=subjects.get(f['source'])
+            keep('cold storage',f['source'],family_of(f['source']),title,
+                 obsolete=title.startswith('OBSOLETE - ') if title else None,
+                 bundle=v['id'],state='copied' if copied else 'pending copy',available=configured==v['location'])
     try:external=legacy_root(root)
     except Held:external=None
     if external is not None and not external.is_relative_to(root):
         for q in sorted(external.glob('*/*.md')):
             rel=q.relative_to(external).as_posix()
             if rel in catalogued or q.parts[-2] not in FAMILIES:continue
-            keep('older place: Archive Location','_Axis/Archive/'+rel,q.parts[-2],None)
+            keep('older place: Archive Location','_Axis/Archive/'+rel,q.parts[-2],None,external_note=q)
     if words:
         catalogues=[q for family in FAMILIES for q in [root/'_Axis'/family/'Archive/COLD.md'] if q.is_file()]+[q for q in (root/'_Memos/Archive/COLD.md',root/'_Dev/Evidence/COLD.md') if q.is_file()]
         for q in catalogues:
@@ -718,7 +922,7 @@ def find(root,words=None,since=None,until=None,families=None,body=False,limit=50
             for line in lines:
                 if all(w in line.casefold() for w in words):notes.append({'catalogue':q.relative_to(root).as_posix(),'line':line.strip()[:300],'bundles':sorted(set(ID.findall(line)))})
     matches.sort(key=lambda m:(m['date'] or '',m['path']),reverse=True)
-    return {'total':len(matches),'shown':min(limit,len(matches)),'matches':matches[:limit],'catalogue_notes':notes[:limit],'ignored':ignored[:50],'ignored_count':len(ignored)}
+    return {'obsolete_skipped':obsolete_skipped,'total':len(matches),'shown':min(limit,len(matches)),'matches':matches[:limit],'catalogue_notes':notes[:limit],'ignored':ignored[:50],'ignored_count':len(ignored)}
 
 def cold_reach(root):
     """(logical name, bound folder, None) when cold storage is readable on this computer, else (None, None, reason)."""
@@ -739,6 +943,7 @@ def locate(root,identity,verify=False):
         except (Held,OSError) as e:places.append({'where':where,'path':rel,'reachable':False,'reason':str(e)})
     def kind(rel):
         return 'older place: _Axis/Archive' if rel.startswith('_Axis/Archive/') else 'archive' if '/Archive/' in '/'+rel else 'live'
+    alias=None
     if ID.fullmatch(identity):
         for family in FAMILIES:
             for rel in ('_Axis/'+family+'/'+identity+'.md','_Axis/'+family+'/Archive/'+identity+'.md','_Axis/Archive/'+family+'/'+identity+'.md'):here(kind(rel),root/rel)
@@ -746,7 +951,11 @@ def locate(root,identity,verify=False):
             if (root/folder).is_dir():
                 for q in sorted((root/folder).glob(identity+' - *.md')):here(kind(folder+'/'),q)
     else:
-        try:here(kind(relative(identity)),root/identity)
+        try:
+            here(kind(relative(identity)),root/identity)
+            if not places:
+                alias=historical_paths(root).get(identity)
+                if alias:here(kind(alias),root/alias)
         except Held:pass
     name,base,unreachable=cold_reach(root);folder=root/'_Axis/ColdStorage';ignored=[]
     for p in (sorted(folder.glob('*.md')) if folder.is_dir() else []):
@@ -755,7 +964,7 @@ def locate(root,identity,verify=False):
         copied=(p.with_suffix('')/'copied.json').is_file()
         if v.get('layout')=='legacy' and copied:cataloged.update(v['existing_paths'].values())
         for f in v['files']:
-            if identity not in (f['record_id'],f['source']):continue
+            if identity not in (f['record_id'],f['source']) and alias!=f['source']:continue
             item={'where':'cold storage','bundle':v['id'],'card':p.relative_to(root).as_posix(),'source':f['source'],'subject':subjects.get(f['source']),'bytes':f['bytes'],'sha256':f['sha256'],
                   'location':v['location'],'state':'retired' if (p.with_suffix('')/'retired.json').is_file() else 'copied' if copied else 'pending copy','reachable':False}
             try:
@@ -781,34 +990,390 @@ def locate(root,identity,verify=False):
     return {'status':'located' if places else 'not found','id':identity,'places':places,'ignored':ignored[:50],
             'read':'Read in place and change nothing. A path on this computer is for this terminal only: never write it into a record, report or tracked file.'}
 
+NOTE_PREFIX = b'OBSOLETE - '
+NOTE_PENDING = '_Temp/note-operation.json'
+
+
+def note_lf_path(check, root, path):
+    """Use the project's LF representation only for a Note explicitly marked as LF text."""
+    if not (root / '.git').exists() or not check.exact_repo(root):
+        return False
+    attrs = check.git(root, 'check-attr', '-z', 'text', 'eol', '--', path)
+    return attrs == f'{path}\0text\0set\0{path}\0eol\0lf\0'.encode()
+
+
+def note_stamp(original, subject, detail, width=80):
+    header = re.match(rb'([^\r\n]+)(\r?\n)(\r?\n)', original)
+    need(header and header[1].decode() == subject and not original.startswith(NOTE_PREFIX),
+         'expected a live Note subject followed by a blank line')
+    title = (NOTE_PREFIX.decode() + subject)[:width].encode()
+    return title + header[2] + header[3] + detail.encode() + header[3] * 2 + original[header.end():]
+
+
+def note_unstamp(stamped, meta):
+    header = re.match(rb'([^\r\n]+)(\r?\n)(\r?\n)([^\r\n]+)\3\3', stamped)
+    title = (NOTE_PREFIX.decode() + meta['subject'])[:meta.get('width', 80)].encode()
+    need(header and header[1] == title and header[4] == meta['detail'].encode(),
+         'retirement header differs from its receipt')
+    original = meta['subject'].encode() + header[2] + header[3] + stamped[header.end():]
+    need(sha(original) == meta['original_sha256'], 'restored Note differs from the original')
+    return original
+
+
+def note_links(check, root, live, data):
+    """Deepest destinations first so moving one never changes the meaning of another."""
+    targets = {m[1] for m in check.LINK.finditer(data.decode())}
+    links = []
+    for old in sorted(targets, key=lambda s: (-s.count('/'), s)):
+        if not check.same_target(live, old, '../' + old) or not check.link_occurs(data, old):
+            continue
+        need(not check.foreign_link(root, root/live, old), 'link crosses a project boundary')
+        links.append(old)
+    return links
+
+
+def note_rebase(check, data, links, reverse=False):
+    corrections = []
+    for link in reversed(links) if reverse else links:
+        old, new = (('../' + link, link) if reverse else (link, '../' + link))
+        need(not check.link_occurs(data, new), 'ambiguous link destination')
+        after, count = check.replace_link(data, old, new)
+        corrections.append((old, new, count, sha(data), sha(after)))
+        data = after
+    return data, corrections
+
+
+def prepare_retirement(check, root, live, original, reason, replacement, moved):
+    subject = original.split(b'\n', 1)[0].rstrip(b'\r').decode()
+    detail = 'obsolete: ' + dt.datetime.now(dt.timezone.utc).date().isoformat() + '; ' + reason
+    if replacement:
+        detail += '; replaced by Note ' + replacement
+    width = 80
+    while True:
+        stamped = note_stamp(original, subject, detail, width)
+        links = note_links(check, root, live, stamped) if moved else []
+        need(not links or not check.protected_coordination_detail(live, original), 'protected link evidence')
+        retired, _ = note_rebase(check, stamped, links)
+        extra = len(retired.splitlines()[0].decode()) - 80
+        if extra <= 0:
+            return dict(subject=subject, detail=detail, links=links, moved=moved, width=width,
+                        original_sha256=sha(original), retired_sha256=sha(retired))
+        # Keep the prefix and count any longer destination in the 80-character header.
+        width -= extra
+
+
+def retirement_receipt(check, logs, live, archive, stamped, moved):
+    """Bind the clipped subject and both byte hashes to this Note and, for a move, its Reference move."""
+    ident = Path(live).stem
+    digest = sha(stamped)
+    titles = ('Note retirement receipt: ' + ident + '\n', 'Note retired: ' + ident + '\n')
+    matches = []
+    moves = []
+    for body in logs.values():
+        if body.startswith(titles) and '\nreceipt: ' in body:
+            value = json.loads(body.split('\nreceipt: ', 1)[1])
+            need(isinstance(value, dict), 'invalid Note retirement receipt')
+            if value.get('retired_sha256') == digest and value.get('moved') == moved:
+                matches.append(value)
+        if moved and body.startswith('Reference move\n'):
+            row = check.receipt_data(body.encode())
+            if row and (row.get('source'), row.get('target'), row.get('sha256')) == (live, archive, digest):
+                moves.append(row['reason'])
+    if not matches and moved:
+        # The earlier hand-written receipt kept the entire subject in its move reason.
+        header = re.match(rb'[^\r\n]+\r?\n\r?\n(obsolete: [^\r\n]+)\r?\n\r?\n', stamped)
+        legacy = 'Retired Note. Original subject: '
+        for subject in {reason[len(legacy):] for reason in moves if reason.startswith(legacy)}:
+            if not header:
+                continue
+            for body in logs.values():
+                if ident not in body or body.startswith('Reference move\n'):
+                    continue
+                for original_sha in re.findall(r'(?i)original[- ]sha-?256:\s*([0-9a-f]{64})\b', body):
+                    meta = dict(subject=subject, detail=header[1].decode(), links=[], moved=True,
+                                original_sha256=original_sha.lower(), retired_sha256=digest)
+                    try:note_unstamp(stamped, meta)
+                    except Held:continue
+                    matches.append(meta)
+    if not matches:
+        return None
+    need(all(r == matches[0] for r in matches), 'missing or conflicting retirement receipt')
+    meta = matches[0]
+    if moved:
+        need(any(reason.endswith('. Original subject: ' + meta['subject']) for reason in moves),
+             'retired Note has no matching move receipt')
+    return meta
+
+
+def prepare_restoration(check, logs, live, archive, moved, working, stored, lf):
+    # Older receipts hashed working bytes. After an LF checkout their CRLF
+    # spelling can supply proof only if both retirement hashes still verify.
+    spellings = [stored, working, stored.replace(b'\n', b'\r\n')] if lf else [stored]
+    result = None
+    for stamped in dict.fromkeys(spellings):
+        meta = retirement_receipt(check, logs, live, archive, stamped, moved)
+        if meta is None:
+            continue
+        unrebased, _ = note_rebase(check, stamped, meta['links'], reverse=True)
+        original = note_unstamp(unrebased, meta)
+        if stamped != stored:
+            original = original.replace(b'\r\n', b'\n')
+            meta = dict(meta, original_sha256=sha(original), retired_sha256=sha(stored))
+        need(result is None or result == (original, meta), 'missing or conflicting retirement receipt')
+        result = original, meta
+    need(result is not None, 'missing or conflicting retirement receipt')
+    return result
+
+
+def note_install(io, path, before, after):
+    if before == after:
+        return
+    scratch = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+            scratch = Path(stream.name)
+            stream.write(after)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chmod(scratch, stat.S_IMODE(path.stat().st_mode))
+        io.guard()
+        need(read(path) == before, 'Note changed during operation')
+        os.replace(scratch, path)
+        need(read(path) == after, 'Note readback mismatch')
+    finally:
+        if scratch is not None and scratch.exists():
+            scratch.unlink()
+
+
+def note_operation(root, io, action, ident, reason, replacement):
+    check = record_checker()
+    need(isinstance(ident, str) and check.valid(ident + '.md'), 'give one dated Note identifier')
+    retiring = action == 'note-retire'
+    need(not retiring or reason and reason.strip() and reason.splitlines() == [reason]
+         and not any(ord(c) < 32 for c in reason), 'give a retirement reason on one line')
+    need(retiring or not (reason or replacement), 'note-restore takes only the Note identifier')
+    live = '_Axis/Notes/' + ident + '.md'
+    archive = '_Axis/Notes/Archive/' + ident + '.md'
+    pending = local(root, NOTE_PENDING, True)
+    need(not (root / ROUND_PENDING).exists(), 'an archive round is pending')
+    holds = dependency_holds(root)
+    need(not any(held(path, holds) for path in (live, archive)), 'a local dependency holds this Note')
+    lp, ap = local(root, live, True), local(root, archive, True)
+    need(not (lp.exists() and ap.exists()), 'both live and archived Note paths are occupied')
+    if replacement:
+        need(check.valid(replacement + '.md') and replacement != ident, 'invalid replacement Note')
+        other = read(local(root, '_Axis/Notes/' + replacement + '.md'))
+        need(other and not other.startswith(NOTE_PREFIX), 'replacement must be a live Note')
+    source, dest = (live, archive) if retiring else (archive, live)
+    request = [action, ident, reason, replacement]
+    logs = {}
+    for rel in check.working_logs(root):
+        with os.fdopen(io.open_existing(rel), 'rb') as stream:
+            title = stream.readline(256)
+            if title.startswith((b'Reference move', b'Identifier correction: ', b'Note retir', b'Note restor',
+                                 b'Retired Note')):
+                body = (title + stream.read(65536)).decode('utf-8', 'replace').replace('\r\n', '\n')
+                if ident in body:
+                    logs[rel] = body
+
+    moves = {}
+    for rel, body in logs.items():
+        row = check.receipt_data(body.encode())
+        if row and (row.get('kind'), row.get('source'), row.get('target')) == ('move', source, dest):
+            moves[rel] = row
+
+    if pending.exists():
+        plan = json.loads(read(pending))
+        need(plan['request'] == request, 'another Note operation is pending')
+        meta = plan['receipt']
+        original = plan['original'].encode()
+    else:
+        moved = policy(root) != 'Never' if retiring else ap.exists()
+        working = read(lp if retiring or not moved else ap)
+        lf = note_lf_path(check, root, archive if moved else live)
+        source_bytes = working.replace(b'\r\n', b'\n') if lf else working
+        if retiring:
+            original = source_bytes
+            meta = prepare_retirement(check, root, live, original, reason, replacement, moved)
+        else:
+            original, meta = prepare_restoration(check, logs, live, archive, moved, working, source_bytes, lf)
+        plan = dict(request=request, original=original.decode(), receipt=meta, token=secrets.token_hex(16),
+                    previous_moves=[Path(rel).name for rel in moves])
+        if working != source_bytes:
+            plan['working_sha256'] = sha(working)
+        if not retiring and moved and (root/'.git').exists():
+            need(check.exact_repo(root), 'Git unavailable for the archive checkpoint')
+            head = check.git(root, 'show', 'HEAD:' + archive)
+            if head is not None:
+                need(head == source_bytes and check.git(root, 'diff', '--cached', '--name-only', '-z') == b'',
+                     'checkpoint needs the committed archived bytes and a clean staging area')
+                plan['stage_move'] = True
+            else:
+                need(check.git(root, 'ls-files', '--', archive) == b'', 'checkpoint the archived Note before retrieval')
+        io.guard()
+        once(pending, encode(plan))
+
+    moved = meta['moved']
+    need(not retiring or not moved or policy(root) != 'Never', 'Archiving Never holds the pending move')
+    stamped = note_stamp(original, meta['subject'], meta['detail'], meta.get('width', 80))
+    retired, edits = note_rebase(check, stamped, meta['links'])
+    if not retiring:
+        restored_stamp, edits = note_rebase(check, retired, meta['links'], reverse=True)
+        need(restored_stamp == stamped, 'reverse link corrections differ from the original')
+    need(sha(original) == meta['original_sha256'] and sha(retired) == meta['retired_sha256'],
+         'Note recovery bytes differ from the receipt')
+    token = plan['token']
+    def record(title, body):
+        text = title + '\n\nby: Main Agent\noperation: ' + token + '\n' + body + '\n'
+        for rel, existing in logs.items():
+            if existing == text:
+                return rel
+        io.guard()
+        _, rel = io.record('Logs', lambda _: text)
+        logs[rel] = text
+        return rel
+
+    audit = []
+    for old, new, count, before, after in edits:
+        evidence = (f'correction-path: {dest}\ncorrection-old: {old}\ncorrection-new: {new}\n'
+                    f'correction-mode: link\noccurrences: {count}\nbefore-sha256: {before}\nafter-sha256: {after}\n'
+                    f'target evidence: same project path before and after the move\n'
+                    f'authorization: Main under the Notes practice\nrollback: {source}')
+        audit.append(record('Identifier correction: ' + dest, evidence))
+    # Escape a Markdown link opener inside JSON strings so the metadata never links from a Log.
+    payload = json.dumps(meta, sort_keys=True).replace('](', r']\u0028')
+    if not moved:
+        title = 'Note retirement receipt: ' if retiring else 'Note restoration receipt: '
+        record(title + ident, 'receipt: ' + payload)
+    src, dst = (lp, ap) if retiring else (ap, lp)
+    if 'working_sha256' in plan:
+        # Install the exact bytes the move receipt will hash. A retry may
+        # already have installed them or moved the Note.
+        path = src if moved else lp
+        if path.exists():
+            current = read(path)
+            if sha(current) == plan['working_sha256']:
+                before = original if retiring else retired
+                need(current.replace(b'\r\n', b'\n') == before, 'Note recovery bytes differ from the receipt')
+                note_install(io, path, current, retired)
+    if moved:
+        reason_text = 'Retired Note. Original subject: ' + meta['subject'] if retiring else 'Retrieve retired Note'
+        if src.exists():
+            need(not dst.exists(), 'Note destination occupied')
+            current = read(src)
+            if retiring and current == original:
+                note_install(io, src, original, retired)
+            need(read(src) == retired, 'Note differs from retirement receipt')
+        proofs = [rel for rel, row in moves.items() if Path(rel).name not in plan['previous_moves']
+                  and row.get('reason') == reason_text and row.get('sha256') == sha(retired)]
+        need(len(proofs) <= 1, 'multiple move receipts for the pending Note')
+        if not proofs:
+            need(src.exists(), 'move has no receipt')
+            io.guard()
+            proofs = [check.move_receipt(root, io.sid, source, dest, reason_text)]
+        proof = check.receipt_data(read(local(root, proofs[0])))
+        need((proof['source'], proof['target'], proof['sha256']) == (source, dest, sha(retired)),
+             'move receipt mismatch')
+        if src.exists():
+            io.guard()
+            need(not dst.exists() and read(src) == retired, 'Note move precondition changed')
+            dst.parent.mkdir(exist_ok=True)
+            os.rename(src, dst)
+        need(not src.exists() and read(dst) in ((retired,) if retiring else (retired, stamped, original)),
+             'Note move readback mismatch')
+        if not retiring and read(lp) == retired:
+            note_install(io, lp, retired, stamped)
+        if plan.get('stage_move'):
+            # Pin the intermediate tree in Git's index. The caller commits through the normal
+            # checkpoint practice. The working Note can now receive its original header.
+            stage_paths = [source, dest, *proofs, *audit]
+            changed = check.git(root, 'diff', '--cached', '--no-renames', '--name-only', '-z')
+            need(changed is not None and set(os.fsdecode(changed).split('\0')) <= set(stage_paths) | {''},
+                 'unrelated staged changes hold the retrieval checkpoint')
+            if check.git(root, 'show', ':' + dest) != stamped:
+                io.guard()
+                need(read(lp) == stamped and check.git(root, 'add', '-A', '--', *stage_paths) is not None,
+                     'could not stage the retrieval move')
+            need(check.git(root, 'show', ':' + dest) == stamped and check.git(root, 'show', ':' + source) is None,
+                 'staged Note differs from the move')
+            code, lines = check.gate(root)
+            need(not code, 'retrieval checkpoint: ' + ' | '.join(lines))
+    if not retiring or not moved:
+        before, after = (original, stamped) if retiring else (stamped, original)
+        if read(lp) != after:
+            note_install(io, lp, before, after)
+    target = ap if moved and retiring else lp
+    need(read(target) == (retired if retiring else original), 'final Note readback mismatch')
+    result = ('Retired Note ' + ident + ': ' + reason if retiring else 'Restored Note ' + ident + '.')
+    verified = ('verified: ' + target.relative_to(root).as_posix() + '\n' + meta['detail'].replace('](', '] (') +
+                '\noriginal-sha256: ' + meta['original_sha256'])
+    if retiring and moved:
+        verified += '\nreceipt: ' + payload
+    record(('Note retired: ' if retiring else 'Note restored: ') + ident, verified)
+    io.guard()
+    need(json.loads(read(pending)) == plan, 'Note recovery changed')
+    pending.unlink()
+    if plan.get('stage_move'):
+        result += ' Commit the staged move before staging the restored Note and its Log.'
+    return result
+
+
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--root',required=True);p.add_argument('--session');p.add_argument('action',choices=('plan','run','export','retire-cold','retrieve','protected','catalog-legacy','state','find','locate'));p.add_argument('--level');p.add_argument('--dry-run',action='store_true');p.add_argument('--path',action='append');p.add_argument('--id');p.add_argument('--selection');p.add_argument('--verify',action='store_true')
+    p=argparse.ArgumentParser();p.add_argument('--root',required=True);p.add_argument('--session');p.add_argument('action',choices=('plan','run','export','retire-cold','retrieve','protected','catalog-legacy','state','find','locate','note-retire','note-restore'));p.add_argument('--level');p.add_argument('--dry-run',action='store_true');p.add_argument('--path',action='append');p.add_argument('--id');p.add_argument('--selection');p.add_argument('--verify',action='store_true')
+    p.add_argument('--reason');p.add_argument('--replacement')
     p.add_argument('--before');p.add_argument('--family',action='append');p.add_argument('--unnamed',action='store_true');p.add_argument('--keep-named-in',action='append')
+    p.add_argument('--history',action='store_true',help='include obsolete Notes in find results')
     p.add_argument('--text',action='append');p.add_argument('--since');p.add_argument('--until');p.add_argument('--body',action='store_true');p.add_argument('--limit',type=int,default=50);p.add_argument('--approved');a=p.parse_args();root=safe(a.root)
+    note = a.action in ('note-retire', 'note-restore')
+    need(not (a.reason or a.replacement) or note, 'reason and replacement are for Notes')
     if a.level:policy(root,a.level)
     terms=a.before is not None or a.unnamed or a.keep_named_in
     need(not terms or a.action in ('plan','run'),'rule terms are for plan/run')
     need(a.approved is None or a.action=='run' and not a.dry_run and re.fullmatch('[0-9a-f]{64}',a.approved),'--approved takes the digest of the plan shown, for run')
     need(not a.family or a.action in ('plan','run','find'),'--family is for plan/run/find')
-    need(not (a.text or a.since or a.until or a.body) or a.action=='find','search terms are for find')
+    need(not (a.text or a.since or a.until or a.body or a.history) or a.action=='find','search terms are for find')
     need(not a.verify or a.action=='locate','--verify is for locate')
     need(a.action!='locate' or a.id and not (a.dry_run or a.level or a.path or a.selection),'locate takes --id with an identity or path, and --verify')
     rule=rule_terms(root,a.before,a.family,a.unnamed,a.keep_named_in) if a.action in ('plan','run') else None
+    if note:
+        need(a.session and not (a.dry_run or a.level or a.path or a.selection), 'give a Main session and Note identifier')
+        if not hasattr(os, 'O_NOFOLLOW'):
+            raise Held('session writer unavailable on this host; use the file-tools procedure in Practices/Notes.md')
+        try:
+            io = lease(root, a.session, note=True)
+            try:result = note_operation(root, io, a.action, a.id, a.reason, a.replacement)
+            finally:io.close()
+        except Exception as error:
+            if not hasattr(error, 'code'):raise
+            raise Held(str(error)) from error
+        print(result)
+        return 0
     if a.action=='protected':result={'protected':protected_temporary(root)}
     elif a.action=='state':result=state(root)
-    elif a.action=='find':result=find(root,a.text,a.since,a.until,a.family,a.body,a.limit)
+    elif a.action=='find':
+        result=find(root,a.text,a.since,a.until,a.family,a.body,a.limit,a.history)
+        print(f"Obsolete Note hits dropped: {result['obsolete_skipped']}",file=sys.stderr)
     elif a.action=='locate':result=locate(root,a.id,a.verify)
     elif a.action=='plan' or a.dry_run:
         need(a.action in ('plan','run'),'dry-run is available for plan/run');result=inventory(root,a.level,rule=rule)
+    elif a.action=='run':
+        need(a.session,'Main session required')
+        try:
+            io=lease(root,a.session)
+            try:
+                result=inventory(root,a.level,rule=rule)
+                result['moved']=apply_local(root,io,result,a.approved,bool(a.level))
+            finally:io.close()
+        except Exception as error:
+            if not (root/ROUND_PENDING).exists() and not round_preparation(root):raise
+            result={'status':'held','reason':str(error)}
+            try:result.update(round_progress(root))
+            except (ValueError,OSError) as observation:result['progress_error']=str(observation)
+            print(json.dumps(result,sort_keys=True));return 2
     else:
         need(a.session,'Main session required');io=lease(root,a.session)
         try:
-            if a.action=='run':
-                result=inventory(root,a.level,rule=rule)
-                need(a.approved is None or result['summary']['digest']==a.approved,'plan changed since approval; show the new plan')
-                if a.level:persist_level(root,io,a.level)
-                result['moved']=apply_local(root,io,result)
-            elif a.action=='export':result=export(root,io,a.path or [],a.id,json.loads(read(local(root,a.selection))) if a.selection else {})
+            if a.action=='export':result=export(root,io,a.path or [],a.id,json.loads(read(local(root,a.selection))) if a.selection else {})
             elif a.action=='catalog-legacy':result=catalog_legacy(root,io,a.path or [],a.id)
             elif a.action=='retire-cold':result=retire(root,io,a.id)
             else:result=retrieve(root,io,a.id)

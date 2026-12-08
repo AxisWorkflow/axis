@@ -9,7 +9,7 @@ When checked tools are in use, load `_Axis/Resources/Checked-Completion.md` for 
 
 3. **Clear Temp scratch.** List your own scratch files in `_Temp/`, except the brief's day files in `_Temp/status/brief/`, which `^fix refresh` prunes, and confirm deletions with User (if blocked, follow [Rules > HostAndMeta > Deletion Fallback]). Anything User may still want belongs in a Project Subfolder - offer to move it. Never silently delete a User-managed working file.
 
-4. **Archive Note overflow.** If Notes exceed [Settings > Max Notes], retain the most recent active Notes and move the oldest excess under [Practices > Archiving > Automatic Note Overflow].
+4. **Archive Note overflow.** If live Notes exceed [Settings > Max Notes], follow [Practices > Archiving > Automatic Note Overflow].
 
 5. **Update Mindset.** If the provenance stamp at the end of `_Instructions/MINDSET.md` no longer matches the Mindset Settings in `_Instructions/SETTINGS.md` (or the stamp is missing), run `_Axis/Resources/Draft-Mindset.md` to regenerate it.
 

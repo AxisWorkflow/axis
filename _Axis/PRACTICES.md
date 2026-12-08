@@ -97,7 +97,7 @@ Read before the matching action.
   *Load for setup or method changes.*
 
 - [Practices > Notes] - Writing, renewing, and archiving Notes.
-  *Load for `^note`, `^notes`, renewal, or selecting a Note for Archive.*
+  *Load for `^note`, `^notes`, renewing, retiring, restoring, or selecting a Note for Archive.*
 
 - [Practices > Trash] - Stage deletions in `_Trash/`; sweeps empty it.
   *Load before deleting a file or when a host blocks deletion.*

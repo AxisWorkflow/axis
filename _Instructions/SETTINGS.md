@@ -73,9 +73,17 @@
 
 ### Max Notes
 
-**Description:** The number of active Notes kept in `_Axis/Notes/` (set a lower threshold for greater efficiency). When there are more, the oldest move unchanged to the Archive; Notes are never deleted.
+**Description:** The number of live Notes to keep. Archive the oldest excess under [Practices > Archiving > Automatic Note Overflow].
 
 **Range:** 0 to 100,000
+
+**Value:** 5000
+
+### Startup Note Subjects
+
+**Description:** Read this many newest live Note subjects at startup. Use 250 if missing or malformed. Cap either number at Max Notes. Search older live Notes as needed.
+
+**Range:** 0 to Max Notes
 
 **Value:** 250
 
@@ -89,7 +97,7 @@
 
 ### Archiving
 
-**Description:** How soon finished records move into the Archive (each family's `Archive/` folder) and from there into cold storage. `Never` stops every history move, including overflow and terminal self-archiving, but does not keep completed recovery or regenerable scratch output. `^archive` can also run one round by a rule User approves. Ages and holds: [Practices > Archiving].
+**Description:** How soon finished records move into the Archive (each family's `Archive/` folder) and from there into cold storage. `Never` stops retention moves, including overflow and terminal self-archiving, but does not keep completed recovery or regenerable scratch output. `^archive` can also run one round by a rule User approves. Ages and holds: [Practices > Archiving].
 
 **Range:** Never, Default, Aggressive
 
@@ -121,7 +129,7 @@
 
 ### Tracking
 
-**Description:** Activity tracking writes append-only lines to `_Axis/Tracking/{Session ID}.md` - the live channel where each Agent says what it intends, is doing, asks and finished, which every Agent, `^board`, `^audit` and the Dashboard read (see [Practices > Tracking]). Levels: `off` = never write; `commands` = session start, INTENT and DONE for each Command that changes something and each Subagent spawn and return, plus every ASK and REPLY; `writes` = `commands` plus INTENT and DONE for each unit of work that writes a shared file, with STATUS at milestones; `verbose` = `writes` plus step-level STATUS inside long protocols. Standard-capability Subagents track at `writes` and above; Local delegations never track (Main writes their INTENT and DONE lines instead).
+**Description:** Activity tracking writes append-only lines to `_Axis/Tracking/{Session ID}.md` - the live channel where each Agent says what it intends, is doing, asks and finished, which every Agent, `^track`, `^audit` and the Dashboard read (see [Practices > Tracking]). Levels: `off` = never write; `commands` = session start, INTENT and DONE for each Command that changes something and each Subagent spawn and return, plus every ASK and REPLY; `writes` = `commands` plus INTENT and DONE for each unit of work that writes a shared file, with STATUS at milestones; `verbose` = `writes` plus step-level STATUS inside long protocols. Standard-capability Subagents track at `writes` and above; Local delegations never track (Main writes their INTENT and DONE lines instead).
 
 **Range:** `off`, `commands`, `writes`, `verbose`
 

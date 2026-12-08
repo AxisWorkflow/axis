@@ -103,7 +103,7 @@ These triggers have the standing of the PRACTICES index, and these rules of the 
   *Load when User asks to set up a text messaging channel with WhatsApp.*
 
 - Destination Main recovers unfinished merges before other work.
-- Main requires standard capability; small models are bounded Subagents only.
+- Main needs medium effort or higher and a model outside the small-model list.
 - Every `^save` assesses portability; every `^resume` revalidates it.
 - Git sends on `^save` and receives on `^resume`; divergence stops.
 - Never hand-edit [Mindset]; regenerate it when its source Settings change.

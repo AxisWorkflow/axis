@@ -7,6 +7,6 @@
 
 3. Save the Note as `_Axis/Notes/{yyyy.mm.dd.hh.mm.ss.xxxZ}.md`.
 
-4. Consider the new Note in the context of the project (see [Practices > Notes]): if it implies something important, surface that with User and suggest how to incorporate it.
+4. Consider the new Note in the context of the project (see [Practices > Notes]): if it plainly contradicts an older Note, handle that Note under [Practices > Notes > Retiring a Note]. Surface any other important implication with User.
 
-5. If the active count now exceeds [Settings > Max Notes], an Auxiliary Agent writes a Message for Main to review overflow, as does an Assistant on any channel ([Practices > Messages]); it reports the saved Note and STOPs without moving any record. Main alone follows [Practices > Archiving > Automatic Note Overflow]. If any Note moves, tell User and Log one Event listing the paths and verification result. STOP.
+5. If the active count now exceeds [Settings > Max Notes], an Auxiliary Agent writes a Message for Main to review overflow, as does an Assistant on any channel ([Practices > Messages]); it reports the saved Note and STOPs without moving any record. Main alone follows [Practices > Archiving > Automatic Note Overflow]. If overflow moves Notes, tell User and Log one Event listing the paths and verification result. STOP.

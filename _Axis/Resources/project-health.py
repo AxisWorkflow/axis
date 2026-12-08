@@ -120,6 +120,7 @@ class Health:
         self.protected_skipped = 0
         self.symlinks = 0
         self.legacy_root = None        # the older Archive Location outside the project; never printed
+        self.live_notes = None
         self.legacy_unreachable = False
 
     # -- paths ------------------------------------------------------------------------------
@@ -235,6 +236,11 @@ class Health:
             v = re.search(r'^\*\*Value:\*\*\s*(.*?)\s*$', m.group(2), re.M)
             if v:
                 values[m.group(1).strip()] = v.group(1).strip()
+        # Ambiguous Note settings use the same fallback as the startup survey.
+        for name in ('Max Notes', 'Startup Note Subjects'):
+            sections = re.findall(r'^### ' + name + r'[ \t]*\n(.*?)(?=^##+ |\Z)', text, re.M | re.S)
+            fields = re.findall(r'^\*\*Value:\*\*[ \t]*([^\n]*)$', sections[0], re.M) if len(sections) == 1 else []
+            values[name] = fields[0].strip() if len(fields) == 1 else ''
         return values
 
     # -- text measures ----------------------------------------------------------------------
@@ -324,7 +330,34 @@ class Health:
         rel = '/'.join(parts)
         return rel if self.plain(rel) else None
 
-    def start_read(self):
+    def note_files(self, folder):
+        if not self.is_dir('_Axis') or not self.is_dir('_Axis/Notes') or not self.is_dir(folder):
+            return []
+        return [n for n in self.listdir(folder) or [] if RECORD_RE.fullmatch(n) and self.is_file(folder + '/' + n)]
+
+    def notes_in_live_folder(self):
+        if self.live_notes is None:
+            names, obsolete = [], 0
+            for name in self.note_files('_Axis/Notes'):
+                prefix = self.read('_Axis/Notes/' + name, 11)
+                if prefix == 'OBSOLETE - ':
+                    obsolete += 1
+                elif prefix is not None:
+                    names.append(name)
+            self.live_notes = names, obsolete
+        return self.live_notes
+
+    @staticmethod
+    def note_number(settings, name, default=None):
+        value = settings.get(name, '')
+        if re.fullmatch(r'[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+', value):
+            digits = value.replace(',', '').lstrip('0') or '0'
+            number = int(digits) if len(digits) <= 6 else 100001
+            if name == 'Startup Note Subjects' or number <= 100000:
+                return number
+        return default
+
+    def start_read(self, settings):
         groups = {'axis': [], 'instructions': [], 'records': [], 'named': []}
         seen = set()
 
@@ -354,13 +387,18 @@ class Health:
                     add('instructions', self.folder + '/' + name)
         if self.is_file('_Axis/SNAPSHOTS.md'):
             add('records', '_Axis/SNAPSHOTS.md', 'the whole index; startup reads its newest entries')
-        notes = [n for n in (self.listdir('_Axis/Notes') or []) if RECORD_RE.match(n)]
+        notes, _ = self.notes_in_live_folder()
         if notes:
             total = 0
-            for n in notes:
-                first = (self.read('_Axis/Notes/' + n, 400) or '').split('\n', 1)[0]
-                total += len(first.encode('utf-8')) + 1
-            add('records', '_Axis/Notes/', 'first line of each of %d Notes' % len(notes),
+            maximum = self.note_number(settings, 'Max Notes')
+            limit = self.note_number(settings, 'Startup Note Subjects', 250)
+            limit = min(limit, maximum if maximum is not None else 5000)
+            newest = sorted(notes, reverse=True)[:limit]
+            for n in newest:
+                first = (self.read('_Axis/Notes/' + n, 200) or '').split('\n', 1)[0]
+                if not first.startswith('OBSOLETE - '):
+                    total += len(first.encode('utf-8')) + 1
+            add('records', '_Axis/Notes/', 'newest %d of %d live Notes' % (len(newest), len(notes)),
                 {'path': '_Axis/Notes/', 'bytes': total, 'record_ids': 0})
         sources = []
         overlay = self.overlay_path()
@@ -464,6 +502,8 @@ class Health:
             if fam == 'Messages':
                 live, live_bytes = self.count_records(rel, exclude=('Archive',))
                 names = []
+            elif fam == 'Notes':
+                names, _ = self.notes_in_live_folder()
             else:
                 names = [n for n in (self.listdir(rel) or []) if RECORD_RE.match(n) and self.is_file(rel + '/' + n)]
             for n in names:
@@ -663,11 +703,13 @@ class Health:
         for name in self.listdir('_Axis/Ideas') or []:
             if RECORD_RE.match(name) and self.fields('_Axis/Ideas/' + name).get('status', '').lower() == 'closed':
                 out['ideas_closed_live'] += 1
-        out['notes_live'] = len([n for n in self.listdir('_Axis/Notes') or [] if RECORD_RE.match(n)])
-        try:
-            out['notes_max'] = int(settings.get('Max Notes', ''))
-        except ValueError:
-            out['notes_max'] = None
+        names, out['notes_obsolete_in_live'] = self.notes_in_live_folder()
+        out['notes_live'] = len(names)
+        out['notes_max'] = self.note_number(settings, 'Max Notes')
+        folder = '_Axis/Notes/Archive'
+        archived = self.note_files(folder)
+        out['notes_archived'] = len(archived)
+        out['notes_obsolete'] = sum(self.read(folder + '/' + n, 11) == 'OBSOLETE - ' for n in archived)
         out['supervision_live'] = len([n for n in self.listdir('_Axis/Supervision') or [] if RECORD_RE.match(n)])
         if self.is_file('_Axis/SNAPSHOTS.md'):
             text = self.read('_Axis/SNAPSHOTS.md') or ''
@@ -968,7 +1010,7 @@ def measure(root, now, top=15, large=1024 * 1024, time_limit=300):
     result['layout'] = h.layout()
     settings = h.settings()
     result['instructions'] = h.instructions()
-    result['start_read'] = h.start_read()
+    result['start_read'] = h.start_read(settings)
     result['archive'] = h.archive_binding(settings)
     result['records'] = h.records(settings)
     result['tasks'] = h.tasks()
@@ -1051,9 +1093,11 @@ def text(r):
         ' %d done or superseded Memos (%d over 30 days)' % (
             len(pa['followups_finished_live']), len(pa['reminders_finished_live']), pa['ideas_closed_live'],
             m['finished_live'], m['finished_live_over_window']))
-    add('  Notes %d (Max Notes %s); Supervision records live %d; Snapshot index entries %d (%d point into the '
-        'archive)' % (pa['notes_live'], pa['notes_max'] if pa['notes_max'] is not None else 'not set',
-                      pa['supervision_live'], pa['snapshot_index_entries'], pa['snapshot_index_entries_archived']))
+    add('  %d live Notes (Max Notes %s), %d archived, %d obsolete' % (
+        pa['notes_live'], pa['notes_max'] if pa['notes_max'] is not None else 'not set',
+        pa['notes_archived'], pa['notes_obsolete']))
+    add('  Supervision records live %d; Snapshot index entries %d (%d point into the archive)' % (
+        pa['supervision_live'], pa['snapshot_index_entries'], pa['snapshot_index_entries_archived']))
     add('')
     d = r['disk']
     add('Disk: project content %s in %d files%s; Git history %s' % (

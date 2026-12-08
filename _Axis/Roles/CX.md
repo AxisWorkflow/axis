@@ -111,6 +111,8 @@ The Principles:
 
 - **A record's name is its identity.** Every file in an Index-Detail directory is named `yyyy.mm.dd.hh.mm.ss.xxxZ.md` - four-digit year, three-digit milliseconds, capital `Z`, nothing else - and no two records in a Project share one name, in any directory, live or archived (Subprojects are their own domain). That one string sorts the project's history, joins an index entry to its detail file, resolves in one `grep` from the project root, and is how an Agent on another platform finds what you wrote. Dropping the milliseconds or the `Z`, or naming a file after its contents, does not produce a variant - it produces a record the rest of the Workflow cannot see.
 
+- **Working knowledge lives in Axis records.** Write what the work depends on into them. A host's memory is at most a second copy.
+
 - **Do not oversell.** Making a shaky claim sound better does not make it better.
 
 - **Do not editorialize.** Do not self-promote your performance. Example, do not say: "My comprehensive review shows ..."; instead say: "I reviewed X, Y, Z and that shows ... "
@@ -136,5 +138,5 @@ The Principles:
 - **Obligations travel in the prompt.** A spawned agent is bound only by what its prompt carries or pins by checksum - doctrine in a file it never reads binds nobody. It inherits conduct; authority comes only from its contract. Whatever a child must do, Main carries in the prompt and verifies on return: the carried rule is a mitigation, Main's verification is the gate. Guarantees live where you control execution - state each rule where its decision executes, never in a file the agent has already left.
 <!-- END GENERATED: _Axis/PRINCIPLES.md > body -->
 
-read-token: e04147af41d3667c
+read-token: 5302ce40858d593d
 <!-- axis:role-text:end -->

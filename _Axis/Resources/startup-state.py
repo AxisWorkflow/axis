@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Optional local startup records and record creation. Python3/POSIX only; no network or model calls.
+"""Local startup records and record creation. Ordinary admission requires POSIX file operations.
 
 The Agent owns eligibility, instruction loading, update permission and presentation.
 This helper owns only the documented mechanical record operations on one root.
 Any Index-Detail record, under the caller's own live Marker (body on stdin or --body-file):
   python3 _Axis/Resources/startup-state.py --root . record --session {Session ID} --family Logs
+Clear an abandoned, unpublished start at the user's request:
+  python3 _Axis/Resources/startup-state.py --root . clear-start --session {held Main's Session ID}
 """
 from __future__ import annotations
 import argparse
@@ -109,7 +111,7 @@ def surface_parser():
     if not _SURFACE_PARSER:
         try:
             # Opened without waiting and read only as a regular file: a FIFO, device or directory there refuses at once.
-            fd=os.open(Path(os.path.abspath(__file__)).with_name('surfaces.py'),os.O_RDONLY|os.O_NONBLOCK|os.O_NOCTTY);data=b''
+            fd=os.open(Path(os.path.abspath(__file__)).with_name('surfaces.py'),os.O_RDONLY|getattr(os,'O_NONBLOCK',0)|getattr(os,'O_NOCTTY',0));data=b''
             try:
                 if stat.S_ISREG(os.fstat(fd).st_mode):
                     with open(fd,'rb',closefd=False) as handle:data=handle.read(SURFACE_PARSER[0]+1)
@@ -240,22 +242,116 @@ OPTIONAL_FAMILIES = ('Reviews','Status','Teams','Messages','Jobs','Schedules','C
 # The inspected indexes: (family, index file, prefix of its links to the records under _Axis/).
 INDEXES = (('Tasks','_Instructions/TASKS.md','../_Axis/'),('Snapshots','_Axis/SNAPSHOTS.md',''))
 CAPS = ('model','host-spawn','host-parallel','host-shell','host-local-llm','host-cloud-sync','host-storage')
+REFUSED = 8
+UNKNOWN_EFFORT = 'Effort: unknown - not reported by host'
+INTERACTIVE_ONLY = 'Only a person at an interactive start can replace the idle Main.'
+ACTIVITY_TIMESTAMP = re.compile(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{9}Z')
+
+
+def effort_class(value):
+    value = (value or '').strip().lower()
+    if value in ('none', 'minimal', 'off', 'fast', 'low'):
+        return 'below'
+    if value in ('medium', 'standard', 'default', 'high', 'xhigh', 'max'):
+        return 'eligible'
+    return 'unknown'
+
+
+def deciding_effort(values):
+    """Use the first report in the lowest class. The environment supplies an omitted option."""
+    if not values:
+        return os.environ.get('AXIS_EFFORT')
+    rank = {'below': 0, 'unknown': 1, 'eligible': 2}
+    return min(values, key=lambda value: rank[effort_class(value)])
+
+
+def small_model(model):
+    return re.search(r'(?:^|[\W_])(?:haiku|mini|nano|flash-lite|small|tiny)(?=$|[\W_])',
+                     (model or '').casefold()) is not None
+
+
+def declaration(*values):
+    """A non-Main declaration from either source prevails, including an unknown role."""
+    for value in values:
+        if value and value.strip():
+            row = role_named(value)
+            if row is None or not row['exclusive']:
+                return row['name'] if row else value.strip()
+    return 'Main'
+
+
+def activity_time(ns):
+    second, fraction = divmod(ns, 10**9)
+    utc = dt.datetime.fromtimestamp(second, dt.timezone.utc)
+    return utc.strftime('%Y-%m-%dT%H:%M:%S.') + f'{fraction:09d}Z'
+
+
+def takeover_answers(pairs):
+    """An omitted observation is never consent. Reject ambiguous or malformed arguments."""
+    answers = {}
+    for pair in pairs:
+        if isinstance(pair, str):  # The earlier Python API took a sequence of session IDs.
+            pair = [pair]
+        need(1 <= len(pair) <= 2, 'arguments')
+        sid = pair[0]
+        parse_stamp(sid)
+        observed = pair[1] if len(pair) == 2 else None
+        if sid in answers and answers[sid] != observed:
+            answers[sid] = None
+        else:
+            answers[sid] = observed
+    return answers
+
+
+def without_answers(argv):
+    """Remove old consent when printing a fresh question. Preserve all other option words."""
+    kept = []
+    in_answer = False
+    for word in argv:
+        if word.startswith('--'):
+            in_answer = '--take-over'.startswith(word.split('=', 1)[0])
+        if not in_answer:
+            kept.append(word)
+    return kept
+
+
+def live_notice(main):
+    minutes = int(main.get('idle_seconds', main.get('age_seconds', 0))) // 60
+    renewed = "The Main was active again since the question. " if main.get('active_since_question') else ""
+    return (f"A Main appears to be active on {main['host']} (last active {minutes} minutes ago). "
+            f"{renewed}This window joins as Auxiliary; to end that Main and make this window Main, type ^retire.")
+
+
+def takeover_question(main):
+    minutes = main['idle_seconds'] // 60
+    hours, remainder = divmod(minutes, 60)
+    idle = f"{hours} hour" + ('' if hours == 1 else 's')
+    if remainder:
+        idle += f" {remainder} minute" + ('' if remainder == 1 else 's')
+    task = 'last task: ' + main['task'] if main['task'] else 'no open task found'
+    return (f"A Main on {main['host'] or 'an unknown host'} has been idle {idle} ({task}). "
+            'Reply "take over" to make this window Main, or "Auxiliary" to join beside it and leave it alone. '
+            f"Last active at {main['last_active']}.")
+
+
+OWNER_LIMIT = 65536
 OWNER_KEYS = {'schema','kind','token','session','host','phase','starting_log','started_log'}
 
-def replace_shared(src, dst):
+def replace_shared(src, dst, before_replace=None):
     """os.replace with a bounded retry. On shared network folders (SMB) a rename can fail briefly with EBUSY or
     EACCES while another computer reads the target (SMB lab, 2026-10-04: worst wait 1.05 s)."""
     import errno as _errno, time as _time
     deadline=_time.monotonic()+10
     while True:
+        if before_replace is not None:before_replace()
         try:os.replace(src,dst);return
         except OSError as e:
             if e.errno not in (_errno.EBUSY,_errno.EACCES) or _time.monotonic()>deadline:raise
             _time.sleep(0.05)
 
 class Fault(Exception):
-    def __init__(self, code, path=''):
-        self.code, self.path = code, path
+    def __init__(self, code, path='', **details):
+        self.code, self.path, self.details = code, path, details
         super().__init__(code)
 
 def need(condition, code, path=''):
@@ -284,6 +380,9 @@ def regular(info, name):
 
 def identity(info):
     return info.st_dev, info.st_ino
+
+def marker_revision(info):
+    return [info.st_dev, info.st_ino, info.st_mtime_ns]
 
 def read_fd(fd, name, limit=65536):
     regular(os.fstat(fd),name)
@@ -331,7 +430,7 @@ def archive_root(startup):
     except Fault:return None,None
     return (relative if folder.exists() else None),None
 
-class Startup:
+class ProjectFiles:
     def __init__(self, root):
         need('..' not in Path(root).parts,'unsafe_path','root')
         self.root=Path(os.path.abspath(root))
@@ -339,9 +438,7 @@ class Startup:
         for part in self.root.parts[1:]:
             current=current/part;info=current.lstat()
             need(stat.S_ISDIR(info.st_mode) and not stat.S_ISLNK(info.st_mode),'unsafe_path','root')
-        self.owner_fd=None;self.state=None;self.claim_identity=None
-        self.claim_name='_Axis/Flags/starting.lock';self.owner_name=self.claim_name+'/OWNER'
-        self.path('_Axis/Flags',kind='directory');self.path('_Axis/Agents',kind='directory');self.path('_Temp',kind='directory')
+        self.path('_Axis/Flags',kind='directory');self.path('_Axis/Agents',kind='directory')
 
     def path(self, name, missing=False, kind='file'):
         need(isinstance(name,str) and name and not name.startswith('/') and '\\' not in name and all(p not in ('','.','..') for p in name.split('/')),'unsafe_path',name)
@@ -358,9 +455,22 @@ class Startup:
             else:regular(info,name)
         return current
 
+    def open_existing(self, name, mode=os.O_RDONLY):
+        path=self.path(name,missing=True)
+        before=path.lstat()
+        regular(before,name)
+        fd=os.open(path,mode|getattr(os,'O_NOFOLLOW',0)|getattr(os,'O_NONBLOCK',0)|getattr(os,'O_BINARY',0))
+        try:
+            info=os.fstat(fd)
+            regular(info,name)
+            need(os.path.samestat(before,info) and os.path.samestat(path.lstat(),info),'path_changed',name)
+            return fd
+        except BaseException:
+            os.close(fd)
+            raise
+
     def read(self, name, optional=False, limit=65536):
-        path=self.path(name,missing=optional)
-        try:fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW)
+        try:fd=self.open_existing(name)
         except FileNotFoundError:
             if optional:return None
             raise Fault('missing_path',name) from None
@@ -393,6 +503,447 @@ class Startup:
         need(len(ids)==1 and isinstance(value.get('destination_id'),str) and isinstance(value.get('source_id'),str) and value['destination_id']!=value['source_id'] and ids[0] in (value['source_id'],value['destination_id']),'merge_state_invalid','_Axis/Flags/merge-pending')
         need(ids[0]==value['destination_id'],'merge_source_held','_Axis/Flags/merge-pending')
 
+def clear_start(root, session, *, stopped_only=False):
+    """A held Main may stop an old starter. Ordinary admission can only clear an already stopped, absent starter."""
+    steps=[]
+    lock='_Axis/Flags/starting.lock'
+    owner=lock+'/OWNER'
+    starting='_Axis/Flags/starting'
+    fd=None
+    guard_fd=None
+    failure_code=None
+    clearance={}
+    step='check the unfinished start'
+    unsupported='This host cannot lock the start-up record. Use the manual recovery steps.'
+
+    def require(condition, reason):
+        if not condition:raise ValueError(reason)
+
+    class LockRefusal(ValueError):
+        pass
+
+    def lock_record(handle, busy):
+        try:
+            if fcntl is not None:fcntl.flock(handle,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            else:raise LockRefusal(unsupported)
+        except (BlockingIOError,PermissionError):raise LockRefusal(busy) from None
+        except OSError:raise LockRefusal(unsupported) from None
+
+    def caller():
+        files.merge_access()
+        if stopped_only:
+            require(files.read(stop,optional=True)==stop_text and not files.exists(marker),
+                    'The stopped session record changed.')
+            return
+        current=files.read('_Axis/Flags/session-id',optional=True) or ''
+        require(current.splitlines()[:1]==[session],'The project no longer names you as Main.')
+        caller_record='_Axis/Agents/'+session
+        lines=(files.read(caller_record+'.md',optional=True) or '').splitlines()
+        require(len(lines)==4 and lines[:3]==['Main: session','','session: '+session] and
+                lines[3].startswith('host: ') and lines[3][6:].strip(),'Your Main record is missing or invalid.')
+        require(not files.exists(caller_record+'.kill'),'Your session has a stop record.')
+
+    def starter():
+        flag=files.read(starting,optional=True)
+        if flag is None and stopped_only:return None
+        lines=(flag or '').splitlines()
+        require(lines and ID.fullmatch(lines[0]) and lines[0]!=session,'The starting flag must name another session.')
+        parse_stamp(lines[0])
+        if not stopped_only:
+            require(time.time()-files.path(starting).stat().st_mtime>150,'The starting flag must be older than 150 seconds.')
+        return lines[0]
+
+    def lock_identity():
+        try:return identity(files.path(lock,missing=True,kind='directory').lstat())
+        except FileNotFoundError:return None
+
+    def check_lock():
+        require(lock_identity()==directory_id,'The start-up lock changed.')
+        if directory_id is not None:
+            require(os.path.samestat(files.path(owner).stat(),os.fstat(fd)),'The start-up lock changed.')
+            verify_owner(read_fd(fd,owner))
+        if guard_fd is not None:
+            require(os.path.samestat(files.path(guard_name).stat(),os.fstat(guard_fd)), 'The start-up lock changed.')
+            if guard_name==stop:
+                require(not files.exists('_Axis/Flags/session-id'),'The start-up lock changed.')
+
+    def verify_owner(raw):
+        record=json.loads(raw)
+        require(isinstance(record,dict) and record.get('session')==unfinished,
+                'The start-up lock does not name the unfinished session.')
+        require(record.get('kind','axis-startup-admission')=='axis-startup-admission',
+                'This lock belongs to another operation. Ask the user to finish or recover it.')
+
+    def check(need_flag=True):
+        caller()
+        check_lock()
+        if need_flag:require(starter()==unfinished,'The starting flag changed.')
+
+    try:
+        if not stopped_only:
+            parse_stamp(session)
+            role=declared_role()
+            require(role is None or role['exclusive'],'Only the held Main can clear a start.')
+        files=ProjectFiles(root)
+        if not stopped_only:caller()
+        unfinished=starter()
+        lock_only=unfinished is None
+        directory=files.path(lock,missing=True,kind='directory')
+        directory_id=lock_identity()
+        if lock_only:
+            if directory_id is None:return None
+            step='remove the start-up lock'
+            # Report an unreadable or missing OWNER, but never clear a directory by name alone.
+            failure_code='occupied_admission'
+            record=json.loads(files.read(owner))
+            failure_code=None  # The named session must still qualify for recovery.
+            unfinished=record.get('session') if isinstance(record,dict) else None
+            parse_stamp(unfinished)
+        marker='_Axis/Agents/'+unfinished+'.md'
+        stop='_Axis/Agents/'+unfinished+'.kill'
+        if stopped_only:
+            stop_text=files.read(stop,optional=True)
+            if stop_text is None or files.exists(marker):return None
+            if directory_id is not None:verify_owner(files.read(owner))
+            failure_code='unfinished_start_recovery'
+        if directory_id is not None:
+            require([p.name for p in directory.iterdir()]==['OWNER'],'The start-up lock has unexpected contents.')
+            fd=files.open_existing(owner,os.O_RDWR)
+            lock_record(fd,'The starter is still working. Wait for it to finish or close it first.')
+        else:
+            # Serialize lockless clears before the first write. A held Main always has session-id.
+            # An unpublished first start can lack it; its existing stop record then guards the clear.
+            guard_name='_Axis/Flags/session-id' if files.exists('_Axis/Flags/session-id') else stop
+            guard_fd=files.open_existing(guard_name,os.O_RDWR if os.name=='nt' else os.O_RDONLY)
+            if os.name=='nt':os.lseek(guard_fd,65536,os.SEEK_SET)  # Keep the record readable during a byte-range lock.
+            lock_record(guard_fd,'Another clear is running. Wait for it to finish.')
+        if not stopped_only:
+            check()
+            path=files.path(marker,missing=True)
+            try:original=path.lstat()
+            except FileNotFoundError:original=None
+            step='verify the stop record'
+            body=(f'killed-by: {session}\n{stamp()}\nUnfinished start cleared at the user\'s request.\n').encode()
+            try:stop_fd=os.open(files.path(stop,missing=True),os.O_WRONLY|os.O_CREAT|os.O_EXCL|getattr(os,'O_BINARY',0),0o644)
+            except FileExistsError:
+                files.read(stop)  # A previous attempt may have stopped here. Preserve its record.
+            else:
+                try:write_fd(stop_fd,body)
+                finally:os.close(stop_fd)
+                require(files.read(stop)==body.decode(),'The stop record changed.')
+            steps.append('Stop record verified.')
+            step='remove the session record'
+            check()
+            require(files.exists(stop),'The stop record is missing.')
+            if original is not None:
+                require(os.path.samestat(files.path(marker).stat(),original),'The session record changed.')
+                path.unlink()
+            require(not files.exists(marker),'The session record is still present.')
+            steps.append('Session record absent.')
+        if not lock_only:
+            step='clear the starting flag'
+            check()
+            files.path(starting).unlink()
+            require(files.read(starting,optional=True) is None,'The starting flag is still present.')
+            steps.append('Starting flag cleared.')
+        step='remove the start-up lock'
+        check(need_flag=False)
+        require(files.read(starting,optional=True) is None,'The starting flag changed.')
+        if fd is not None:
+            owner_bytes=read_fd(fd,owner)
+            owner_mode=os.fstat(fd).st_mode & 0o777
+            verify_owner(owner_bytes)
+            if os.name=='nt':
+                # Windows cannot unlink an open OWNER. The verified stop and missing Marker fence the starter.
+                os.close(fd);fd=None
+            files.path(owner).unlink()
+            if fd is not None:os.close(fd);fd=None
+            require(lock_identity()==directory_id,'The start-up lock changed.')
+            try:
+                directory.rmdir()
+            finally:
+                if lock_identity()==directory_id:
+                    # Keep the verified owner available to the next start if rmdir failed or did nothing.
+                    create=os.O_WRONLY|os.O_CREAT|os.O_EXCL|getattr(os,'O_BINARY',0)
+                    restored=os.open(files.path(owner,missing=True),create,owner_mode)
+                    try:write_fd(restored,owner_bytes)
+                    finally:os.close(restored)
+        require(lock_identity() is None,'The start-up lock is still present.')
+        steps.append('Start-up lock absent.')
+        if stopped_only:
+            step='write the log of the unfinished start'
+            who=next((line[11:].strip() for line in stop_text.splitlines() if line.startswith('killed-by: ')), '')
+            clearance={'cleared_start':unfinished,'stopper_named':bool(who)}
+            RecoveryLog(root).write(unfinished,who or 'unknown (not named in the stop record)')
+        return {'status':'cleared','session':unfinished,'steps':steps,**clearance}
+    except (Fault,OSError,ValueError) as error:
+        if stopped_only:
+            if not failure_code:return None  # Preserve occupied admission for a different or unverifiable session.
+            reason=f'Could not {step}. Check the records with the user before continuing.'
+            if isinstance(error,LockRefusal):reason=str(error)
+            raise Fault(failure_code,lock if step=='remove the start-up lock' else starting,reason=reason,**clearance) from error
+        if isinstance(error,Fault):reason='Could not verify '+(error.path or 'the session ID')+'.'
+        elif isinstance(error,ValueError) and not isinstance(error,(UnicodeError,json.JSONDecodeError)):reason=str(error)
+        else:reason=f'Could not {step}. Check the records with the user before continuing.'
+        return {'status':'refused','reason':reason,'steps':steps}
+    finally:
+        if guard_fd is not None:os.close(guard_fd)
+        if fd is not None:os.close(fd)
+
+class SurfaceReader(ProjectFiles):
+    def surfaces(self):
+        """The User's surface table: {surface: (role row, read scope)}; a missing table has no rows. An explicit
+        `surface-schema: 2` table goes to strict_surfaces(); a malformed or unsupported marker refuses, never schema 1."""
+        text=self.read(SURFACES,optional=True,limit=65536);self.bound=set()
+        if text is None:return {}
+        try:
+            # A reader failure that is not one of its own refusals is still a stated refusal, never a traceback.
+            prefix=surface_parser()
+            if surface_schema(text)==2:return self.strict_surfaces(strict_table(text,prefix))
+        except Fault:raise
+        except Exception:raise Fault('surface_parser',SURFACES) from None
+        rows={};header=None
+        for line in text.splitlines():
+            if not line.startswith('|'):continue
+            cells=[c.strip() for c in line.strip().strip('|').split('|')]
+            if header is None:
+                need([c.lower() for c in cells]==['surface','role','read scope'],'surface_table_invalid',SURFACES);header=cells;continue
+            if all(set(c)<=set('-: ') for c in cells):continue
+            need(len(cells)==3,'surface_table_invalid',SURFACES)
+            name,role,scope=cells;row=role_named(role.strip('`'))
+            need(SURFACE_NAME.fullmatch(name.strip('`')) is not None and row is not None and row['name'] in DECLARABLE and name.strip('`') not in rows,'surface_table_invalid',SURFACES)
+            if scope.lower()=='project':folders=None
+            else:
+                folders=tuple(f.strip().strip('`').rstrip('/') for f in scope.split(',') if f.strip())
+                need(folders and all(FOLDER_NAME.fullmatch(f) and not f.startswith(('_','.')) for f in folders),'surface_table_invalid',SURFACES)
+            need(folders is not None or row['serves']=='User','surface_scope_required',SURFACES)
+            rows[name.strip('`')]=(profile(row,folders),folders)
+        need(header is not None or not rows,'surface_table_invalid',SURFACES)
+        return rows
+
+    def strict_surfaces(self, table):
+        """Schema-2 rows in the schema-1 shape. A `manual` row is an ordinary row. A host-bound row needs a verified host
+        declaration, which no host supplies yet: it goes to self.bound, which admit() refuses, and is never returned."""
+        rows={}
+        for surface,role,scope,binding in table:
+            row=role_named(role);folders=None if scope=='project' else tuple(scope)
+            need(row is not None and row['name']==role,'surface_table_invalid',SURFACES)
+            if binding!='manual':self.bound.add(surface);continue
+            need(row['name'] in DECLARABLE and all(not f.startswith(('_','.')) for f in folders or ()),'surface_table_invalid',SURFACES)
+            need(folders is not None or row['serves']=='User','surface_scope_required',SURFACES)
+            rows[surface]=(row,folders)
+        return rows
+
+class MainActivity(SurfaceReader):
+    """Admission checks shared by the native and portable startup paths."""
+    claim_name = '_Axis/Flags/starting.lock'
+    clearance = None
+
+    def tracking_tail(self, sid):
+        name = '_Axis/Tracking/' + sid + '.md'
+        try:
+            fd = self.open_existing(name)
+        except FileNotFoundError:
+            return []
+        except Fault as error:
+            if error.code == 'missing_path':
+                return []
+            raise
+        try:
+            size = os.fstat(fd).st_size
+            offset = max(0, size - 65536)
+            os.lseek(fd, offset, os.SEEK_SET)
+            data = os.read(fd, 65536)
+        finally:
+            os.close(fd)
+        # When the first line is partial it cannot be used as evidence.
+        if offset:
+            data = data.partition(b'\n')[2]
+        return data.decode('utf-8', 'replace').splitlines()
+
+    def activity(self, sid, mtime_ns):
+        """Return the newest activity at filesystem precision and the newest unfinished intent."""
+        best = mtime_ns
+        task = None
+        done = set()
+        for line in reversed(self.tracking_tail(sid)):
+            parts = line.split(' - ', 2)
+            try:
+                timestamp = parse_stamp(parts[0])
+            except Fault:
+                continue
+            best = max(best, round(timestamp.timestamp() * 1000) * 10**6)
+            if task is not None or len(parts) != 3 or parts[1] != sid:
+                continue
+            entry = re.fullmatch(r'(DONE|INTENT) \[([^\]]+)\] (.+)', parts[2])
+            if entry:
+                kind, scope, words = entry.groups()
+                if kind == 'DONE':
+                    done.add(scope)
+                elif scope not in done:
+                    task = words
+        directory = self.path('_Axis/Logs', missing=True, kind='directory')
+        if directory.exists():
+            names = sorted((p.name for p in directory.iterdir() if p.name.endswith('Z.md')), reverse=True)
+            session_line = ('session: ' + sid).encode()
+            for name in names:
+                try:
+                    value = round(parse_stamp(name[:-3]).timestamp() * 1000) * 10**6
+                except Fault:
+                    continue
+                if value <= best:
+                    break
+                # Only the header can name this session. Every newer Log matters, however busy the project.
+                with os.fdopen(self.open_existing('_Axis/Logs/' + name), 'rb') as handle:
+                    header = handle.read(65536)
+                    lines = header.splitlines()
+                    if len(lines) <= 12 and len(header) < os.fstat(handle.fileno()).st_size:
+                        raise Fault('unreadable_log_header', '_Axis/Logs/' + name)
+                if session_line in lines[:12]:
+                    best = value
+                    break
+        return best, task
+
+    def observed_mains(self, observed=None):
+        """One pass, so a renewal between two scans cannot make an incumbent disappear."""
+        found = []
+        for path in sorted(self.path('_Axis/Agents', kind='directory').glob('*.md')):
+            name = path.relative_to(self.root).as_posix()
+            lines = self.read(name).splitlines()
+            if lines[:1] != ['Main: session'] or self.exists(name[:-3] + '.kill'):
+                continue
+            parse_stamp(path.stem)
+            need(len(lines) == 4 and lines[1] == '' and lines[2] == 'session: ' + path.stem and
+                 lines[3].startswith('host: ') and lines[3][6:].strip(), 'marker_invalid', name)
+            info = self.path(name).stat()
+            activity, task = self.activity(path.stem, info.st_mtime_ns)
+            now = time.time_ns()
+            elapsed = now - activity
+            if observed is not None:
+                observed[path.stem] = marker_revision(info)
+            found.append({'session': path.stem, 'host': lines[3][6:], 'idle_seconds': elapsed // 10**9,
+                          'last_active': activity_time(activity), 'task': task,
+                          'age_seconds': (now - info.st_mtime_ns) / 10**9,
+                          **({'clock_anomaly': True} if elapsed < 0 else {})})
+        return found
+
+    def check_claim(self, initial, host):
+        self.merge_access()
+        need(parse_stamp(initial)<=dt.datetime.now(dt.timezone.utc),'timestamp_future')
+        need(isinstance(host,str) and host.strip()==host and 0<len(host)<=120 and all(ord(c)>=32 for c in host),'host')
+        path=self.path(self.claim_name,missing=True,kind='directory')
+        # Ask and join without even a temporary lock. Preserve unfinished-start precedence,
+        # then repeat the decision under exclusive admission before creating the new Main.
+        need(not os.path.lexists(path), 'occupied_admission', self.claim_name)
+        prior = self.read('_Axis/Flags/starting', optional=True)
+        need(not prior or prior.splitlines()[0].strip() in ('', 'cleared'), 'unfinished_starting', '_Axis/Flags/starting')
+        return path
+
+    def prepare_claim(self, initial, host):
+        self.clearance = None
+        try:
+            return self.check_claim(initial, host)
+        except Fault as held:
+            if held.code not in ('occupied_admission','unfinished_starting'):raise
+            recovered = clear_start(self.root, None, stopped_only=True)
+            if not recovered:raise
+        self.clearance = {key:recovered[key] for key in ('cleared_start','stopper_named')}
+        return self.check_claim(initial, host)
+
+    def takeover_decision(self, answers, can_take_over):
+        observed = {}
+        idle = self.observed_mains(observed)
+        recent = [m for m in idle if m['idle_seconds'] < 3600]
+        if recent:
+            for main in recent:
+                previous = answers.get(main['session'])
+                if (can_take_over and not main.get('clock_anomaly') and previous
+                        and ACTIVITY_TIMESTAMP.fullmatch(previous) and previous < main['last_active']):
+                    main['active_since_question'] = True
+            return external_result(recent), {}, []
+        if idle and not can_take_over:
+            return external_result(idle, idle_join=True), {}, []
+        if any(answers.get(m['session']) != m['last_active'] for m in idle):
+            return {'status': 'ask', 'mains': idle}, {}, []
+        return None, observed, idle
+
+    def idle_mains(self, observed=None):
+        return [m for m in self.observed_mains(observed) if m['age_seconds'] >= 3600]
+
+
+def bound_target(target):
+    """Older unfinished takeovers carry no evidence of the activity named in the answer."""
+    return (isinstance(target, dict) and target.get('basis') == 'explicit'
+            and isinstance(target.get('last_active'), str)
+            and ACTIVITY_TIMESTAMP.fullmatch(target['last_active']) is not None)
+
+
+def declared_notice(root):
+    try:
+        if any(m['idle_seconds'] >= 3600 for m in MainActivity(root).idle_mains()):
+            return INTERACTIVE_ONLY
+    except (OSError, UnicodeError, Fault):
+        # A declaration still routes away from Main when its activity cannot be read.
+        return 'Only a person at an interactive start can replace an idle Main.'
+    return None
+
+
+def external_result(mains, *, idle_join=False):
+    # Auxiliary needs the cause of admission. An open task is private to the takeover question.
+    result = {'status': 'external', 'mains': [{k:v for k,v in m.items() if k != 'task'} for m in mains]}
+    if idle_join:
+        result.update(idle_join=True, message=INTERACTIVE_ONLY)
+    else:
+        notices = [live_notice(m) for m in mains if not m.get('clock_anomaly')]
+        if notices:
+            result['message'] = ' '.join(notices)
+    return result
+
+
+def admission_floor(root, role, effort, model, *, can_take_over=True, resuming=False):
+    row = role_named(role)
+    if row is None or row['created_by'] not in ('claim', 'helper'):
+        return None
+    low = effort_class(effort) == 'below'
+    small = row['exclusive'] and small_model(model)
+    if not (low or small):
+        return None
+    role = row['subject'].split(':', 1)[0]
+    view = MainActivity(root)
+    mains = view.observed_mains()
+    incumbent = bool(mains)
+    if row['exclusive'] and not resuming:
+        live = [m for m in mains if m['idle_seconds'] < 3600]
+        if live or (mains and not can_take_over):
+            role = 'Auxiliary'
+            if not low:
+                return external_result(live or mains, idle_join=not live)
+    existing = ' and your existing session is untouched' if incumbent else ''
+    name = ' '.join((model or 'unknown').split()) or 'unknown'
+    if low:
+        message = (f'Axis cannot run {name} at {effort.strip().lower()} effort as {role}, so nothing changed{existing}. '
+                   'Raise the effort to medium or higher and say "start", or ask a read-only question.')
+        if small and role == 'Main':
+            message += ' Also choose a standard-capability model to start as Main.'
+    else:
+        message = (f'Axis cannot run the small model {name} as Main, so nothing changed{existing}. '
+                   'Choose a standard-capability model at medium effort or higher and say "start", or ask a read-only question.')
+    return {'status': 'refused', 'written': False, 'message': 'Make no writes. Answer read-only. Tell the user: ' + message}
+
+
+class Startup(MainActivity):
+    def __init__(self, root):
+        need(hasattr(os,'O_NOFOLLOW'),'platform')
+        super().__init__(root)
+        self.owner_fd=None;self.state=None;self.claim_identity=None
+        self.sweep_outcomes={}
+        self.displacement_log_failures=[]
+        self.took_over=[]
+        self.published_takeovers=()
+        self.takeover_bodies={}
+        self.owner_name=self.claim_name+'/OWNER'
+        self.path('_Temp',kind='directory')
+
     def owner_check(self):
         need(self.owner_fd is not None and self.state is not None,'owner_missing',self.owner_name)
         directory=self.path(self.claim_name,kind='directory')
@@ -403,10 +954,11 @@ class Startup:
 
     def owner_update(self, **changes):
         self.owner_check()
-        new=dict(self.state,**changes)
+        new=dict(self.state,**changes);data=encoded(new)
+        need(len(data)<=OWNER_LIMIT,'record_too_large',self.owner_name)
         os.lseek(self.owner_fd,0,os.SEEK_SET);os.ftruncate(self.owner_fd,0)
-        write_fd(self.owner_fd,encoded(new))
-        need(read_fd(self.owner_fd,self.owner_name)==encoded(new),'owner_readback',self.owner_name)
+        write_fd(self.owner_fd,data)
+        need(read_fd(self.owner_fd,self.owner_name)==data,'owner_readback',self.owner_name)
         self.state=new;self.owner_check()
 
     @property
@@ -415,9 +967,10 @@ class Startup:
     def marker_name(self):return '_Axis/Agents/'+self.sid+'.md'
     def marker_body(self):return f'Main: session\n\nsession: {self.sid}\nhost: {self.state["host"]}\n'
 
-    def foreign_mains(self):
+    def foreign_mains(self, displaced=()):
         found=[];now=time.time()
         for path in sorted(self.path('_Axis/Agents',kind='directory').glob('*.md')):
+            if path.stem in displaced:continue
             if self.state and self.state['phase']!='claiming' and path.name==self.sid+'.md':continue
             name=path.relative_to(self.root).as_posix();text=self.read(name)
             if text.splitlines()[:1]!=['Main: session']:continue
@@ -427,7 +980,7 @@ class Startup:
             lines=text.splitlines()
             need(len(lines)==4 and lines[1]=='' and lines[2]=='session: '+path.stem and lines[3].startswith('host: ') and lines[3][6:].strip(),'marker_invalid',name)
             parse_stamp(path.stem)
-            found.append({'session':path.stem,'host':lines[3][6:],'age_seconds':age})
+            found.append({'session':path.stem,'host':lines[3][6:],'age_seconds':age,**({'clock_anomaly':True} if age<0 else {})})
         return found
 
     def last_activity(self, sid, mtime):
@@ -460,19 +1013,6 @@ class Startup:
             if 'session: '+sid in text.splitlines()[:12]:best=value;break
         return best
 
-    def idle_mains(self):
-        """Foreign Main Markers at or over 1 hour old, without tombstone, with their measured idle time."""
-        found=[];now=time.time()
-        for path in sorted(self.path('_Axis/Agents',kind='directory').glob('*Z.md')):
-            name=path.relative_to(self.root).as_posix()
-            try:
-                text=self.read(name);mtime=path.stat().st_mtime
-                if text.splitlines()[:1]!=['Main: session'] or self.exists(name[:-3]+'.kill') or now-mtime<3600:continue
-            except (Fault,OSError,UnicodeError):continue
-            lines=text.splitlines();host=lines[3][6:] if len(lines)>3 and lines[3].startswith('host: ') else ''
-            found.append({'session':path.stem,'host':host,'idle_seconds':int(now-self.last_activity(path.stem,mtime))})
-        return found
-
     def permissions(self):
         try:value=self.setting('Permissions')
         except Fault as error:
@@ -480,38 +1020,60 @@ class Startup:
             value=None
         return value if value in ('Restricted','Default','Autonomous') else 'Default'
 
-    def sweep(self, retire, explicit=()):
-        """After admission: delete retired Main Markers, other Markers over 24 hours old and tombstones over 1 hour old."""
-        self.guard();now=time.time();cleared=0
-        def remove(name, minimum):
-            nonlocal cleared
-            try:
-                path=self.path(name)
-                before=path.stat()
-                if now-before.st_mtime<minimum:return
-                raw=self.read(name);intent=None
-                if raw.startswith('Main: session\n'):
-                    old_host=next((line[6:] for line in raw.splitlines() if line.startswith('host: ')),'unverified')
-                    idle=int(max(0,now-self.last_activity(path.stem,path.stat().st_mtime)))
-                    basis='explicit User takeover' if path.stem in explicit else 'applicable Permissions takeover threshold or stale lifecycle sweep'
-                    detail=f'displaced-session: {path.stem}\nhost: {old_host}\nidle-seconds: {idle}\nauthorization: {basis}\n'
-                    intent,_=self.record('Logs',lambda _:f'Main displacement prepared\n\nby: Main Agent\nsession: {self.sid}\n'+detail+'Removal intent only; completion must be verified separately.\n')
-                    self.guard();need(self.read(name)==raw,'marker_changed',name)
-                current=path.stat()
-                need(identity(current)==identity(before) and current.st_mtime_ns==before.st_mtime_ns,'marker_changed',name)
-                os.unlink(path);cleared+=1
-                if intent:
-                    need(not path.exists(),'marker_removal_unverified',name)
-                    self.record('Logs',lambda _:f'Main displaced\n\nby: Main Agent\nsession: {self.sid}\n'+detail+f'prepared: {intent}\nVerified old Marker absent after removal. Persistent host conversation may still be open.\n')
-            except FileNotFoundError:pass
-            except (Fault,OSError):pass
+    def remove_session_record(self, name, minimum, now, target=None, fenced_marker=None):
+        try:
+            path=self.path(name,missing=True)
+            try:before=path.lstat()
+            except FileNotFoundError:return 'kept'
+            if not target and now-before.st_mtime<minimum:return 'kept'
+            raw=self.read(name);intent=None
+            if target:
+                if (target['observed'][:2]!=list(identity(before)) or raw!=self.takeover_bodies.get(path.stem)
+                        or raw.splitlines()[:1]!=['Main: session'] or self.exists(name[:-3]+'.kill')):
+                    return 'kept'
+            if name.endswith('.md') and raw.splitlines()[:1]==['Main: session']:
+                # An untombstoned Main missed by the admission scan has no takeover decision.
+                if not target and not self.exists(name[:-3]+'.kill'):return 'kept'
+                old_host=next((line[6:] for line in raw.splitlines() if line.startswith('host: ')),'unverified')
+                idle=int(max(0,now-self.last_activity(path.stem,path.stat().st_mtime)))
+                basis='explicit User takeover' if target else 'stale lifecycle sweep'
+                detail=f'displaced-session: {path.stem}\nhost: {old_host}\nidle-seconds: {idle}\nauthorization: {basis}\n'
+                intent,_=self.record('Logs',lambda _:f'Main displacement prepared\n\nby: Main Agent\nsession: {self.sid}\n'+detail+'Removal intent only; completion must be verified separately.\n')
+                self.guard();need(self.read(name)==raw,'marker_changed',name)
+            current=self.path(name).lstat()
+            if target:
+                need(identity(current)==identity(before) and not self.exists(name[:-3]+'.kill'),'marker_changed',name)
+            else:need(marker_revision(current)==marker_revision(before),'marker_changed',name)
+            if fenced_marker and self.exists(fenced_marker):return 'kept'
+            os.unlink(path)
+            need(not self.exists(name),'marker_removal_unverified',name)
+        except (Fault,OSError,UnicodeError):return 'failed'
+        if intent:
+            try:self.record('Logs',lambda _:f'Main displaced\n\nby: Main Agent\nsession: {self.sid}\n'+detail+f'prepared: {intent}\nVerified old Marker absent after removal. Persistent host conversation may still be open.\n')
+            except (Fault,OSError,UnicodeError):self.displacement_log_failures.append(path.stem)
+        if target and marker_revision(current)!=target['observed']:return 'removed_after_renewal'
+        return 'removed'
+
+    def sweep(self, deferred):
+        """Clear ordinary stale records at admission. The named idle Mains wait for publication."""
+        self.guard();now=time.time();outcomes=self.sweep_outcomes={}
         for path in sorted(self.path('_Axis/Agents',kind='directory').glob('*Z.kill')):
-            if now-path.stat().st_mtime>3600 and path.stem!=self.sid:remove('_Axis/Agents/'+path.stem+'.md',0);remove('_Axis/Agents/'+path.name,3600)
-        for path in sorted(self.path('_Axis/Agents',kind='directory').glob('*Z.md')):
             if path.stem==self.sid:continue
-            remove('_Axis/Agents/'+path.name,3600 if path.stem in retire else 86400)
+            name='_Axis/Agents/'+path.name
+            try:expired=now-self.path(name).stat().st_mtime>3600
+            except (Fault,OSError):
+                outcomes[name]='failed';continue
+            if expired and path.stem not in deferred:
+                marker=name[:-5]+'.md'
+                outcomes[marker]=self.remove_session_record(marker,0,now)
+                outcomes[name]=self.remove_session_record(name,3600,now,fenced_marker=marker)
+            else:outcomes[name]='kept'
+        for path in sorted(self.path('_Axis/Agents',kind='directory').glob('*Z.md')):
+            name='_Axis/Agents/'+path.name
+            if name in outcomes:continue
+            outcomes[name]='kept' if path.stem==self.sid or path.stem in deferred else self.remove_session_record(name,86400,now)
         self.guard()
-        return cleared
+        return outcomes
 
     def guard(self, starting=True, foreign=True):
         self.merge_access()
@@ -520,7 +1082,14 @@ class Startup:
         text=self.read(self.marker_name,optional=True)
         need(text is not None,'lease_missing',self.marker_name)
         need(text==self.marker_body(),'marker_mismatch',self.marker_name)
-        if foreign:need(not self.foreign_mains(),'foreign_main','_Axis/Agents')
+        if foreign:
+            if self.published_takeovers:
+                name='_Axis/Flags/session-id'
+                need(self.read(name).splitlines()[:1]==[self.sid],'completion',name)
+            live=self.foreign_mains(displaced=self.published_takeovers)
+            if live:
+                survivors=[m for m in live if m['session'] in self.state.get('takeover',{})]
+                raise Fault('foreign_main','_Axis/Agents',**({'survivors':survivors} if survivors else {}))
         if starting:
             value=self.read('_Axis/Flags/starting',optional=True)
             need(value is not None,'starting_missing','_Axis/Flags/starting')
@@ -531,6 +1100,10 @@ class Startup:
         path=self.path(name);fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW)
         try:
             need(read_fd(fd,name)==expected.encode(),'readback',name)
+            if name==self.marker_name and expected.splitlines()[:1]==['Main: session'] and fcntl is not None:
+                try:fcntl.flock(fd,fcntl.LOCK_SH|fcntl.LOCK_NB)
+                except (BlockingIOError,PermissionError):raise
+                except OSError:pass  # This file system has no advisory locks; the checks below still run.
             self.guard()
             need(identity(path.stat())==identity(os.fstat(fd)),'path_changed',name)
             regular(os.fstat(fd),name)
@@ -550,8 +1123,43 @@ class Startup:
         if bootstrap:self.owner_check()
         else:self.guard()
         self.path(relative,missing=True)
-        replace_shared(path,destination)
+        if name=='session-id':
+            self.publish_session_id(path,destination)
+        else:replace_shared(path,destination)
         need(self.read(relative)==text,'readback',relative)
+
+    def publish_session_id(self, staged, destination):
+        # Exclude a turn already between its last lease check and utime. The kernel releases these on process exit.
+        opened=[]
+        try:
+            for sid in self.state.get('takeover',{}):
+                marker='_Axis/Agents/'+sid+'.md'
+                try:fd=self.open_existing(marker)
+                except FileNotFoundError:continue
+                opened.append(fd)
+                need(fcntl is not None,'platform')
+                try:fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                except (BlockingIOError,PermissionError):
+                    raise Fault('foreign_main',marker,survivors=[{'session':sid}]) from None
+            self.check_starting_age()
+            replace_shared(staged,destination,self.check_publication)
+        finally:
+            for fd in opened:os.close(fd)
+            staged.unlink(missing_ok=True)
+
+    def check_publication(self):
+        # The starter might have been stopped or a pending Main renewed while the rename was waiting.
+        self.guard()
+        for sid,target in self.state.get('takeover',{}).items():
+            marker='_Axis/Agents/'+sid+'.md'
+            body=self.read(marker,optional=True)
+            if body is None:
+                self.takeover_bodies.pop(sid,None)
+                continue
+            if target['observed']!=marker_revision(self.path(marker).stat()):
+                raise Fault('marker_changed',marker,survivors=[{'session':sid}])
+            self.takeover_bodies[sid]=body
+        need(not self.exists('_Axis/Agents/'+self.sid+'.kill'),'lease_killed',self.marker_name)
 
     def clear_flag(self, name, starting=True):
         self.guard(starting=starting)
@@ -637,7 +1245,7 @@ class Startup:
             try:os.mkdir(path)
             except FileExistsError:candidate=advance(candidate);continue
             claim_identity=identity(path.stat());owner=secrets.token_hex(16)+'\n'+(candidate if bootstrap else self.sid)+'\n'
-            owner_path=self.path(relative+'/OWNER',missing=True);fd=os.open(owner_path,os.O_RDWR|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o644)
+            owner_path=self.path(relative+'/OWNER',missing=True);fd=os.open(owner_path,os.O_RDWR|os.O_CREAT|os.O_EXCL|getattr(os,'O_NOFOLLOW',0)|getattr(os,'O_BINARY',0),0o644)
             try:write_fd(fd,owner.encode());need(read_fd(fd,relative+'/OWNER')==owner.encode(),'timestamp_owner',relative)
             finally:os.close(fd)
             occupied=self.collision(candidate)
@@ -650,7 +1258,7 @@ class Startup:
             need(self.read(relative+'/OWNER')==owner,'timestamp_owner',relative)
             name=('_Memos/'+candidate+' - '+memo_subject+'.md') if memo_subject is not None else ((message_directory or '_Axis/'+family)+'/'+candidate+'.md');destination=self.path(name,missing=True)
             need(time.monotonic()-started<10,'claim_expired',relative)
-            fd=os.open(destination,os.O_RDWR|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o644)
+            fd=os.open(destination,os.O_RDWR|os.O_CREAT|os.O_EXCL|getattr(os,'O_NOFOLLOW',0)|getattr(os,'O_BINARY',0),0o644)
             try:write_fd(fd,raw);need(read_fd(fd,name,record_limit)==raw,'record_readback',name)
             finally:os.close(fd)
             need(self.read(name,limit=record_limit)==content,'record_readback',name)
@@ -661,12 +1269,19 @@ class Startup:
             return candidate,name
         raise Fault('collision_limit')
 
-    def claim(self, initial, host, take_over=()):
-        self.merge_access()
-        parse_stamp(initial)
-        need(parse_stamp(initial)<=dt.datetime.now(dt.timezone.utc),'timestamp_future')
-        need(isinstance(host,str) and host.strip()==host and 0<len(host)<=120 and all(ord(c)>=32 for c in host),'host')
-        path=self.path(self.claim_name,missing=True,kind='directory')
+    def claim(self, initial, host, take_over=(), *, effort=None, model=None, can_take_over=True):
+        result = admission_floor(self.root, 'Main', effort, model, can_take_over=can_take_over)
+        if result and result['status'] == 'refused':
+            return result
+        answers = take_over if isinstance(take_over, dict) else takeover_answers(take_over)
+        need(fcntl is not None,'platform')
+        path = self.prepare_claim(initial, host)
+        cleanup = self.clearance or {}
+        if result:
+            return {**result, **cleanup}
+        result, _, _ = self.takeover_decision(answers, can_take_over)
+        if result:
+            return {**result, **cleanup}
         try:os.mkdir(path)
         except FileExistsError:raise Fault('occupied_admission',self.claim_name) from None
         self.claim_identity=identity(path.stat());token=secrets.token_hex(16)
@@ -680,23 +1295,33 @@ class Startup:
         prior=self.read('_Axis/Flags/starting',optional=True)
         if prior is not None and prior.splitlines() and prior.splitlines()[0].strip() not in ('','cleared'):
             self.release_admission();raise Fault('unfinished_starting','_Axis/Flags/starting')
-        foreign=self.foreign_mains()
-        if foreign:self.release_admission();return {'status':'external','mains':foreign}
-        # Takeover of an idle Main (Claim-Session > Takeover): active within 1 hour joins as Auxiliary; under the
-        # Permissions threshold asks User; at or over it, or named by User's --take-over, is retired after admission.
-        idle=self.idle_mains();recent=[m for m in idle if m['idle_seconds']<3600]
-        if recent:self.release_admission();return {'status':'external','mains':recent}
-        level=self.permissions() if idle else 'Default';limit={'Restricted':24,'Default':7,'Autonomous':3}[level]
-        ask=[m for m in idle if m['idle_seconds']<limit*3600 and m['session'] not in take_over]
-        if ask:self.release_admission();return {'status':'ask','mains':ask,'permissions':level,'threshold_hours':limit}
+        try:
+            result, observed, idle = self.takeover_decision(answers, can_take_over)
+        except (Fault, OSError, UnicodeError):
+            self.release_admission()
+            raise
+        if result:
+            self.release_admission()
+            return {**result, **cleanup}
+        pending={m['session']:{'host':m['host'][:120],'idle_seconds':m['idle_seconds'],'observed':observed[m['session']],
+                               'basis':'explicit','last_active':m['last_active']} for m in idle}
+        takeover={'takeover':pending} if pending else {}
+        # A collision changes the ID, never its length. Reserve both fixed-length Log paths too.
+        log_path='_Axis/Logs/'+initial+'.md'
+        largest=dict(self.state,phase='committing',starting_log=log_path,started_log=log_path,**takeover)
+        if len(encoded(largest))>OWNER_LIMIT:
+            self.release_admission()
+            raise Fault('record_too_large',self.owner_name)
         final,name=self.record('Agents',lambda value:f'Main: session\n\nsession: {value}\nhost: {host}\n',initial,bootstrap=True)
-        self.owner_update(session=final,phase='admitted')
+        self.owner_update(session=final,phase='admitted',**takeover)
         self.write_flag('starting',final+'\n'+stamp()+'\n',bootstrap=True)
         self.guard()
-        cleared=self.sweep({m['session'] for m in idle},take_over)
-        return {'status':'admitted','session':final,'owner':token,'marker':name,'took_over':idle,'cleared':cleared,'permissions':level,'threshold_hours':limit}
+        outcomes=self.sweep(pending)
+        return {**cleanup,'status':'admitted','session':final,'owner':token,'marker':name,'took_over':[],'pending_takeover':idle,
+                'sweep':outcomes,'displacement_log_failures':list(self.displacement_log_failures),'cleared':list(outcomes.values()).count('removed')}
 
     def load(self, session, token, readonly=False):
+        need(fcntl is not None,'platform')
         parse_stamp(session);need(re.fullmatch('[0-9a-f]{32}',token),'owner_mismatch',self.owner_name)
         directory=self.path(self.claim_name,kind='directory');self.claim_identity=identity(directory.stat())
         self.owner_fd=os.open(self.path(self.owner_name),(os.O_RDONLY if readonly else os.O_RDWR)|os.O_NOFOLLOW)
@@ -706,9 +1331,16 @@ class Startup:
         except (BlockingIOError,PermissionError):raise Fault('operation_busy',self.owner_name) from None
         try:value=json.loads(read_fd(self.owner_fd,self.owner_name))
         except (ValueError,UnicodeError):raise Fault('owner_malformed',self.owner_name) from None
-        need(isinstance(value,dict) and set(value)==OWNER_KEYS and value['schema']==1 and value['kind']=='axis-startup-admission','owner_malformed',self.owner_name)
+        need(isinstance(value,dict) and set(value) in (OWNER_KEYS, OWNER_KEYS|{'takeover'}) and value['schema']==1 and value['kind']=='axis-startup-admission','owner_malformed',self.owner_name)
         need(value['session']==session and value['token']==token,'owner_mismatch',self.owner_name)
         need(value['phase'] in ('claiming','admitted','initialized','committing') and isinstance(value['host'],str) and value['host'] and '\n' not in value['host'],'owner_malformed',self.owner_name)
+        pending=value.get('takeover',{})
+        need(isinstance(pending,dict),'owner_malformed',self.owner_name)
+        for sid,target in pending.items():
+            need(ID.fullmatch(sid) and sid!=session and isinstance(target,dict) and set(target)=={'host','idle_seconds','observed','basis','last_active'} and
+                 isinstance(target['host'],str) and type(target['idle_seconds']) is int and target['idle_seconds']>=3600 and
+                 bound_target(target) and isinstance(target['observed'],list) and
+                 len(target['observed'])==3 and all(type(n) is int for n in target['observed']),'owner_malformed',self.owner_name)
         self.state=value;self.owner_check()
 
     def check_indexes(self):
@@ -888,11 +1520,16 @@ class Startup:
         policy=self.setting('Storage Policy')
         need((policy=='auto' or values['host-storage']=='serialized') and not (values['host-storage']=='atomic' and values['host-cloud-sync']=='yes'),'storage_ceiling','_Axis/Flags/host-storage')
 
+    def check_starting_age(self):
+        name='_Axis/Flags/starting'
+        need(time.time()-self.path(name).stat().st_mtime<120,'starting_stale',name)
+
     def commit(self, log):
         need(self.state['phase']=='initialized','phase',self.owner_name)
         need(re.fullmatch(r'_Axis/Logs/\d{4}(?:\.\d{2}){5}\.\d{3}Z\.md',log) and log==self.state['starting_log'],'starting_log','_Axis/Logs')
-        self.guard();self.renew('_Axis/Flags/starting',self.read('_Axis/Flags/starting'))
-        need(time.time()-self.path('_Axis/Flags/starting').stat().st_mtime<120,'starting_stale','_Axis/Flags/starting')
+        # A start that is slow but still owned (a long adoption, a busy host) renews its flag here and finishes; the
+        # age check before publication still refuses a commit that stalls after this point.
+        self.guard();self.renew('_Axis/Flags/starting',self.read('_Axis/Flags/starting'));self.check_starting_age()
         self.tracking(True);self.validate_capabilities()
         need(self.read(log)==f'Session Starting\n\nby: Main Agent\nsession: {self.sid}\n','starting_log',log)
         self.owner_update(phase='committing')
@@ -902,12 +1539,35 @@ class Startup:
         self.owner_update(started_log=started)
         self.clear_flag('project-overlay')
         self.write_flag('session-id',self.sid+'\n'+stamp()+'\n')
-        self.verify_session_id();self.guard()
+        self.verify_session_id()
+        # Authority for this exception begins at verified publication and ends with this commit.
+        self.published_takeovers=self.state.get('takeover',{})
+        try:return self.finish_commit(started)
+        finally:self.published_takeovers=()
+
+    def finish_commit(self, started):
+        self.guard()
+        self.displacement_log_failures=[]
+        # After confirmed publication a renewal cannot reclaim the old Main's authority.
+        outcomes=self.sweep_outcomes={};took_over=self.took_over;survivors=[]
+        for sid,target in self.state.get('takeover',{}).items():
+            name='_Axis/Agents/'+sid+'.md'
+            result=self.remove_session_record(name,3600,time.time(),target=target)
+            row={'session':sid,'host':target['host'],'idle_seconds':target['idle_seconds'],'basis':target['basis']}
+            if result=='removed_after_renewal':
+                row['renewed']=True
+                result='removed'
+            outcomes[name]=result
+            if os.path.lexists(self.root/name):
+                survivors.append(row)
+                if result=='removed':outcomes[name]='failed'
+            elif result=='removed':took_over.append(row)
         self.clear_flag('starting');self.release_admission(lease=True)
         remaining=self.read('_Axis/Flags/starting',optional=True)
         need(remaining is None or remaining.splitlines()[:1]==['cleared'],'completion','_Axis/Flags/starting')
         self.verify_session_id();need(not (self.root/self.claim_name).exists(),'completion',self.claim_name)
-        return {'status':'committed','session':self.sid,'started_log':started}
+        return {'status':'committed','session':self.sid,'started_log':started,'sweep':outcomes,'cleared':len(took_over),
+                'took_over':took_over,'survivors':survivors,'displacement_log_failures':self.displacement_log_failures}
 
     def verify_session_id(self):
         name='_Axis/Flags/session-id';lines=self.read(name).splitlines()
@@ -917,6 +1577,19 @@ class Startup:
     def close(self):
         if self.owner_fd is not None:os.close(self.owner_fd);self.owner_fd=None
 
+class RecoveryLog(Startup):
+    """Use the ordinary timestamp reservation before a new Main has a lease."""
+    def __init__(self, root):
+        ProjectFiles.__init__(self,root)
+
+    def owner_check(self):
+        self.merge_access()
+
+    def write(self, session, who):
+        body=f'Unfinished start cleared\n\nby: Axis startup\ncleared-session: {session}\nkilled-by: {who}\n'
+        self.record('Logs',lambda _:body,bootstrap=True)
+
+
 class Session(Startup):
     """Ordinary record creation after startup. The lease is the caller's own live, untombstoned Marker; there is no
     admission claim. Minting, claim, collision scan, exclusive create, read-back and Marker renewal are record()'s."""
@@ -925,6 +1598,11 @@ class Session(Startup):
         self.state={'session':session,'phase':'session'};self.lease=None
 
     def marker_body(self):return self.lease[0]
+
+    def publish_session_id(self, staged, destination):
+        # A running session refreshes its own flag under its lease; the start-up fence belongs to a start's commit.
+        try:replace_shared(staged,destination)
+        finally:staged.unlink(missing_ok=True)
 
     def guard(self, starting=True, foreign=True):
         self.merge_access()
@@ -1024,49 +1702,6 @@ class Admission(Startup):
         # No admission claim: record(bootstrap=True) re-checks merge state, then its own timestamp claim and tombstone.
         self.merge_access()
 
-    def surfaces(self):
-        """The User's surface table: {surface: (role row, read scope)}; a missing table has no rows. An explicit
-        `surface-schema: 2` table goes to strict_surfaces(); a malformed or unsupported marker refuses, never schema 1."""
-        text=self.read(SURFACES,optional=True,limit=65536);self.bound=set()
-        if text is None:return {}
-        try:
-            # A reader failure that is not one of its own refusals is still a stated refusal, never a traceback.
-            prefix=surface_parser()
-            if surface_schema(text)==2:return self.strict_surfaces(strict_table(text,prefix))
-        except Fault:raise
-        except Exception:raise Fault('surface_parser',SURFACES) from None
-        rows={};header=None
-        for line in text.splitlines():
-            if not line.startswith('|'):continue
-            cells=[c.strip() for c in line.strip().strip('|').split('|')]
-            if header is None:
-                need([c.lower() for c in cells]==['surface','role','read scope'],'surface_table_invalid',SURFACES);header=cells;continue
-            if all(set(c)<=set('-: ') for c in cells):continue
-            need(len(cells)==3,'surface_table_invalid',SURFACES)
-            name,role,scope=cells;row=role_named(role.strip('`'))
-            need(SURFACE_NAME.fullmatch(name.strip('`')) is not None and row is not None and row['name'] in DECLARABLE and name.strip('`') not in rows,'surface_table_invalid',SURFACES)
-            if scope.lower()=='project':folders=None
-            else:
-                folders=tuple(f.strip().strip('`').rstrip('/') for f in scope.split(',') if f.strip())
-                need(folders and all(FOLDER_NAME.fullmatch(f) and not f.startswith(('_','.')) for f in folders),'surface_table_invalid',SURFACES)
-            need(folders is not None or row['serves']=='User','surface_scope_required',SURFACES)
-            rows[name.strip('`')]=(profile(row,folders),folders)
-        need(header is not None or not rows,'surface_table_invalid',SURFACES)
-        return rows
-
-    def strict_surfaces(self, table):
-        """Schema-2 rows in the schema-1 shape. A `manual` row is an ordinary row. A host-bound row needs a verified host
-        declaration, which no host supplies yet: it goes to self.bound, which admit() refuses, and is never returned."""
-        rows={}
-        for surface,role,scope,binding in table:
-            row=role_named(role);folders=None if scope=='project' else tuple(scope)
-            need(row is not None and row['name']==role,'surface_table_invalid',SURFACES)
-            if binding!='manual':self.bound.add(surface);continue
-            need(row['name'] in DECLARABLE and all(not f.startswith(('_','.')) for f in folders or ()),'surface_table_invalid',SURFACES)
-            need(folders is not None or row['serves']=='User','surface_scope_required',SURFACES)
-            rows[surface]=(row,folders)
-        return rows
-
     def update_waiting(self):
         """True while _Axis/Updates/ holds a transaction that is not closed (completed, consumed, or rolled back and released). Names only."""
         if not os.path.lexists(self.root/'_Axis/Updates'):return False
@@ -1081,9 +1716,12 @@ class Admission(Startup):
             return True
         return False
 
-    def admit(self, role, host, surface=None, cause='declared', legacy_channel=False, initial=None):
+    def admit(self, role, host, surface=None, cause='declared', legacy_channel=False, initial=None, *, effort=None, model=None):
         row=role_named(role)
         need(row is not None and row['name'] in DECLARABLE,'role_not_declarable',str(role))
+        refusal = admission_floor(self.root, row['name'], effort, model)
+        if refusal:
+            return refusal
         declared=declared_role()
         need(declared is None or declared['file']==row['file'],'declared_role_mismatch','AXIS_ROLE')
         # The guardrails hook reads the launcher's AXIS_SURFACE; when it is set, it must name this declaration's surface.
@@ -1114,7 +1752,7 @@ class Admission(Startup):
         else:
             need(cause=='live-main' and row['name']=='Auxiliary' and surface is None,'cause',str(cause))
             # The claim steps down for a fresh Main, a recently active idle one, or the User's choice to join beside an idle one.
-            need(bool(self.foreign_mains() or self.idle_mains()),'no_live_main','_Axis/Agents')
+            need(bool(self.observed_mains()),'no_live_main','_Axis/Agents')
         # AXIS_ROLE names the admitted row, or the base row of an admitted shared-channel profile (the hook then holds the row's profile).
         need(declared is None or declared is row or declared['name']==row['file']!=row['name'],'declared_role_mismatch','AXIS_ROLE')
         # The guardrails hook reads only inside both the launcher's AXIS_READ_SCOPE and the live row; when it is set, it must name exactly this row's folders.
@@ -1140,12 +1778,27 @@ def body_input(path):
         return data.decode('utf-8')
     except (OSError,UnicodeError):raise Fault('body') from None
 
+def print_admission(result, effort=None):
+    if result['status'] == 'ask':
+        result['message'] = ' '.join(takeover_question(m) for m in result['mains'])
+        if effort_class(effort) == 'unknown':
+            result['message'] += ' ' + UNKNOWN_EFFORT + '.'
+    print(json.dumps(result, sort_keys=True))
+    return REFUSED if result['status'] == 'refused' else 0
+
+
 def main():
     engine=None
+    view=None
     try:
         parser=Parser();parser.add_argument('--root',required=True);sub=parser.add_subparsers(dest='operation',required=True,parser_class=Parser)
-        claim=sub.add_parser('claim');claim.add_argument('--initial',required=True);claim.add_argument('--host',required=True);claim.add_argument('--take-over',action='append',default=[]);claim.add_argument('--declared-role')
+        claim=sub.add_parser('claim');claim.add_argument('--initial',required=True);claim.add_argument('--host',required=True);claim.add_argument('--take-over',action='append',nargs='+',default=[]);claim.add_argument('--declared-role')
+        claim.add_argument('--interaction', default='interactive', choices=('interactive','headless','channel','unknown','group'));claim.add_argument('--scheduled', action='store_true');claim.add_argument('--surface')
+        clear=sub.add_parser('clear-start');clear.add_argument('--session',required=True)
         admit=sub.add_parser('admit');admit.add_argument('--role',required=True);admit.add_argument('--host',required=True);admit.add_argument('--surface');admit.add_argument('--cause',choices=('declared','live-main'),default='declared');admit.add_argument('--legacy-channel',action='store_true');admit.add_argument('--initial')
+        for command in (claim, admit):
+            command.add_argument('--effort', action='append')
+            command.add_argument('--model')
         for name in ('initialize','record-capabilities','commit','check-indexes'):
             command=sub.add_parser(name);command.add_argument('--session',required=True);command.add_argument('--owner',required=True)
             if name=='commit':command.add_argument('--starting-log',required=True)
@@ -1154,8 +1807,45 @@ def main():
         memo=sub.add_parser('memo');memo.add_argument('--session',required=True);memo.add_argument('--subject',required=True);memo.add_argument('--body-file')
         track=sub.add_parser('track');track.add_argument('--session',required=True);track.add_argument('--type',choices=('INTENT','STATUS','ASK','REPLY','DONE'),required=True);track.add_argument('--scope',required=True);track.add_argument('--text',required=True)
         args=parser.parse_args()
-        if fcntl is None or not hasattr(os,'O_NOFOLLOW') or os.utime not in os.supports_fd:
-            print(json.dumps({'status':'unavailable','code':'platform'}));return 3
+        if args.operation=='clear-start':
+            result=clear_start(args.root,args.session)
+            print(json.dumps(result,sort_keys=True));return 0 if result['status']=='cleared' else 2
+        portable_only = fcntl is None or not hasattr(os,'O_NOFOLLOW') or os.utime not in os.supports_fd
+        if args.operation in ('claim', 'admit'):
+            args.effort = deciding_effort(args.effort)
+            role = (declaration(args.declared_role, os.environ.get('AXIS_ROLE')) if args.operation == 'claim'
+                    else (role_named(args.role) or {}).get('name', args.role))
+            can_take_over = (args.operation == 'claim' and role == 'Main' and not args.scheduled
+                             and args.interaction in ('interactive', 'channel'))
+            if args.operation == 'claim' and role != 'Main':
+                result = admission_floor(args.root, role, args.effort, args.model)
+                if not result:
+                    result = {'status': 'declared', 'role': role}
+                    notice = declared_notice(args.root)
+                    if notice:
+                        result['message'] = notice
+                return print_admission(result)
+            if can_take_over and (args.surface is not None or 'AXIS_SURFACE' in os.environ):
+                named = [value.strip() for value in (args.surface, os.environ.get('AXIS_SURFACE')) if value is not None]
+                need(all(named) and len(set(named)) == 1, 'declared_surface_mismatch', 'AXIS_SURFACE')
+                surface_reader = SurfaceReader(args.root)
+                hit = surface_reader.surfaces().get(named[0])
+                need(named[0] not in surface_reader.bound, 'surface_unverified', SURFACES)
+                can_take_over = hit is None or hit[1] is None
+            if portable_only:
+                result = admission_floor(args.root, role, args.effort, args.model, can_take_over=can_take_over)
+                if args.operation == 'claim' and not (result and result['status'] == 'refused'):
+                    view = MainActivity(args.root)
+                    answers = takeover_answers(args.take_over)
+                    view.prepare_claim(args.initial, args.host)
+                    result, _, _ = view.takeover_decision(answers, can_take_over)
+                    if result and view.clearance:result.update(view.clearance)
+                if result:
+                    return print_admission(result, args.effort)
+        if portable_only:
+            result={'status':'unavailable','code':'platform'}
+            if view and view.clearance:result.update(view.clearance)
+            print(json.dumps(result));return 3
         if args.operation=='track':
             engine=Session(args.root,args.session);print(json.dumps(engine.track(args.type,args.scope,args.text),sort_keys=True));return 0
         if args.operation=='memo':
@@ -1165,30 +1855,31 @@ def main():
             content=body_input(args.body_file);engine=Session(args.root,args.session)
             print(json.dumps(engine.create(args.family,content),sort_keys=True));return 0
         if args.operation=='admit':
-            engine=Admission(args.root);result=engine.admit(args.role,args.host,args.surface,args.cause,args.legacy_channel,args.initial)
-            print(json.dumps(result,sort_keys=True));return 0
-        if args.operation=='claim':
-            # 3.16: a session declared for another role never takes Main's lease; nothing is written.
-            for value in (args.declared_role, os.environ.get('AXIS_ROLE')):
-                if value and value.strip():
-                    row=role_named(value)
-                    if row is None or not row['exclusive']:
-                        print(json.dumps({'status':'declared','role':row['name'] if row else value.strip()},sort_keys=True));return 0
+            engine=Admission(args.root);result=engine.admit(args.role,args.host,args.surface,args.cause,args.legacy_channel,args.initial,effort=args.effort,model=args.model)
+            return print_admission(result)
         engine=Startup(args.root)
         if args.operation=='claim':
-            for value in args.take_over:parse_stamp(value)
-            result=engine.claim(args.initial,args.host,tuple(args.take_over))
+            result=engine.claim(args.initial,args.host,args.take_over,effort=args.effort,model=args.model,can_take_over=can_take_over)
         else:
             engine.load(args.session,args.owner,readonly=args.operation=='check-indexes')
             if args.operation=='initialize':result=engine.initialize()
             elif args.operation=='record-capabilities':result=engine.record_capabilities(args.observations)
             elif args.operation=='check-indexes':result=engine.check_indexes()
             else:result=engine.commit(args.starting_log)
+        if args.operation == 'claim':
+            if result['status'] == 'admitted' and effort_class(args.effort) == 'unknown':
+                result['notices'] = [UNKNOWN_EFFORT]
+            return print_admission(result, args.effort)
         print(json.dumps(result,sort_keys=True));return 0
-    except Fault as error:
-        print(json.dumps({'status':'error','code':error.code,'path':error.path},sort_keys=True));return 2
-    except (OSError,UnicodeError,ValueError,KeyError,TypeError):
-        print(json.dumps({'status':'error','code':'io_or_record','path':''},sort_keys=True));return 2
+    except (Fault,OSError,UnicodeError,ValueError,KeyError,TypeError) as error:
+        result={'status':'error','code':'io_or_record','path':''}
+        if isinstance(error,Fault):result.update(code=error.code,path=error.path,**error.details)
+        activity=engine or view
+        if activity and activity.clearance:result.update(activity.clearance)
+        if engine and engine.took_over:result['took_over']=engine.took_over
+        if engine and engine.displacement_log_failures:result['displacement_log_failures']=engine.displacement_log_failures
+        if engine and 'failed' in engine.sweep_outcomes.values():result['sweep']=engine.sweep_outcomes
+        print(json.dumps(result,sort_keys=True));return 2
     finally:
         if engine is not None:engine.close()
 

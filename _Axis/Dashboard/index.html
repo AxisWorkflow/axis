@@ -380,10 +380,42 @@ async function read(url){
 }
 function markPartial(partial, card){ if (partial instanceof Set) partial.add(card); }
 function markUnlessMissing(partial, card, error){ if (!error || error.status !== 404) markPartial(partial, card); }
-async function listDir(url){                       // parse the filtered Axis server directory listing
+async function directoryFiles(url){                       // parse the filtered Axis server directory listing
   const html = await read(url); const out = [];
   for (const m of html.matchAll(/href="([^"?]+\.md)"/g)) out.push(decodeURIComponent(m[1]).split("/").pop());
   return [...new Set(out)];
+}
+async function liveNotes(){
+  const files = liveNoteFiles(await directoryFiles(DIRS.Notes)), visible = [];
+  // Limit concurrent requests. The bundled server may ignore Range, so stop reading at the prefix.
+  async function isLive(name){
+    const result = await fetch(DIRS.Notes + encodeURIComponent(name), {cache:"no-store", headers:{Range:"bytes=0-10"}});
+    if (!result.ok) throw new Error(name);
+    if (!result.body) return !(await result.text()).startsWith("OBSOLETE - ");
+    const reader = result.body.getReader(), prefix = new Uint8Array(11);
+    let length = 0;
+    try {
+      while (length < prefix.length){
+        const {value, done} = await reader.read();
+        if (done) break;
+        const part = value.subarray(0, prefix.length - length);
+        prefix.set(part, length);
+        length += part.length;
+      }
+    } finally { await reader.cancel(); }
+    return new TextDecoder().decode(prefix.subarray(0, length)) !== "OBSOLETE - ";
+  }
+  for (let i = 0; i < files.length; i += 8){
+    const batch = files.slice(i, i + 8), active = await Promise.all(batch.map(isLive));
+    visible.push(...batch.filter((_, n) => active[n]));
+  }
+  return visible;
+}
+let pendingNoteList;
+async function listDir(url){
+  if (url !== DIRS.Notes) return directoryFiles(url);
+  if (!pendingNoteList) pendingNoteList = liveNotes().finally(() => { pendingNoteList = null; });
+  return (await pendingNoteList).slice();
 }
 const MEMOS = "../../_Memos/";
 function reviewKey(path){ const f = path.split("/").pop(); return /^\d{4}-\d\d-\d\d - /.test(f) ? f.slice(0,10).replace(/-/g, ".") + f.slice(10) : f; }
@@ -441,6 +473,15 @@ function parseSettings(md){
     if (m) vals[name] = m[1].trim();
   }
   return vals;
+}
+function noteLimit(vals){
+  const raw = vals["Max Notes"] || "";
+  if (!/^(?:[0-9]{1,6}|[0-9]{1,3},[0-9]{3})$/.test(raw)) return null;
+  const limit = Number(raw.replace(",", ""));
+  return limit <= 100000 ? limit : null;
+}
+function liveNoteFiles(files){
+  return files.filter(f => /^\d{4}(?:\.\d{2}){5}\.\d{3}Z\.md$/.test(f));
 }
 function parseAxisVersion(md){
   const matches = [...md.matchAll(/^current-version:[ \t]*(\d{2}\.\d{2}\.\d{2}(?:-[1-9]\d*)?|[1-9]\d*\.\d{2})[ \t]*$/gm)];
@@ -835,9 +876,9 @@ async function collectOperationalNotices(partial){ // actionable notices for the
     if (nreq) notices.push({html:`${nreq} Submission${nreq>1?"s are":" is"} awaiting a Main Agent - type <code>Start Axis</code> in a session to triage.`, important:false});
   } catch(e){ markUnlessMissing(partial, "Status", e); }
   try {                                            // Notes over the Max Notes limit
-    const max = parseInt(vals["Max Notes"], 10);
-    if (!isNaN(max)) { const n = (await listDir(DIRS.Notes)).length;
-      if (n > max) notices.push({html:`Notes exceed the configured limit (${n}/${max}) - <code>^fix refresh</code> archives them.`, important:false}); }
+    const max = noteLimit(vals);
+    if (max !== null) { const n = (await listDir(DIRS.Notes)).length;
+      if (n > max) notices.push({html:`Live Notes exceed the configured limit (${n}/${max}). Review the excess with <code>^fix refresh</code>.`, important:false}); }
   } catch(e){ markPartial(partial, "Status"); }
   try {                                            // project setup incomplete
     if ((await read(F.project)).includes("{{")) notices.push({html:`⚠&nbsp; Project setup incomplete - ask your Agent for help.`, important:true});
@@ -1141,14 +1182,19 @@ async function renderIdeas(partial){
 
 async function renderNotes(partial){               // Line-1 subjects of the most recent Notes
   try {
-    const files = (await listDir(DIRS.Notes)).sort().reverse().slice(0, 25);
+    const files = (await listDir(DIRS.Notes)).sort().reverse();
+    let max = null;
+    try { max = noteLimit(parseSettings(await read(F.settings))); }
+    catch(e){ markPartial(partial, "Notes"); }
+    const count = `<p class="muted">${files.length} live Notes (Max Notes ${max === null ? "not set" : max.toLocaleString("en-US")})</p>`;
     const items = [];
-    for (const f of files) {
+    for (const f of files.slice(0, 25)) {
       try { const t = await read(DIRS.Notes + f);
+            if (t.startsWith("OBSOLETE - ")) continue;
             items.push(`<li><a href="${DIRS.Notes + encodeURIComponent(f)}" data-doc="${DIRS.Notes + encodeURIComponent(f)}">${esc((t.split("\n")[0]||"").trim() || f)}</a></li>`); }
       catch(e){ markPartial(partial, "Notes"); }
     }
-    el("notes").innerHTML = "<h2>Notes</h2>" + (items.length ? "<div class=\"scrollbody\"><ul>"+items.join("")+"</ul></div><button type=\"button\" class=\"more\" onclick=\"showFamily('Notes')\">More…</button>" : "<div class='muted'>No notes yet - use <code>^note</code>.</div>");
+    el("notes").innerHTML = "<h2>Notes</h2>" + count + (items.length ? "<div class=\"scrollbody\"><ul>"+items.join("")+"</ul></div><button type=\"button\" class=\"more\" onclick=\"showFamily('Notes')\">More…</button>" : "<div class='muted'>No notes yet - use <code>^note</code>.</div>");
   } catch(e){ markPartial(partial, "Notes"); el("notes").innerHTML = "<h2>Notes</h2><div class='muted'>" + NEEDS_SERVER + "</div>"; }
 }
 
@@ -1387,6 +1433,8 @@ function scrollDocSection(container, path){
 async function docView(path){
   path = path.split("#")[0];
   try { const md = await read(path), title = subjectOf(md, path.split("/").pop());
+        if (path.startsWith(DIRS.Notes) && md.startsWith("OBSOLETE - "))
+          return {title:"Retired Note", html:"<p>This Note was retired.</p>"};
         const lines = md.replace(/\r\n/g, "\n").split("\n"), first = lines.findIndex(l => l.trim());
         if (first >= 0 && !/^#/.test(lines[first].trim())) lines.splice(first, 1);   // a plain subject line repeats the title
         return {title, html:mdToHtml(lines.join("\n"), path)}; }

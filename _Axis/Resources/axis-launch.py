@@ -35,6 +35,14 @@ def module(name):
     value = importlib.util.module_from_spec(spec); spec.loader.exec_module(value); return value
 
 
+def launch_effort(reports):
+    if not reports:
+        return os.environ.get('AXIS_EFFORT')
+    if len(reports) == 1:
+        return reports[0]
+    return module('startup-state').deciding_effort(reports)
+
+
 def axis_project(p):
     """An Axis project: its brief is in _Instructions/ or, before its files have moved, in _Config/ or _Axis/."""
     return any((p / folder / 'PROJECT.md').is_file() for folder in ('_Instructions', '_Config', '_Axis'))
@@ -214,6 +222,7 @@ HELP = """axis - optional terminal add-on for Axis Workflow. Python 3 is needed;
   axis help                                 print this text; so do --help, -h and no arguments
 
 `start` and `retire` use the current folder when PROJECT is omitted. --agent defaults to codex.
+--effort VALUE passes the reported effort through to startup.
 --access subscription|api-key|either and --allow-api choose the model access for one launch.
 ROLE is Auxiliary, Assistant or Observer; the channel's row makes an Assistant private or shared.
 Without this utility, end a Main from its project folder: python3 _Axis/Resources/axis-roles.py retire
@@ -236,7 +245,7 @@ def main(argv=None):
             print('axis: an agent starts a child project only through ^^start, which passes --source-root, --session and --authority', file=sys.stderr); return 2
         if any(a.split('=')[0] in ('--role', '--surface') for a in rest):
             print('axis: start opens a Main session; start a declared role with `axis [project] --role ROLE --surface NAME`', file=sys.stderr); return 2
-        valued = {'--agent', '--access'}
+        valued = {'--agent', '--access', '--effort'}
         target = next((x for i, x in enumerate(rest) if not x.startswith('-') and not (i and rest[i - 1] in valued)), '.')
         try: roles.start(argparse.Namespace(project=target), lambda root, args: None)
         except roles.RoleActionError as exc:
@@ -247,12 +256,21 @@ def main(argv=None):
             print('axis: a terminal session for this project is still open; attach with `axis ' + shlex.quote(target) + '`, or close it first, then run `axis start` again', file=sys.stderr); return 2
         return main(rest or ['.'])
     if argv and argv[0] in {'probe', 'status', 'start'}:
-        return subprocess.call([sys.executable, str(Path(__file__).with_name('session-adapters.py')), *argv])
+        # Supervised startup accepts the same report as an interactive launch. The adapter
+        # inherits it through its host environment, including when invoked directly.
+        report = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+        report.add_argument('--effort', action='append')
+        provided, rest = report.parse_known_args(argv)
+        env = dict(os.environ)
+        if provided.effort is not None:
+            env['AXIS_EFFORT'] = launch_effort(provided.effort)
+        return subprocess.call([sys.executable, str(Path(__file__).with_name('session-adapters.py')), *rest], env=env)
     parser = argparse.ArgumentParser(prog='axis', add_help=False)
     parser.add_argument('-h', '--help', action='store_true')
     parser.add_argument('target', nargs='?', default='.')
     parser.add_argument('roots', nargs='*')
     parser.add_argument('--agent', default='codex', choices=('codex', 'claude', 'none'))
+    parser.add_argument('--effort', action='append', help='effort reported by the host for this start')
     parser.add_argument('--access', choices=('subscription', 'api-key', 'either'))
     parser.add_argument('--allow-api', action='store_true', help='authorize paid API use for this interactive session; provider billing controls remain external')
     parser.add_argument('--detach', action='store_true')
@@ -260,6 +278,7 @@ def main(argv=None):
     parser.add_argument('--surface', help='the channel name the role is declared for; it needs a row in the channel table')
     parser.add_argument('--run-child', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    args.effort = launch_effort(args.effort)
     if args.help:
         print(HELP, end=''); return 0
     try:
@@ -288,6 +307,8 @@ def main(argv=None):
             if not executable: raise ValueError('selected agent executable is unavailable')
             access = module('model-access')
             command, env, _ = access.prepare(root, args.agent, [executable], mode=args.access, paid_authorized=args.allow_api)
+            if args.effort is not None:
+                env['AXIS_EFFORT'] = args.effort
             if row is not None:
                 child_env(env, root, row, args.surface)
                 command = child_command(args.agent, command, row, line, root, args.surface)
@@ -300,6 +321,8 @@ def main(argv=None):
         if not tmux: raise ValueError('tmux is unavailable; open the project in your agent normally, or opt in through ^install axis')
         # Credentials are read by the fresh child, never placed in tmux arguments/server settings.
         child = [sys.executable, str(Path(__file__).resolve()), str(root), '--agent', args.agent, '--run-child']
+        # tmux may already be running with a different environment. Carry this launch's report.
+        child += ['--effort=' + (args.effort if args.effort is not None else 'unknown')]
         if row is not None: child += ['--role', row['name'], '--surface', args.surface]
         if args.access: child += ['--access', args.access]
         if args.allow_api: child += ['--allow-api']

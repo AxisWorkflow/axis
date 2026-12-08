@@ -55,6 +55,10 @@
 ### Sessions and Capabilities
 
 - **Session** - One continuous run of a **Main Agent**, from Session Start to wind-down.
+- **Effort floor** - Minimum reported effort for Main, Auxiliary and Assistants on private or shared channels. Below medium the session answers read-only, and unknown effort is disclosed at Main startup.
+- **Takeover question** - At one hour idle, an eligible interactive start asks whether to replace the Main or join beside it as Auxiliary. The answer to take over is bound to the Main's ID and last activity.
+- **Displaced Main** - A window whose session has lost the Main role to another session. It stays read-only except for the owner's confirmed `^retire`.
+- **Unfinished start** - A startup that has yet to release its claim. Wait for a working starter, or follow [Startup admission](/_Axis/SPECIFICATION.md#startup-admission) to recover an abandoned one.
 - **Session Start** - The startup protocol in [Resources > Start-Session].
 - **Session ID** - Timestamp identifying one **Session** - printed on the `SID_{Session ID}` line that starts the first reply after successful Session Start validation, and after every per-turn `OK` of a role with a reply frame; see [Practices > Flags].
 - **Capability** - A Host facility that conditionally enables an Axis feature - see [Rules > Capabilities].
@@ -80,6 +84,7 @@
 - **Channel table** - `_Axis/SURFACES.md`, the User's list of channels with the one role and the read scope each may run: for an Assistant, `project` makes the channel private and a list of folders makes it shared. Main changes it only on the User's direct instruction.
 - **Read scope** - The Project Subfolders a role that serves other people may read, named in its channel-table row.
 - **Tombstone** - `_Axis/Agents/{ID}.kill` - the kill signal that revokes an Agent's Marker lease (see [Practices > Markers > The Lease]).
+- **^retire** - The owner's Command to end a Main from another eligible session or a verified private Assistant channel. Check the preview and reply in a separate message with `RETIRE` and its single-use code.
 - **axis retire** - Short form, after `^install axis`, of `python3 _Axis/Resources/axis-roles.py retire`: the User's terminal command that ends a project's live Main after the typed word `RETIRE`; no session changes its own role. An agent may run it only on a direct child project, with a record of the owner's instruction.
 - **Protected Content** - Name-suffix access control: `_U` = User-controlled, read-only for Agents; `_X` = excluded, invisible to Agents (see [Practices > Protected]).
 - **Stale** - Past freshness window (locks 10 sec; `starting` 2 min; `session-id` completion check 60 sec; **Markers** 1 hour).
@@ -131,6 +136,7 @@
 - **Checksum** - A digest used to detect changed content. It does not prove who wrote or approved it.
 - **Lazy-Loading** - Practice of loading detail using **Index-Detail Pattern** only as needed.
 - **Archive** - Each record family's own `Archive/` folder inside the project (such as `_Axis/Logs/Archive/` or `_Memos/Archive/`), where finished records go out of routine reading and are read in place when a task needs them; `_Axis/Archive/` and [Settings > Archive Location] are older places still searched - see [Practices > Archiving].
+- **Archive round receipt** - The one `Reference move` Log for a nonempty round. It records the reason and the path and checksum of the tracked list of sources, destinations and original byte hashes.
 - **Cold Storage** - One folder User chooses outside the project and its repository, on another drive or in a cloud folder, that holds old archived records and need not always be connected; agents read it in place when it is reachable, and the catalog says what is there when it is not.
 - **Catalog** - What the project knows about put-away material: the Archive folders' listings, the cards in `_Axis/ColdStorage/` and each family's `Archive/COLD.md`; agents find put-away items through it, and `^retrieve` searches it.
 - **Trash** - Deletion staging under `_Trash/`: each item is dated on arrival and kept at least 2 days before a sweep (Session Start, `^resume`, `^fix refresh`) deletes it - see [Practices > Trash].

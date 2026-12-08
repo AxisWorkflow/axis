@@ -17,7 +17,7 @@
 - Never overwrite a Review - each has its own timestamped file.
 - Task Status values are: Active, Blocked, Completed, Cancelled.
 - Log files: Line 1=Subject (≤ 80 chars), Line 2=blank, Line 3=`by:` author (e.g., `by: Main Agent`), Lines 4+ = body.
-- Note files: Line 1=Subject (≤ 80 chars), Line 2=blank, Lines 3+ = body (≤ 250 words).
+- Live Note files: Line 1=Subject (≤ 80 chars), Line 2=blank, Lines 3+ = body (≤ 250 words). Retired Notes stay immutable in the Archive, including during link repair. Restore them under [Practices > Notes > Restoring a Note].
 - Idea files: Line 1=Subject, Line 2=blank, then `status:` / `priority:` / `created:` / `reviewed:` fields, then body.
 - Follow-Up files: Line 1=`Follow-Up: {ask}` (≤ 80 chars), Line 2=blank, then `type:` / `raised:` / `updated:` / `due:` / `blocks:` / `resolved:` / `outcome:` / `resolution-ref:` fields, then one self-contained ask paragraph.
 - Reminder files: Line 1=`Reminder: {subject}` (≤ 80 chars), Line 2=blank, then `created:` / `updated:` / `due-at:` / `timezone:` / `target:` / `reopens:` / `outcome:` fields, then one standalone reminder paragraph.
@@ -26,8 +26,7 @@
 - Marker files: Line 1=Subject (`Main: session`, `Auxiliary: {host}`, or `Subagent: {role}`), Line 2=blank. Main and Auxiliary Markers carry `session: {Session ID}` plus the host; Subagent Markers carry start time, return condition, and Log pointer.
 - CX Report files: Line 1=`CX: {topic}`; Audit Report files: Line 1=`Audit: {topic}`; Review files: Line 1=`Review: {topic}`; Supervision files: Line 1=`Supervision: {action} - {scope}` (each ≤ 80 chars).
 - Directive entries in `DIRECTIVES.md`: a `## {name}` heading with `#### Keywords` / `#### Description` / `#### Triggers` / `#### Behavior` subsections.
-- At Default/Aggressive Archiving, archive eligible excess Notes after reviewing current guidance; Never reports excess without moving.
-- Automatic Note archiving is purely count-based - there is no time-based expiry of Notes.
+- Apply [Practices > Archiving > Automatic Note Overflow] to excess live Notes.
 - Local archives live under `_Axis/{record-family}/Archive/`; cold storage is external with local catalogs. Legacy Archive Location remains readable. WORM bytes and original IDs remain protected.
 - Only Completed or Cancelled Tasks may be archived. After verified movement, remove their active index entries and retain a family Archive pointer; archived status remains discoverable.
 - Open Follow-Ups live only in `_Axis/Followups/`; terminal Follow-Ups self-archive unchanged unless Archiving Never retains them locally under `_Axis/Followups/Archive/` and are never restored.

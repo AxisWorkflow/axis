@@ -7,13 +7,18 @@ With --check-only it validates without renewing or writing context/host state; i
 With --recover it renews nothing and prints the files to re-read after compaction plus pointers to current state.
 With --recover-id (--remembered, --transcript, --host) it renews nothing and writes nothing: ADOPT {ID} (exit 0) when exactly one live
 Main record for this project and host matches the session-id Flag and the remembered copy (the transcript copy only when there is
-no remembered copy) and any binding of this host session names it; otherwise, or for a linked control folder, ASK (exit 5).
-Exit 0 prints OK, the SID_ line for roles with a reply frame (plus any items to handle, then their filled-in reply frame); 3 KILLED; 4 LOST LEASE (missing Marker); 6 FOREIGN MAIN or TAKEN OVER;
-7 READ-ONLY (the host refused the renewal); 8 VERSION CHANGED or VERSION UNVERIFIED; 9 MERGE HELD (a merge is pending or unverified); 10 CONTEXT LOST (a context check failed); 2 an error (a malformed or refused call). It never recreates a missing Marker, never executes an
+no remembered copy), any binding of this host session names it, and startup is not held; otherwise, or for a linked control folder, ASK (exit 5).
+Exit 0 prints OK, the SID_ line for roles with a reply frame (plus any items to handle, then their filled-in reply frame); 3 KILLED; 4 LOST LEASE (missing Marker); 6 FOREIGN MAIN, TAKEN OVER or STARTUP HELD;
+7 READ-ONLY (the host refused the renewal); 8 VERSION CHANGED or VERSION UNVERIFIED; 9 MERGE HELD (a merge is pending or unverified); 10 CONTEXT LOST (a context check failed); 11 EFFORT LOW (lease renewed, no shared writes); 2 an error (a malformed or refused call). It never recreates a missing Marker, never executes an
 update helper, and never writes anything except the renewed Marker mtime and its own files under _Temp/Context/ (context check
 state and the optional hook binding)."""
 import argparse,datetime as dt,errno,hashlib,importlib.util,json,os,re,stat,sys,time
+from contextlib import contextmanager
 from pathlib import Path
+try:
+    import fcntl
+except ImportError:
+    fcntl=None
 
 # BEGIN GENERATED: role-table
 # Compiled from _Axis/Roles/ at release; edit the role files, never this region.
@@ -79,6 +84,89 @@ def safe_file(path):
             elif not stat.S_ISREG(info.st_mode) or info.st_nlink!=1:return False
         return True
     except (OSError,ValueError):return False
+
+@contextmanager
+def open_startup_record(path,limit,*,prefix=False):
+    """Read a bounded regular record, matching the opened file to its name even without O_NOFOLLOW."""
+    try:before=path.lstat()
+    except FileNotFoundError:
+        yield None,None
+        return
+    if not safe_file(path):raise ValueError('unsafe startup record')
+    flags=os.O_RDONLY|getattr(os,'O_NOFOLLOW',0)|getattr(os,'O_NONBLOCK',0)|getattr(os,'O_BINARY',0)
+    with os.fdopen(os.open(path,flags),'rb') as stream:
+        info=os.fstat(stream.fileno())
+        if not os.path.samestat(before,info) or not stat.S_ISREG(info.st_mode) or info.st_nlink!=1:
+            raise ValueError('startup record changed')
+        data=stream.read(limit if prefix else limit+1)
+        if len(data)>limit or not os.path.samestat(path.lstat(),info):raise ValueError('startup record changed')
+        if prefix and len(data)==limit and not data.endswith(b'\n'):
+            data=data[:data.rfind(b'\n')+1]  # A clipped session field cannot identify a target.
+        yield data.decode('utf-8', errors='replace' if prefix else 'strict'),stream.fileno()
+
+def startup_record(path,limit,*,prefix=False):
+    with open_startup_record(path,limit,prefix=prefix) as (value,_):
+        return value
+
+OWN_START = ("your start-up did not finish. Make no writes. Tell the user: this window's start-up did not finish. "
+             'To recover, end this session - type ^retire in another Axis window of this project, or run "axis retire" '
+             'in a terminal - and then start Axis again; the next start clears the unfinished start.')
+STARTING = 'The new session is still starting. Make no writes. Check again in a moment.'
+
+def own_start_status(fd,fallback):
+    if fcntl is not None:
+        try:fcntl.flock(fd,fcntl.LOCK_SH|fcntl.LOCK_NB)
+        except (BlockingIOError,PermissionError):return STARTING
+        except OSError:pass  # This filesystem may not support advisory locks.
+        else:return OWN_START
+    return fallback
+
+def startup_hold(session, *, displaced=False):
+    flags=root/'_Axis/Flags'
+    invalid='the startup record cannot be verified. Make no writes. Ask the user to finish the start or recover the start-up lock.'
+    reason=invalid
+    owner=''
+    fallback=OWN_START
+    try:
+        with open_startup_record(flags/'starting',256) as (flag,fd):
+            lines=(flag or '').splitlines()
+            if fd is not None and time.time()-os.fstat(fd).st_mtime<150:fallback=STARTING
+        owner=lines[0].strip() if lines else ''
+        pattern=r'\d{4}(?:\.\d{2}){5}\.\d{3}Z'
+        if owner in ('','cleared'):reason=None
+        elif owner!=session and re.fullmatch(pattern,owner):
+            utc=r'\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|\+00:00)'
+            began=lines[1] if len(lines)>1 and re.fullmatch(pattern+'|'+utc,lines[1]) else owner
+            reason=(f'session {owner} began to take over this project at {began} and has not finished. '
+                    'Make no writes. If that session is still working, wait. If it was closed or failed, '
+                    'ask the user whether to clear it; on yes run: python3 _Axis/Resources/startup-state.py '
+                    f'--root . clear-start --session {session}')
+        lock=flags/'starting.lock'
+        try:lock_info=lock.lstat()
+        except FileNotFoundError:
+            if owner==session:
+                # The commit may have cleared both records since our first read.
+                current=(startup_record(flags/'starting',256) or '').splitlines()
+                return OWN_START if current and current[0].strip()==session else STARTING
+            return reason
+        if not stat.S_ISDIR(lock_info.st_mode):raise ValueError('unsafe startup lock')
+        with open_startup_record(lock/'OWNER',65536) as (value,fd):
+            if value is None:raise ValueError('missing startup lock owner')
+            record=json.loads(value)
+            if displaced and isinstance(record,dict) and record.get('kind','axis-startup-admission')!='axis-startup-admission':
+                return None
+            if record['session']==session or owner==session:
+                status=own_start_status(fd,fallback)
+                # A publisher may have unlinked this OWNER before the lock probe.
+                if not os.path.samestat(os.fstat(fd),(lock/'OWNER').lstat()):raise ValueError('startup lock changed')
+                return status
+        return reason
+    except OSError as error:
+        # Some hosts cannot even open a busy OWNER. Use the age of the verified flag in that case.
+        if owner==session and not isinstance(error,FileNotFoundError):return fallback
+    except (ValueError,TypeError,KeyError):pass
+    return None if displaced else reason or invalid
+
 if o.recover_id:
     # Decision 4 of 26 November 2026 (Log 2026.11.26.12.42.37.364Z) as narrowed after its check (Log 2026.11.27.03.26.52.493Z), for
     # Main. ADOPT {ID} only when exactly one live Main record (fresh, exact shape, no kill tombstone) exists for this project and
@@ -130,11 +218,100 @@ if o.recover_id:
         except OSError:bound=''
         if bound!=live[0]:answer('ask','the host binding of this host session names another session or cannot be read')
         basis+=' and the host binding'
+    reason=startup_hold(live[0])
+    if reason:answer('ask',reason.rstrip('.'))
     answer('adopt','exactly one live Main record for this project and host matches the current-session marker and '+basis,live[0])
+CHOICES = ('You can continue in the new Main\'s window; type "start" to join here as a second session beside it; '
+           'or type "^retire" to end the new Main and make this window Main again.')
+UNKNOWN = 'This window is read-only. The records do not show who took over. ' + CHOICES
+STAMP = re.compile(r'\d{4}(?:\.\d{2}){5}\.\d{3}Z')
+
+
+def successor_host(sid):
+    if not STAMP.fullmatch(sid) or sid == o.session or agents.is_symlink() or not agents.is_dir():
+        return None
+    if os.path.lexists(agents/(sid+'.kill')):
+        return None
+    try:
+        lines = (startup_record(agents/(sid+'.md'), 4096) or '').splitlines()
+        if (len(lines) == 4 and lines[:3] == [MAIN_SUBJECT, '', 'session: '+sid]
+                and lines[3].startswith('host: ') and lines[3][6:].strip() and lines[3][6:].isprintable()):
+            return lines[3][6:]
+    except (OSError, ValueError):
+        pass
+    flag = root/'_Axis/Flags/session-id'
+    if not safe_file(flag):
+        return None
+    owner = (startup_record(flag, 4096) or '').splitlines()[:1]
+    return 'an unrecorded host' if owner == [sid] else None
+
+
+def displacement(killed=False):
+    """Scan the newest Logs once for this session's event and optional boot version."""
+    for directory in (root/'_Axis',root/'_Axis/Logs'):
+        if directory.is_symlink() or not directory.is_dir():
+            return None, None, False, []
+    logs = sorted((p for p in (root/'_Axis/Logs').glob('*Z.md') if STAMP.fullmatch(p.stem)), reverse=True)
+    notice = when = None
+    retired = False
+    bindings = []
+    for path in logs[:300]:
+        try:
+            lines = (startup_record(path, 65536, prefix=True) or '').splitlines()
+            if not lines:
+                continue
+            subject = lines[0]
+            if subject == 'Session Started' and 'session: '+o.session in lines[:8]:
+                bindings.extend(line[14:] for line in lines if line.startswith('axis-version: '))
+            if notice or subject not in ('Main displaced', 'Main retired by User',
+                                         'Main retired by User (^retire)', 'Main retired by User (axis retire)'):
+                continue
+            fields = {}
+            for line in lines[1:]:
+                key, sep, value = line.partition(': ')
+                if sep and value.isprintable():
+                    if key in fields:
+                        raise ValueError('ambiguous field')
+                    fields[key] = value
+            stamp = dt.datetime.strptime(path.stem, '%Y.%m.%d.%H.%M.%S.%fZ').strftime('%Y-%m-%d %H:%M:%S')
+            if subject == 'Main displaced':
+                if killed or fields.get('displaced-session') != o.session:
+                    continue
+                successor = fields.get('session', '')
+                if lines[1:4] != ['', 'by: Main Agent', 'session: '+successor]:
+                    continue
+                basis = fields.get('authorization')
+                if basis not in ('explicit User takeover', 'stale lifecycle sweep'):
+                    continue
+                host = successor_host(successor)
+                if host is None:
+                    continue
+                notice = (f'This window is no longer Main. A new Main on {host} took over at {stamp} UTC ({basis}). '
+                          'This window is read-only. ' + CHOICES)
+            else:
+                if len(lines) < 3 or lines[1] or lines[2] not in ('by: User (axis utility)', 'by: Main Agent'):
+                    continue
+                if not safe_file(marker.with_suffix('.kill')) or fields.get('target', fields.get('session')) != o.session:
+                    continue
+                retired = True
+                caller = fields.get('caller', '')
+                who = 'The owner' + (' in session '+caller if STAMP.fullmatch(caller) else '')
+                route = ' with ^retire' if subject.endswith('(^retire)') else ' from a terminal' if subject.endswith('(axis retire)') else ''
+                host = fields.get('host', 'an unrecorded host')
+                notice = (f'This window is no longer Main. {who} retired this Main on {host} at {stamp} UTC{route}. '
+                          'This window is read-only. Type "start" to open a new session here.')
+            when = stamp+' UTC'
+        except (OSError, ValueError):
+            continue
+    return notice, when, retired, bindings
+
+
 # Never traverse a linked control directory, even to construct a diagnostic.
 for directory in (root/'_Axis',agents,root/'_Axis/Flags',root/'_Axis/Tracking',root/'_Axis/Logs'):
     if directory.is_symlink() or (directory.exists() and not directory.is_dir()):
-        print('LOST LEASE: control directory is linked or malformed. Make no writes; follow _Axis/Resources/Displaced-Session.md.');sys.exit(4)
+        print('LOST LEASE: control directory is linked or malformed. Make no writes; follow _Axis/Resources/Displaced-Session.md.')
+        print(displacement()[0] or UNKNOWN)
+        sys.exit(4)
 # Completed new merges require a fresh validation pass before ordinary edits can drift the acceptance result.
 try:
     for pointer in (root/'_Axis/Merges').glob('*/recovery.json'):
@@ -149,7 +326,7 @@ if any(os.path.lexists(root/p) for p in ('_Axis/Flags/merge-pending','_Axis/Merg
         spec=importlib.util.spec_from_file_location('axis_turn_merge',helper);state=importlib.util.module_from_spec(spec);spec.loader.exec_module(state);state.Session(root,o.session).merge_access()
     except Exception:
         print('MERGE HELD: no renewal or shared writes. Follow _Axis/Practices/Merging.md; a retired or pending source cannot resume ordinary work.');sys.exit(9)
-def versions():
+def versions(log_bindings=None):
     try:
         path=root/'_Axis/CHANGELOG.md'
         if not safe_file(path):raise OSError('unsafe version source')
@@ -164,7 +341,9 @@ def versions():
     except OSError:values=[]
     # Tracking may be disabled. A bounded scan of the first startup-era Logs supplies
     # the same own-session binding; another session's global Flag never supplies it.
-    if not values:
+    if not values and log_bindings is not None:
+        values=log_bindings
+    elif not values:
         candidates=sorted(p for p in (root/'_Axis/Logs').glob('*Z.md') if p.stem>=o.session)[:2000]
         for p in candidates:
             try:
@@ -176,7 +355,7 @@ def versions():
     known=set(values+([o.boot_version] if o.boot_version else []))
     return installed,(next(iter(known)) if len(known)==1 else None)
 
-def held(label,code,reason):
+def held(label,code,reason,*,starting=False):
     live=[]
     for p in sorted(agents.glob('*Z.md')):
         if p.stem==o.session or not safe_file(p) or (agents/(p.stem+'.kill')).exists():continue
@@ -185,13 +364,31 @@ def held(label,code,reason):
             if lines[:1]==[MAIN_SUBJECT] and lines[2:3]==['session: '+p.stem] and 0<=age<3600:
                 live.append({'session':p.stem,'host':next((v[6:] for v in lines if v.startswith('host: ')),'unverified'),'idle_seconds':int(age)})
         except OSError:pass
-    installed,booted=versions()
-    print(label+': '+reason+' Make no writes. Follow _Axis/Resources/Displaced-Session.md for the fixed notice and User-selected fresh-session procedure.')
-    print(json.dumps({'state':'contested' if label=='FOREIGN MAIN' else 'displaced-or-context-held','reason':label,'session':o.session,'live_mains':live,'installed_version':installed,'boot_version':booted,'displacement_time':'unverified; consult actual takeover records','writes_allowed':False}))
+    notice=when=bindings=None
+    retired=False
+    if label in ('LOST LEASE','TAKEN OVER','FOREIGN MAIN','KILLED'):
+        notice,when,retired,bindings=displacement(killed=label=='KILLED')
+    installed,booted=versions(bindings)
+    advice=STARTING if starting else 'Make no writes. Follow _Axis/Resources/Displaced-Session.md for the fixed notice and User-selected fresh-session procedure.'
+    print(label+': '+reason+' '+advice)
+    print(json.dumps({'state':'contested' if label=='FOREIGN MAIN' else 'displaced-or-context-held','reason':label,'session':o.session,'live_mains':live,'installed_version':installed,'boot_version':booted,'displacement_time':when or 'unverified; consult actual takeover records','writes_allowed':False}))
+    if label=='KILLED' and not retired:
+        print('This session was stopped. The records do not show by whom. Type "start" to open a new session here.')
+    elif label in ('LOST LEASE','TAKEN OVER','FOREIGN MAIN','KILLED'):
+        notice=notice or UNKNOWN
+        print(notice.removesuffix(CHOICES).rstrip() if starting else notice)
     sys.exit(code)
 
+def taken_over(owner, reason):
+    status=None
+    if STAMP.fullmatch(owner) and not os.path.lexists(agents/(owner+'.kill')):
+        status=startup_hold(owner,displaced=True)
+    if status==OWN_START:
+        reason += " The new session's start-up did not finish, so type ^retire here to end it before this window can start again as Main."
+    held('TAKEN OVER',6,reason,starting=status==STARTING)
+
 if (agents/f'{o.session}.kill').exists():
-    held('KILLED',3,'User stopped this Axis identity; it must not resume.')
+    held('KILLED',3,'This session must not resume.')
 def missing():
     # A takeover clears the idle Main's Marker. When the session-id Flag names a newer, live Main, this session was
     # replaced: report TAKEN OVER, because re-registering a lost lease here would briefly make two Mains.
@@ -200,7 +397,7 @@ def missing():
         owner=((flag.read_text().splitlines() or [''])[0].strip() if safe_file(flag) else '');p=agents/f'{owner}.md'
         newer=re.fullmatch(r'\d{4}(\.\d{2}){5}\.\d{3}Z',owner) and owner>o.session and not (agents/f'{owner}.kill').exists()
         if newer and safe_file(p) and p.read_text().splitlines()[:3]==[MAIN_SUBJECT,'','session: '+owner] and 0<=time.time()-p.stat().st_mtime<3600:
-            held('TAKEN OVER',6,f'your Marker was cleared and a newer Main session ({owner}) now holds the project.')
+            taken_over(owner,f'your Marker was cleared and a newer Main session ({owner}) now holds the project.')
     except OSError:pass
     held('LOST LEASE',4,'Your Marker is missing; never recreate it.')
 if not safe_file(marker) and marker.exists():held('LOST LEASE',4,'Your Marker path is linked or malformed; ownership cannot be verified.')
@@ -225,14 +422,19 @@ if role['shape']=='exact4':
 if role['shape'] in ('exact4','single-session-line'):
     own_sessions=re.findall(r'^session: (.+)$',marker_bytes.decode(),re.M)
     if own_sessions!=[o.session]:held('LOST LEASE',4,'Your Marker session does not exactly match your own identity.')
-if role['exclusive']:
+def check_main_owner():
     try:
         flag=root/'_Axis/Flags/session-id'
         owner=((flag.read_text().splitlines() or [''])[0].strip() if safe_file(flag) else '')
     except OSError:owner=''
-    if owner!=o.session:held('TAKEN OVER',6,f'session-id no longer names this Main ({owner or "missing or unsafe"}); ownership is unverified.')
-now=time.time();items=[]
-if role['exclusive']:
+    if owner!=o.session:taken_over(owner,f'session-id no longer names this Main ({owner or "missing or unsafe"}); ownership is unverified.')
+def check_main_lease():
+    reason=startup_hold(o.session)
+    check_main_owner()
+    if reason:
+        print(f'STARTUP HELD: {reason}')
+        sys.exit(6)
+    now=time.time()
     for p in agents.glob('*Z.md'):
         if p==marker or (agents/(p.stem+'.kill')).exists():continue
         if not safe_file(p):held('FOREIGN MAIN',6,'Another Marker is unsafe; ownership is unverified.')
@@ -240,6 +442,8 @@ if role['exclusive']:
         except OSError:continue
         if fresh and subject==MAIN_SUBJECT:
             held('FOREIGN MAIN',6,f'another Main session ({p.stem}) is live; ownership is contested.')
+if role['exclusive']:check_main_lease()
+items=[]
 # Idle is not lost (2.01): a Marker at or over one hour old counts as dead for OTHER sessions deciding whether they may
 # become Main, but its own session may resume when nothing replaced it - no tombstone (checked above), no live foreign
 # Main (checked above), and for Main the session-id Flag still names this session.
@@ -251,22 +455,45 @@ installed,booted=versions()
 if role['version_bound'] and (root/'_Axis/CHANGELOG.md').exists():
     if not installed or not booted:held('VERSION UNVERIFIED',8,'The installed or own boot version cannot be verified.')
     if installed!=booted:held('VERSION CHANGED',8,'Loaded Axis rules differ from the installed version; a fresh Axis session is required.')
+def renew_marker(fd):
+    # A host that cannot set the time of an open record answers READ-ONLY; resolving the name again could touch a replacement.
+    if os.name == 'nt' and os.utime not in os.supports_fd:
+        raise PermissionError('renewal refused')
+    os.utime(fd)
+
+
 try:
-    fd=os.open(marker,os.O_RDONLY|os.O_NOFOLLOW)
+    fd=os.open(marker,os.O_RDONLY|getattr(os,'O_NOFOLLOW',0)|getattr(os,'O_NONBLOCK',0))
     try:
         current=os.fstat(fd)
-        if (current.st_dev,current.st_ino)!=(marker_info.st_dev,marker_info.st_ino) or current.st_nlink!=1 or os.read(fd,len(marker_bytes)+1)!=marker_bytes:
+        if not os.path.samestat(current,marker_info) or not os.path.samestat(current,marker.lstat()) or current.st_nlink!=1 or os.read(fd,len(marker_bytes)+1)!=marker_bytes:
             held('LOST LEASE',4,'Your Marker changed during validation.')
-        if (agents/f'{o.session}.kill').exists():held('KILLED',3,'User stopped this Axis identity; it must not resume.')
-        if not (o.recover or o.check_only):os.utime(fd)
-        after=marker.stat()
-        if (agents/f'{o.session}.kill').exists():held('KILLED',3,'User stopped this Axis identity during renewal; it must not resume.')
+        if (agents/f'{o.session}.kill').exists():held('KILLED',3,'This session must not resume.')
+        if role['exclusive'] and not (o.recover or o.check_only) and fcntl is not None:
+            try:fcntl.flock(fd,fcntl.LOCK_SH|fcntl.LOCK_NB)
+            except (BlockingIOError,PermissionError):
+                check_main_lease()
+                print('STARTUP HELD: the session record is in use. Make no writes. Wait for the current operation to finish and check again.')
+                sys.exit(6)
+            except OSError:pass  # This file system has no advisory locks; the lease checks below still run.
+        if role['exclusive']:check_main_lease()
+        if not (o.recover or o.check_only):
+            renew_marker(fd)
+        after=marker.lstat()
+        if (agents/f'{o.session}.kill').exists():held('KILLED',3,'This session must not resume.')
         if (after.st_dev,after.st_ino)!=(current.st_dev,current.st_ino):held('LOST LEASE',4,'Your Marker changed during renewal.')
+        if role['exclusive'] and not (o.recover or o.check_only):check_main_lease()
     finally:os.close(fd)
 except FileNotFoundError:missing()
 except OSError as e:
     if isinstance(e,PermissionError) or e.errno in (errno.EROFS,errno.EPERM,errno.EACCES):print(readonly);sys.exit(7)
     held('LOST LEASE',4,'Your Marker is missing; never recreate it.')
+if (not (o.check_only or o.recover) and role['name'] in ('Main','Auxiliary','Assistant','GroupAgent')
+        and (o.effort or '').strip().lower() in ('none','minimal','off','fast','low')):
+    print(f"EFFORT LOW: Make no shared writes. Tell the user now: Effort dropped to {o.effort.strip()}, below what Axis "
+          f"needs for this role. You can raise the effort and continue, open a new session at medium or higher, "
+          "or go on here read-only.")
+    sys.exit(11)
 # Update handoff: file-only, like boot.py - never execute an update helper that an unconsumed update may have installed.
 d=root/'_Axis/Updates'
 try:

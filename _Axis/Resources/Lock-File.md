@@ -45,9 +45,15 @@ A project on a LAN share (SMB, CIFS, NFS) runs in Degraded Mode: startup classif
 
 Stale cleanup is permitted only during **quiescent recovery:** User or trusted host controls establish that all other writer processes have stopped, no delayed holder can resume, and new sessions, schedules, and spawns are suspended for the whole recovery. The recovering Main holds no ordinary locks. Marker age, a tombstone, and an `mtime` recheck alone do not establish these conditions.
 
+**Unfinished start-up locks (`_Axis/Flags/starting.lock/`).** Two bounded paths clear an unfinished start without a full manual sweep:
+- **Abandoned stopped start:** after retiring a session whose start did not finish (`^retire` or `axis retire`), when its `.kill` stop record exists, its session Marker is absent and its lock is free, the next ordinary start clears `_Axis/Flags/starting` and `_Axis/Flags/starting.lock/`, logs `Unfinished start cleared`, and continues admission (if the lock folder removal fails, the lock owner is preserved for a retry, and if the file system still refuses removal, manual quiescent recovery of the lock is still needed).
+- **Held Main clearing an unpublished takeover:** when a starter has been stuck over 150 seconds while the existing Main still holds `session-id`, the held Main follows [Displaced-Session > Clearing an unfinished takeover (held Main)] with owner approval (`startup-state.py clear-start`, or its manual steps).
+
+For every other stale lock, or when automatic recovery of `starting.lock/` cannot clear an unstopped, mismatched or refusal-blocked start:
+
 1. Without this exclusive maintenance window, report stale contention and STOP cleanup. Preserve the lock and target.
-2. During the window, re-read the exact selected directory and its ownership, then remove that abandoned lock only. Never modify the target as part of lock cleanup. Apply [Rules > HostAndMeta > Deletion Fallback] if needed while the window remains exclusive.
-3. Verify removal before ending the window. Release the maintenance exclusion, then reacquire normally for any target write. STOP.
+2. During the window, re-read the exact selected directory and its ownership, then remove that abandoned lock only. For `_Axis/Flags/starting.lock/`, inspect `starting.lock/OWNER`, `_Axis/Flags/starting` and the starter's `_Axis/Agents/{ID}.md` (and `.kill`) together: verify the starter is stopped (writing its `.kill` or retiring it if its Marker still exists, and removing its Marker), clear `_Axis/Flags/starting` (delete or write `cleared`), then remove `starting.lock/OWNER` and `rmdir _Axis/Flags/starting.lock`. Never modify another target file as part of lock cleanup. Apply [Rules > HostAndMeta > Deletion Fallback] if needed while the window remains exclusive.
+3. Verify removal before ending the window (including absence or `cleared` on `_Axis/Flags/starting`, and absence of `starting.lock/`). Release the maintenance exclusion, then reacquire normally for any target write. STOP.
 
 Renaming a stale path is not an ownership check: a fresh replacement may arrive between the age read and rename. No automatic rename-then-delete recovery runs beside possible writers.
 

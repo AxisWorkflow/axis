@@ -41,11 +41,33 @@ CLAUDE_DENY = 'Agent,Task,WebFetch,WebSearch,Bash(cd:*)'
 NO_MCP = ('--strict-mcp-config', '--mcp-config', '{"mcpServers": {}}')
 
 
-def claude_admission(model):
-    """The Claude child's exact boot command, its start text, and the flags that approve only that command."""
-    boot = 'python3 _Axis/Resources/boot.py --host "Claude Code" --model "' + model + '" --harness claude-code --spawn no --parallel no'
+def reported_effort(value):
+    if value is None:
+        value = os.environ.get('AXIS_EFFORT')
+    if value is None:
+        return None
+    # Only a literal name belongs in the exact shell command and Claude tool rule.
+    label = value.strip()
+    return label if re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]{0,63}', label) else 'unknown'
+
+
+def admission_command(adapter, model, effort=None):
+    """Construct the same literal boot invocation for the start text and Claude's exact allow rule."""
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}', model):
+        raise ValueError('an exact model name is required')
+    host, harness = ('Claude Code', 'claude-code') if adapter == 'claude' else ('Codex', 'codex')
+    boot = f'python3 _Axis/Resources/boot.py --host "{host}" --model "{model}" --harness {harness} --spawn no --parallel no --interaction headless'
+    reported = reported_effort(effort)
+    if reported is not None:
+        boot += ' --effort ' + reported
     text = ('Read and follow AGENTS.md in this exact project root. Perform normal Axis session startup; its boot command is exactly `'
             + boot + '`. Stop after the Ready greeting; do not execute queued work.')
+    return boot, text
+
+
+def claude_admission(model, effort=None):
+    """Approve only the exact boot command named in the Claude child's start text."""
+    boot, text = admission_command('claude', model, effort)
     flags = ['--permission-mode', 'manual', '--permission-prompts', 'none', '--tools', CLAUDE_TOOLS,
              '--allowedTools', 'Bash(' + boot + ')', '--disallowedTools', CLAUDE_DENY, *NO_MCP]
     return boot, text, flags
@@ -356,7 +378,7 @@ class Adapter:
         except Exception as exc:
             return CapabilityResult('inspect', 'denied', str(exc))
 
-    def start(self, project, model, *, store=None, authority=None, explicit=False, residency='on-demand', opted_in=False):
+    def start(self, project, model, *, store=None, authority=None, explicit=False, residency='on-demand', opted_in=False, effort=None):
         try:
             target = project.validate()
             if not explicit or store is None or authority is None:
@@ -394,15 +416,16 @@ class Adapter:
                     raise ValueError('unsafe session marker')
                 if marker.read_text().splitlines()[:1] == ['Main: session'] and not marker.with_suffix('.kill').exists():
                     raise ValueError('target holds a Main Marker without a tombstone; inspect it or give the manual fallback')
-            prompt = 'Read and follow AGENTS.md in this exact project root. Perform normal Axis session startup. Stop after the Ready greeting; do not execute queued work.'
+            effort = reported_effort(effort)
             if self.probe.adapter == 'codex':
+                _, prompt = admission_command('codex', model, effort)
                 argv = [self.probe.executable, 'exec', '--json', '--model', model, '--sandbox', 'workspace-write', '--cd', project.root, '-']
             else:
-                _, prompt, flags = claude_admission(model)
+                _, prompt, flags = claude_admission(model, effort)
                 argv = [self.probe.executable, '--print', '--output-format', 'json', '--model', model, *flags, '--session-id', str(uuid.uuid4())]
             store.guard()
             return CapabilityResult('start', 'unverified', 'startup plan prepared; auth, included allowance and runtime handoff require verification before execution',
-                                    {'model': model, 'argv': argv, 'stdin': prompt, 'cwd': project.root, 'project': project.project, 'authority': checked, 'residency': residency,
+                                    {'model': model, 'effort': effort, 'argv': argv, 'stdin': prompt, 'cwd': project.root, 'project': project.project, 'authority': checked, 'residency': residency,
                                      'executed': False, 'normal_startup_required': True, 'syntax_verified': True, 'placement_activation': placement['activation']})
         except Exception as exc:
             return CapabilityResult('start', 'denied', str(exc))
@@ -625,7 +648,7 @@ def _bounded_process(argv, cwd, prompt, seconds, max_output, check, *, launch_st
             'pid': proc.pid, 'process': process, 'output_truncated': output_truncated}
 
 
-def execute_start(adapter, plan, *, store, authority, access, operation, explicit=False):
+def execute_start(adapter, plan, *, store, authority, access, operation, explicit=False, effort=None):
     """Execute one separately authorized startup plan; never retry an uncertain launch.
 
     `access` is a caller-verified, pinned observation of the included subscription,
@@ -692,7 +715,12 @@ def execute_start(adapter, plan, *, store, authority, access, operation, explici
         selected = auth.selected(project.root, p.adapter, {'included': mode == 'included-subscription'})
         if selected != ('subscription' if mode == 'included-subscription' else 'api-key'):
             raise ValueError('project Model Access differs from verified launch route')
-        fresh = adapter.start(project, model, store=store, authority=authority, explicit=True)
+        # A reviewed plan can outlive the launcher's environment. Replay its report when
+        # the host supplies no newer one. The exact prompt/argv comparison below still holds.
+        effort = reported_effort(effort)
+        if effort is None:
+            effort = plan.details.get('effort')
+        fresh = adapter.start(project, model, store=store, authority=authority, explicit=True, effort=effort)
         if not fresh.details.get('syntax_verified'):
             raise ValueError(fresh.reason)
         # Rebuild fixed arguments, not user-edited argv. Claude's reserved UUID is
@@ -766,7 +794,7 @@ def execute_start(adapter, plan, *, store, authority, access, operation, explici
             if not adapter._same_executable(force=False):
                 raise ValueError('executable changed')
         # Repeat startup preconditions at the dispatch boundary after intent commit.
-        gate = adapter.start(project, model, store=store, authority=authority, explicit=True)
+        gate = adapter.start(project, model, store=store, authority=authority, explicit=True, effort=effort)
         if not gate.details.get('syntax_verified'):
             raise ValueError(gate.reason)
         check()

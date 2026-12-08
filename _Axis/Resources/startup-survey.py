@@ -77,6 +77,57 @@ def open_records(self, name):
         if outcome in ('N/A',''):count+=1
     return {'open_count':count,'malformed':malformed[:50],'malformed_count':len(malformed)}
 
+def note_index(project, settings):
+    """Check the stamp on each file. Read a subject only while the index has room."""
+    settings = settings.replace('\r\n', '\n')
+    def number(name, default):
+        sections = re.findall(r'^### ' + name + r'[ \t]*\n(.*?)(?=^##+ |\Z)', settings, re.M | re.S)
+        values = re.findall(r'^\*\*Value:\*\*[ \t]*([^\n]*)$', sections[0], re.M) if len(sections) == 1 else []
+        value = values[0].strip() if len(values) == 1 else ''
+        if re.fullmatch(r'[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+', value):
+            digits = value.replace(',', '').lstrip('0') or '0'
+            number = int(digits) if len(digits) <= 6 else 100001
+            if name == 'Startup Note Subjects' or number <= 100000:
+                return number
+        return default
+
+    maximum = number('Max Notes', None)
+    limit = number('Startup Note Subjects', 250)
+    limit = min(limit, maximum if maximum is not None else 5000)
+    with os.scandir(project.path('_Axis/Notes', kind='directory')) as entries:
+        names = sorted((e.name for e in entries if re.fullmatch(r'\d{4}(?:\.\d{2}){5}\.\d{3}Z\.md', e.name)
+                        and e.is_file(follow_symlinks=False)), reverse=True)
+    subjects = []
+    unreadable = []
+    failures = 0
+    obsolete = 0
+    count = 0
+    for name in names:
+        try:
+            selected = len(subjects) < limit
+            with os.fdopen(project.open_existing('_Axis/Notes/' + name), 'rb') as stream:
+                # Probe before the buffered reader can fetch any of an unselected body.
+                prefix = os.read(stream.fileno(), 11)
+                if prefix == b'OBSOLETE - ':
+                    obsolete += 1
+                    continue
+                if selected:
+                    line = prefix.partition(b'\n')[0] if b'\n' in prefix else prefix + stream.readline(790)
+                    subjects.append(line.rstrip(b'\r\n').decode('utf-8', 'replace')[:200])
+                count += 1
+        except (OSError, Fault):
+            failures += 1
+            if len(unreadable) < limit:
+                unreadable.append(name)
+    result = {'count': count, 'over_limit': maximum is not None and count > maximum,
+              'subjects': subjects, 'obsolete_in_live': obsolete}
+    if failures:
+        result['unreadable'] = unreadable
+        if failures > len(unreadable):
+            result['unreadable_count'] = failures
+    return result
+
+
 def survey(self, model, harness, interaction, spawn, parallel):
     """Mechanical Start-Session checks in one call; the Agent keeps every semantic, queue-handling and overlay step."""
     need(self.state['phase']=='initialized','phase',self.owner_name);self.guard()
@@ -190,8 +241,7 @@ def survey(self, model, harness, interaction, spawn, parallel):
     report['trash']=inventory(self,'_Trash')
     locks=[q.relative_to(self.root).as_posix() for base in ('_Axis','_Instructions','_Config') for q in self.root.joinpath(base).rglob('*.lock') if q.is_dir() and q.relative_to(self.root).as_posix()!=self.claim_name]
     report['locks']={'lock_dirs':locks,'timestamp_claims':[q.name for q in self.path('_Temp',kind='directory').glob('*.tsclaim')]}
-    notes=[q for q in self.path('_Axis/Notes',kind='directory').glob('*.md')]
-    limit=self.setting('Max Notes');report['notes']={'count':len(notes),'over_limit':bool(limit and limit.replace(',','').isdigit() and len(notes)>int(limit.replace(',','')))}
+    report['notes']=note_index(self,settings)
     try:report['indexes']=self.check_indexes()
     except (OSError,UnicodeError,Fault) as error:
         # Index inspection is an observation, not admission or update integrity.
@@ -210,9 +260,15 @@ def main():
     engine=None
     try:
         parser=state.Parser();parser.add_argument('--root',required=True);sub=parser.add_subparsers(dest='operation',required=True,parser_class=state.Parser)
+        sub.add_parser('notes',help='read the live Notes index without starting a session')
         command=sub.add_parser('survey')
         for option in ('--session','--owner','--model','--harness','--interaction','--spawn','--parallel'):command.add_argument(option,required=True)
         args=parser.parse_args()
+        if args.operation=='notes':
+            project=state.ProjectFiles(args.root)
+            settings=project.read(project.config('SETTINGS.md'),optional=True) or ''
+            print(json.dumps(note_index(project,settings),sort_keys=True))
+            return 0
         if state.fcntl is None or not hasattr(os,'O_NOFOLLOW') or os.utime not in os.supports_fd:
             print(json.dumps({'status':'unavailable','code':'platform'}));return 3
         engine=state.Startup(args.root);engine.load(args.session,args.owner)

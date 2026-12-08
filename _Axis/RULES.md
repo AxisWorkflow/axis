@@ -20,6 +20,7 @@
 - Copy record IDs from disk or helper output; never type one from memory.
 - Corroborate a "not found" before it justifies creating, overwriting, or skipping.
 - Consult the matching rule file before Task, Log, Note, Wiki, or Subagent work.
+- Keep all working knowledge in Axis records; never rely on the host's memory.
 - User-blocked work: keep Task Blocked; raise or reuse one Follow-Up; never copy.
 - If you hit a budget constraint or deadline, stop and ask for an extension -
   do not just fail.

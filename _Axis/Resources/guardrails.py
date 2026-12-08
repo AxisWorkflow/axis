@@ -124,7 +124,7 @@ HELPER_SCRIPTS={'startup-state.py':('track',),'envelope.py':('new','check','asse
 # development copy (_Dev/...), then its arguments up to the next shell separator.
 SCRIPT_CALL=re.compile(r'(?:\bpython3?|\bsh|\bbash|(?:^|[\s;&|(])\.)(?:\s+-[A-Za-z]+)*\s*(\S*?)_Axis/Resources/([A-Za-z0-9_.-]+\.py)([^;&|\n]*)')
 # User-mode role actions belong to the User's own terminal; agent mode names --session-of-caller or --source-root.
-ROLE_ACTION=re.compile(r'(?:^|[;&|(\n]|\bthen|\bdo|\bexec)\s*(?:env\s+(?:\S+=\S*\s+)*)?(?:(?:\S*/)?python3?\s+(?:-\S+\s+)*)?(?:\S*/)?(?:axis|axis-roles\.py)\s+(retire|start)\b([^;&|\n]*)')
+ROLE_ACTION=re.compile(r'(?:^|[;&|(\n]|\bthen|\bdo|\bexec)\s*(?:env\s+(?:\S+=\S*\s+)*)?(?:(?:\S*/)?python3?\s+(?:-\S+\s+)*)?(?:\S*/)?(?:axis|axis-roles\.py)\s+(retire-prepare|retire|start)\b([^;&|\n]*)')
 # Declared roles serving other people: the Axis workflow files they may read besides their surface's read scope.
 WORKFLOW_READ=('_Axis/RULES.md','_Axis/PRACTICES.md','_Axis/PRINCIPLES.md','_Axis/GLOSSARY.md','_Axis/MANIFEST.md','_Axis/CHANGELOG.md','_Instructions/SETTINGS.md','_Config/SETTINGS.md','_Axis/SETTINGS.md',
                '_Axis/Rules/','_Axis/Practices/','_Axis/Roles/','_Axis/Commands/','_Axis/Resources/','_Axis/Agents/','_Axis/Updates/',
@@ -489,7 +489,8 @@ def role_action(command,root=None):
     """A refusal reason when an agent runs a User-mode `axis retire` or `axis start`, or None."""
     for m in ROLE_ACTION.finditer(command):
         args=m[2]
-        if m[1]=='retire' and '--session-of-caller' not in args:return 'User mode of `axis retire` is for your own terminal; a supervising Main uses agent mode (^^stop)'
+        if m[1] in ('retire-prepare','retire') and prompt_form(m[1],line_words(args)):continue
+        if m[1] in ('retire-prepare','retire') and '--session-of-caller' not in args:return 'User mode of `axis retire` is for your own terminal; a supervising Main uses agent mode (^^stop)'
         if m[1]=='start' and '--source-root' not in args:return 'User mode of `axis start` is for your own terminal; a supervising Main uses ^^start'
     return utility_forms(command,root)
 
@@ -518,10 +519,32 @@ LITERAL=re.compile(r'\'([^\'\\\n]*)\'|"([^"\\\n]*)"')
 ASSIGNMENT=re.compile(r'[A-Za-z_]\w*=.*',re.S)
 SCRIPT_LIMIT=1048576
 
+def prompt_form(sub,args):
+    """Only the two prompt operations and their own options. Each option consumes its own value."""
+    required={'--caller'} if sub=='retire-prepare' else {'--caller','--from-prompt','--challenge'}
+    allowed=required|{'--channel'}|({'--session'} if sub=='retire-prepare' else set())
+    seen=set();project=False
+    words=iter(args)
+    for arg in words:
+        name,equals,value=arg.partition('=')
+        if not arg.startswith('-'):
+            if project:return False
+            project=True
+        elif name not in allowed or name in seen:return False
+        else:
+            seen.add(name)
+            if name=='--from-prompt':
+                if equals:return False
+            else:
+                value=value if equals else next(words,'')
+                if not value or value.startswith('-'):return False
+    return required<=seen
+
 def utility_action(sub,args):
     """The refusal for a visible utility subcommand without the agent-mode arguments the utility itself requires."""
     names={a.split('=')[0] for a in args}
-    if sub=='retire' and not {'--from','--session-of-caller','--instruction'}<=names:return 'User mode of `axis retire` is for your own terminal; a supervising Main uses agent mode (^^stop)'
+    if sub in ('retire','retire-prepare') and prompt_form(sub,args):return None
+    if sub=='retire-prepare' or sub=='retire' and (names & {'--from-prompt','--challenge','--caller','--channel'} or not {'--from','--session-of-caller','--instruction'}<=names):return 'User mode of `axis retire` is for your own terminal; a supervising Main uses agent mode (^^stop)'
     if sub=='start' and '--source-root' not in names:return 'User mode of `axis start` is for your own terminal; a supervising Main uses ^^start'
     return None
 
@@ -678,7 +701,7 @@ def utility_words(words,root,depth,files,known,line,command,only=False):
     opened=lambda path:next((why for why in (one(p,files if k==0 else files and 'own') for k,p in enumerate(typed_paths(root,path))) if why),None)
     if name in UTILITY:
         sub=next((w for w in rest if not w.startswith('-')),None)
-        return utility_action(sub,rest) if sub in ('retire','start') and not only else None
+        return utility_action(sub,rest[rest.index(sub)+1:]) if sub in ('retire','retire-prepare','start') and not only else None
     if name=='eval':return nested(' '.join(rest))
     if name in ('source','.'):return opened(rest[0]) if rest else None
     if name in SHELLS:

@@ -37,6 +37,7 @@ Run from the project root:
       reruns the three checks. The last line is always the verdict, so a pipe cannot hide a refusal from a reader.
 Exit 0 prints OK (after any warning lines); 1 prints REFUSED; 2 means this check cannot run: use the manual steps."""
 import argparse,datetime as dt,hashlib,json,os,posixpath,re,subprocess,sys
+from functools import lru_cache
 from pathlib import Path,PurePosixPath
 
 # BEGIN GENERATED: role-table
@@ -357,6 +358,10 @@ def replace_link(data,old,new):
 def protected_coordination_detail(rel,data):
     return bool(re.match(r'^_Axis/(?:Archive/)?(?:Teams|Messages|Jobs|Schedules)/',rel) or re.search(rb'^checksum-sha256: [^\r\n]+\r?$',data,re.M))
 
+def round_log(path,data):
+    return MOVE_LOG.fullmatch(path) and (receipt_data(data) or {}).get('kind')=='archive-round'
+
+
 def correct(root,path,old,new,link=False):
     """Replace old with new in one write-once record and nothing else (Rules > RecordsAndWORM > Identifier correction)."""
     rel=path
@@ -366,6 +371,7 @@ def correct(root,path,old,new,link=False):
     f=root/rel
     if any(p.is_symlink() for p in (f,*f.parents)) or not f.is_file() or f.stat().st_nlink!=1:return 1,['REFUSED: no such ordinary record']
     data=f.read_bytes()
+    if round_log(rel,data):return 1,['REFUSED: archive round receipts are immutable; append a correction']
     if protected_coordination_detail(rel,data):return 1,['REFUSED: checked Coordination history cannot be rewritten; append a correction record or exact exception']
     o,n=old.encode(),new.encode();count=data.count(o)
     if count==0:return 1,['REFUSED: the wrong identifier does not occur in the record']
@@ -453,18 +459,31 @@ def archive_rebasing(root,entries,added):
     link rebasing: this commit adds the Reference move receipt, with a reason, binding old, new and the HEAD bytes, and
     Identifier correction Logs whose Subject names the new path that, applied in Log order from those bytes, are each an
     exact --link correction prefixing a destination with '../' (never one an earlier correction produced, never onto one
-    the record holds) and together reproduce the staged bytes. Anything else stays refused."""
+    the record holds) and together reproduce the staged bytes. On retrieval of a stamped Note, the same proof
+    in reverse removes one '../' per destination in the move to its original live path."""
     ok=set();moves=None;chains=None
     for status,old,new in entries:
         if status[:1]!='R' or status=='R100' or not new:continue
         parts=old.split('/')
-        if len(parts)!=3 or parts[0]!='_Axis' or parts[1] not in TERMINAL or not NAME.fullmatch(parts[2]):continue
-        if new!='_Axis/'+parts[1]+'/Archive/'+parts[2] or rule(root,old) is None:continue
+        restoring=(len(parts)==4 and parts[:3]==['_Axis','Notes','Archive'] and NAME.fullmatch(parts[3])
+                   and new=='_Axis/Notes/'+parts[3])
+        if not restoring:
+            if len(parts)!=3 or parts[0]!='_Axis' or parts[1] not in TERMINAL or not NAME.fullmatch(parts[2]):continue
+            if new!='_Axis/'+parts[1]+'/Archive/'+parts[2] or rule(root,old) is None:continue
         head,staged=git(root,'show','HEAD:'+old),git(root,'show',':'+new)
         if head is None or staged is None or git(root,'show',':'+old) is not None or git(root,'show','HEAD:'+new) is not None:continue
+        if restoring and not re.match(rb'^OBSOLETE - [^\r\n]*\r?\n\r?\nobsolete: \d{4}-\d\d-\d\d; [^\r\n]+\r?\n\r?\n',head):continue
         if protected_coordination_detail(new,head) or protected_coordination_detail(new,staged):continue
-        if moves is None:moves=[v for log,v in staged_receipts(root,'move') if not ever_committed(root,log)]
-        if not any(set(v)-{'source_commit'}=={'schema','kind','source','target','sha256','reason'} and v['source']==old and v['target']==new and isinstance(v['reason'],str) and v['reason'].strip() and v['sha256']==hashlib.sha256(head).hexdigest() for v in moves):continue
+        if moves is None:
+            moves=set();retrievals=set();used={}
+            for log,v in staged_receipts(root,'move'):
+                if log not in used:used[log]=ever_committed(root,log)
+                if used[log] or set(v)-{'source_commit'}!={'schema','kind','source','target','sha256','reason'}:continue
+                if all(isinstance(v[k],str) for k in ('source','target','sha256','reason')) and v['reason'].strip():
+                    key=(v['source'],v['target'],v['sha256'])
+                    moves.add(key)
+                    if v['reason']=='Retrieve retired Note':retrievals.add(key)
+        if (old,new,hashlib.sha256(head).hexdigest()) not in (retrievals if restoring else moves):continue
         if chains is None:
             # Read each added Log once per check, not once per moved record, so a batch archive commit stays fast.
             chains={}
@@ -477,7 +496,7 @@ def archive_rebasing(root,entries,added):
             if not re.fullmatch(r'_Axis/Logs/'+IDENT.pattern+r'\.md',log) or ever_committed(root,log) or field(text,'correction-mode')!='link':break
             if text.split('\n',1)[0].rstrip(' \t\r')!='Identifier correction: '+new:break
             o,n=field(text,'correction-old'),field(text,'correction-new')
-            if not o or not n or o in made or link_occurs(cur,n) or not same_target(old,o,n) or field(text,'before-sha256')!=hashlib.sha256(cur).hexdigest():break
+            if not o or not n or o in made or link_occurs(cur,n) or not (same_target(new,n,o) if restoring else same_target(old,o,n)) or field(text,'before-sha256')!=hashlib.sha256(cur).hexdigest():break
             try:after,count=replace_link(cur,o,n)
             except (ValueError,UnicodeError):break
             if field(text,'occurrences')!=str(count) or field(text,'after-sha256')!=hashlib.sha256(after).hexdigest():break
@@ -590,7 +609,8 @@ def _working_source(root,rel,arch=None):
         if path.is_symlink():raise ExceptionsError('symlinked source: '+rel)
     try:
         with path.open('rb') as stream:
-            data=stream.read(EXCEPTIONS_LIMIT+1) if rel==EXCEPTIONS_PATH else stream.read()
+            if ROUND_LIST.fullmatch(rel):data=stream.read(ROUND_LIMIT+1)
+            else:data=stream.read(EXCEPTIONS_LIMIT+1) if rel==EXCEPTIONS_PATH else stream.read()
     except FileNotFoundError:return None
     except OSError as e:raise ExceptionsError('unreadable source: '+rel+' ('+type(e).__name__+')') from e
     return data
@@ -614,10 +634,13 @@ def _git_reader(root,revision,entries=None):
         if rel not in entries:return None
         mode,oid=entries[rel]
         if mode not in ('100644','100755'):raise ExceptionsError('non-regular '+revision+' source: '+rel)
-        if rel==EXCEPTIONS_PATH:
+        if rel==EXCEPTIONS_PATH or ROUND_LIST.fullmatch(rel):
+            limit=EXCEPTIONS_LIMIT if rel==EXCEPTIONS_PATH else ROUND_LIMIT
             size=git(root,'cat-file','-s',oid)
             if size is None:raise ExceptionsError('cannot read registry size from '+revision)
-            if int(size)>EXCEPTIONS_LIMIT:raise ExceptionsError('registry exceeds '+str(EXCEPTIONS_LIMIT)+' bytes')
+            if int(size)>limit:
+                label='registry' if rel==EXCEPTIONS_PATH else rel
+                raise ExceptionsError(label+' exceeds '+str(limit)+' bytes')
         data=git(root,'cat-file','blob',oid)
         if data is None:raise ExceptionsError('cannot read '+revision+' source: '+rel)
         cache[rel]=data;return data
@@ -692,7 +715,10 @@ def exception_diagnostics(entries,reader,raw_findings=None):
         if why:rows.append(f'STALE-EXCEPTION {i} {rel}:{e["line"]}: {why}')
     return rows
 
-RECEIPT_SUBJECTS={'move':'Reference move','override':'Checkpoint override','warnings':'Reference warnings'}
+ROUND_LIST = re.compile(r'_Axis/archive-moves-[a-f0-9]{32}\.json')
+ROUND_LIMIT = 16 * 1024 * 1024
+MOVE_LOG = re.compile(r'_Axis/(?:Archive/)?Logs/(?:Archive/)?'+IDENT.pattern+r'\.md')
+RECEIPT_SUBJECTS={'archive-round':'Reference move','move':'Reference move','override':'Checkpoint override','warnings':'Reference warnings'}
 
 def receipt_data(data):
     if not data:return None
@@ -705,6 +731,45 @@ def receipt_data(data):
         return value
     except (ValueError,TypeError,AttributeError,IndexError):return None
 
+def round_rows(value, reader):
+    """Expand one bounded reference to data. A list can describe only family-local archive moves."""
+    if (not isinstance(value,dict) or set(value) != {'schema','kind','reason','list','sha256'} or type(value['schema']) is not int
+            or value['schema'] != 1 or value['kind'] != 'archive-round'
+            or not isinstance(value['reason'],str) or not value['reason'].strip()
+            or not isinstance(value['list'],str) or not ROUND_LIST.fullmatch(value['list'])
+            or not isinstance(value['sha256'],str) or not re.fullmatch('[0-9a-f]{64}',value['sha256'])):
+        raise ExceptionsError('invalid archive round receipt')
+    raw=reader(value['list'])
+    if raw is None or len(raw)>ROUND_LIMIT or hashlib.sha256(raw).hexdigest()!=value['sha256']:
+        raise ExceptionsError('The receipt Log names a missing or changed archive move list at '+value['list']+'.')
+    try:rows=json.loads(raw.decode('utf-8'))
+    except (ValueError,RecursionError) as error:raise ExceptionsError('invalid archive move list JSON') from error
+    if not isinstance(rows,list) or not rows:raise ExceptionsError('empty or invalid archive move list')
+    seen=set()
+    for row in rows:
+        if not isinstance(row,list) or len(row)!=3:raise ExceptionsError('invalid archive move row')
+        src,dst,digest=row
+        if not (_safe_relative(src) and _safe_relative(dst) and isinstance(digest,str)
+                and re.fullmatch('[0-9a-f]{64}',digest)):
+            raise ExceptionsError('invalid archive move path or digest')
+        parts=src.split('/')
+        record=(len(parts)==3 and parts[0]=='_Axis' and parts[1] in FAMILIES
+                and parts[1]!='ColdStorage' and NAME.fullmatch(parts[2]))
+        memo=len(parts)==2 and parts[0]=='_Memos' and parts[1].endswith('.md')
+        if (not (record or memo) or dst!='/'.join([*parts[:-1],'Archive',parts[-1]])
+                or ':' in parts[-1] or any(ord(c)<32 for c in src) or src.casefold() in seen):
+            raise ExceptionsError('invalid or duplicate archive move: '+src)
+        seen.add(src.casefold())
+    return rows
+
+
+def working_logs(root):
+    for folder in ('_Axis/Logs','_Axis/Logs/Archive','_Axis/Archive/Logs'):
+        for path in (root/folder).glob('*.md'):
+            rel=path.relative_to(root).as_posix()
+            if MOVE_LOG.fullmatch(rel):yield rel
+
+
 def session_writer(root,session):
     import importlib.util
     spec=importlib.util.spec_from_file_location('axis_receipt_session',Path(__file__).with_name('startup-state.py'))
@@ -714,11 +779,15 @@ def session_writer(root,session):
     if marker.read_text().splitlines()[0]!='Main: session':raise ValueError('only Main records checkpoint receipts')
     return writer
 
-def save_receipt(root,session,value):
-    writer=session_writer(root,session)
+def receipt_body(session,value):
     subject=RECEIPT_SUBJECTS[value['kind']]
     body=subject+'\n\nby: Main Agent\nsession: '+session+'\n\n```axis-record-receipt\n'+json.dumps(value,sort_keys=True,indent=2)+'\n```\n'
     if len(body.encode())>8192:raise ValueError('receipt exceeds 8 KiB; split the approved paths into smaller receipts')
+    return body
+
+def save_receipt(root,session,value):
+    writer=session_writer(root,session)
+    body=receipt_body(session,value)
     _,path=writer.record('Logs',lambda identifier:body)
     return str(path)
 
@@ -744,30 +813,122 @@ def move_receipt(root,session,source,target,reason,recover=False):
     return save_receipt(root,session,value)
 
 def reference_history(root,known,names,reader,paths,revision=None):
-    history={}
-    for path in paths:
-        if not re.fullmatch(r'_Axis/(?:Archive/)?Logs/(?:Archive/)?'+IDENT.pattern+r'\.md',path):continue
-        try:value=receipt_data(reader(path))
-        except ExceptionsError:continue
-        if not value or value.get('kind')!='move' or set(value)-{'source_commit'}!={'schema','kind','source','target','sha256','reason'}:continue
-        src,dst,digest=value['source'],value['target'],value['sha256']
-        if not all(_safe_relative(p) for p in (src,dst)) or src==dst or not isinstance(digest,str) or not re.fullmatch('[a-f0-9]{64}',digest):continue
-        # Even committed receipts need byte evidence; merely committing a fabricated alias cannot bless it.
-        candidates=[reader(dst)]
-        if revision is None:candidates.append(reader(src))
-        else:candidates.append(git(root,'show','HEAD:'+src) if revision=='INDEX' else None)
-        proof=value.get('source_commit')
-        if isinstance(proof,str) and re.fullmatch(r'[a-f0-9]{40}|[a-f0-9]{64}',proof):candidates.append(git(root,'show',proof+':'+src))
-        verified=any(data is not None and hashlib.sha256(data).hexdigest()==digest for data in candidates)
-        if not verified and exact_repo(root):
+    history={};origins={};repo=None;round_logs=set();added_logs=None
+
+    def origin(path,round_move):
+        nonlocal repo
+        if repo is None:repo=exact_repo(root)
+        if not repo:return None
+        # Each round is born at its minted live Log path. Two similar Logs
+        # must never inherit one another's origin through Git rename guessing.
+        log='_Axis/Logs/'+Path(path).name if round_move else path
+        key=(log,round_move)
+        if key not in origins:
             ref='HEAD' if revision in (None,'INDEX') else revision
-            origin=git(root,'log','--follow','--diff-filter=A','--format=%H','-1',ref,'--',path)
-            commit=origin.decode().strip() if origin else ''
-            if re.fullmatch(r'[a-f0-9]{40}|[a-f0-9]{64}',commit):
-                candidates=[git(root,'show',commit+':'+dst),git(root,'show',commit+'^:'+src)]
-                verified=any(data is not None and hashlib.sha256(data).hexdigest()==digest for data in candidates)
-        if not verified:continue
-        history.setdefault(src,set()).add(dst)
+            mode='--no-renames' if round_move else '--follow'
+            raw=git(root,'log',mode,'--diff-filter=A','--format=%H','-1',ref,'--',log)
+            commit=raw.decode().strip() if raw else ''
+            origins[key]=commit if re.fullmatch(r'[a-f0-9]{40}|[a-f0-9]{64}',commit) else None
+        return origins[key]
+
+    def matches(data,digest):
+        return data is not None and hashlib.sha256(data).hexdigest()==digest
+
+    @lru_cache(maxsize=1)
+    def committed_reader(commit):
+        return _git_reader(root,commit)
+
+    def round_evidence(path,raw,src,dst,digest,target):
+        nonlocal added_logs,repo
+        if matches(target,digest):return target
+        if repo is None:repo=exact_repo(root)
+        if not repo:return None
+        # An ignored file has no index entry. Inspect it only for the current
+        # checkout, never as a substitute for a tracked staged blob.
+        ignored=target is None and git(root,'check-ignore','-q','--',dst) is not None
+        if revision=='INDEX' and ignored:
+            local=_working_source(root,dst)
+            if local is not None:
+                if matches(local,digest):return local
+                raise ExceptionsError('archive move bytes differ: '+dst)
+        if target is not None and revision in (None,'INDEX') and git(root,'show','HEAD:'+dst)!=target:
+            head=git(root,'show','HEAD:'+src)
+            if not matches(head,digest) or git(root,'show',':'+dst)!=target:return None
+            if added_logs is None:
+                added=git(root,'diff','--cached','--name-only','-z','--diff-filter=A') or b''
+                added_logs=added.decode('utf-8','surrogateescape').split('\0')
+            return head if (src,dst) in archive_rebasing(root,[('R000',src,dst)],added_logs) else None
+        commit=origin(path,True)
+        if not commit:return None
+        read_commit=committed_reader(commit)
+        if read_commit('_Axis/Logs/'+Path(path).name)!=raw:return None
+        archived=read_commit(dst)
+        if matches(archived,digest):return archived
+        # A receipt-only commit still contains the source. Its parent cannot
+        # prove a move. A deletion in the receipt commit can prove the original
+        # bytes for an ignored destination or a committed link rebase.
+        if read_commit(src) is None and (archived is not None or target is None and ignored):
+            old=git(root,'show',commit+'^:'+src)
+            if matches(old,digest):return old
+        return None
+
+    def evidence(path,src,dst,digest,proof=None):
+        target=reader(dst)
+        source=reader(src) if revision is None else None
+        if matches(target,digest):return target
+        if revision in (None,'INDEX'):
+            old=source if revision is None else git(root,'show','HEAD:'+src)
+            if matches(old,digest):return old
+        if isinstance(proof,str) and re.fullmatch(r'[a-f0-9]{40}|[a-f0-9]{64}',proof):
+            old=git(root,'show',proof+':'+src)
+            if matches(old,digest):return old
+        commit=origin(path,False)
+        if commit:
+            for name in (commit+':'+dst,commit+'^:'+src):
+                old=git(root,'show',name)
+                if matches(old,digest):return old
+        return None
+
+    # A later round may itself move an earlier receipt Log to an ignored
+    # Archive. Read that Log from proven bytes, including on another checkout.
+    pending=[(p,None) for p in paths if MOVE_LOG.fullmatch(p)]
+    present={p for p,_ in pending};recovered=set()
+    while pending:
+        path,raw=pending.pop()
+        try:
+            if raw is None:raw=reader(path)
+            value=receipt_data(raw)
+        except ExceptionsError:continue
+        if not value:continue
+        if value['kind']=='archive-round':
+            if len(raw)>8192:continue
+            try:
+                rows=round_rows(value,reader)
+                earlier=[];verified=[];valid_intent=True
+                for src,dst,digest in rows:
+                    target=reader(dst)
+                    source=reader(src) if revision is None else None
+                    data=round_evidence(path,raw,src,dst,digest,target)
+                    if data is None:
+                        if revision is not None:source=reader(src)
+                        if target is not None or source is not None and not matches(source,digest):break
+                        if source is None:valid_intent=False
+                        continue
+                    verified.append((src,dst))
+                    if (src.startswith('_Axis/Logs/') and dst not in present and
+                            (src,digest) not in recovered and data.startswith(b'Reference move\n')):
+                        earlier.append((src,digest,data))
+                else:
+                    if valid_intent:round_logs.add(path)
+                    for src,dst in verified:history.setdefault(src,set()).add(dst)
+                    for src,digest,data in earlier:
+                        recovered.add((src,digest));pending.append((src,data))
+            except ExceptionsError:continue
+        elif value['kind']=='move' and set(value)-{'source_commit'}=={'schema','kind','source','target','sha256','reason'}:
+            src,dst,digest=value['source'],value['target'],value['sha256']
+            if not all(_safe_relative(p) for p in (src,dst)) or src==dst or not isinstance(digest,str) or not re.fullmatch('[a-f0-9]{64}',digest):continue
+            if evidence(path,src,dst,digest,value.get('source_commit')) is not None:history.setdefault(src,set()).add(dst)
+    names['__round_logs__']=round_logs
     names['__history__']={src:next(iter(dst)) for src,dst in history.items() if len(dst)==1}
     # An earlier place of a project file aliases only while its file is in this view at the receipt's target.
     names['__history__']={src:dst for src,dst in names['__history__'].items() if src not in CONFIG_ALIAS or reader(dst) is not None}
@@ -775,10 +936,23 @@ def reference_history(root,known,names,reader,paths,revision=None):
 
 def staged_receipts(root,kind):
     raw=git(root,'diff','--cached','--name-only','-z','--diff-filter=A') or b''
-    for path in raw.decode('utf-8','surrogateescape').split('\0'):
+    added=set(raw.decode('utf-8','surrogateescape').split('\0'));fresh=added
+    if kind=='move':
+        raw=git(root,'diff','--cached','--no-renames','--name-only','-z','--diff-filter=A') or b''
+        fresh=set(raw.decode('utf-8','surrogateescape').split('\0'))
+    reader=None
+    for path in sorted(fresh):
         if not re.fullmatch(r'_Axis/Logs/'+IDENT.pattern+r'\.md',path):continue
-        value=receipt_data(git(root,'show',':'+path))
-        if value and value.get('kind')==kind:yield path,value
+        body=git(root,'show',':'+path);value=receipt_data(body)
+        if value and path in added and value.get('kind')==kind:yield path,value
+        elif kind=='move' and value and value['kind']=='archive-round':
+            list_path=value.get('list')
+            if not isinstance(list_path,str) or list_path not in fresh or ever_committed(root,list_path):continue
+            if reader is None:reader=_git_reader(root,'INDEX')
+            try:rows=staged_round(root,path,value,reader)
+            except ExceptionsError:continue
+            for src,dst,digest in rows:
+                yield path,dict(schema=1,kind='move',source=src,target=dst,sha256=digest,reason=value['reason'])
 
 def blob_digest(root,revision,path):
     data=git(root,'show',revision+':'+path)
@@ -918,9 +1092,7 @@ def context(root,scopes,with_archive):
     for f in files:names.setdefault(f.name,[]).append(f)
     if arch:
         for q in arch.rglob('*.md'):names.setdefault(q.name,[]).append(q)
-    logs=[p.relative_to(root).as_posix() for p in (root/'_Axis/Logs').glob('*.md')]
-    logs += [p.relative_to(root).as_posix() for base in (root/'_Axis/Archive/Logs',root/'_Axis/Logs/Archive') for p in base.glob('*.md')]
-    reference_history(root,known,names,lambda p:_working_source(root,p),logs)
+    reference_history(root,known,names,lambda p:_working_source(root,p),working_logs(root))
     # Built-in alias: only while the old file is absent and the new one is a plain file.
     names['__config__']={old:new for old,later in CONFIG_ALIAS.items() if not os.path.lexists(root/old)
                          for new in [next((x for x in later if not (root/x.split('/')[0]).is_symlink() and (root/x).is_file() and not (root/x).is_symlink()),None)] if new}
@@ -1000,7 +1172,7 @@ def scan(root,arch,known,names,f,text,rel,exists=None):
     from urllib.parse import unquote
     if rel==EXCEPTIONS_PATH:return []
     receipt=receipt_data(text.encode('utf-8'))
-    if receipt and rule_kind(rel)=='Logs':
+    if receipt and rule_kind(rel)=='Logs' and (receipt['kind']!='archive-round' or rel in names.get('__round_logs__',())):
         text=re.sub(r'^```axis-record-receipt\n.*?\n```\s*$',lambda m:'\n'*m[0].count('\n'),text,flags=re.M|re.S)
     out=[]
     kind=rule_kind(rel);done=(kind=='Tasks' and (field(text,'status') or '').casefold() in ('completed','cancelled')) or (kind in ('Followups','Reminders') and (field(text,'outcome') or 'N/A') not in ('N/A',''))
@@ -1193,9 +1365,101 @@ def rename_entries(entries):
         else:out.append((status,path,new))
     return out
 
+def staged_round(root,path,value,reader,rebased=None):
+    """Verify every row. For a changed target, HEAD proves its source bytes;
+    the final gate also requires archive_rebasing's exact correction chain."""
+    body=reader(path)
+    if body is None or len(body)>8192:raise ExceptionsError('missing or oversized archive round receipt')
+    rows=round_rows(value,reader)
+    for src,dst,digest in rows:
+        target=reader(dst)
+        if target is not None:
+            if hashlib.sha256(target).hexdigest()==digest:continue
+            if (rebased is None or (src,dst) in rebased) and blob_digest(root,'HEAD',src)==digest:continue
+        else:
+            source=reader(src)
+            if git(root,'check-ignore','-q','--',dst) is not None:
+                target=_working_source(root,dst)
+                if target is not None:
+                    if hashlib.sha256(target).hexdigest()!=digest:raise ExceptionsError('archive move bytes differ or are missing: '+src+' -> '+dst)
+                    if source is None and blob_digest(root,'HEAD',src)==digest:continue
+            # A matching source permits intent to be staged before its move.
+            if source is not None and hashlib.sha256(source).hexdigest()==digest:continue
+        raise ExceptionsError('archive move bytes differ or are missing: '+src+' -> '+dst)
+    return rows
+
+
+def archive_receipt_entries(root,entries):
+    """Split a guessed rename to a fresh receipt only after finding the real, byte-identical archive copy."""
+    lists={path for status,path,_ in entries if status=='A' and ROUND_LIST.fullmatch(path)}
+    if not lists:return entries
+    result=[];reader=None
+
+    def preserved(old,new):
+        nonlocal reader
+        value=receipt_data(git(root,'show',':'+new))
+        if not value or value['kind']!='archive-round':return False
+        path=value.get('list')
+        if not isinstance(path,str) or path not in lists or ever_committed(root,path) or ever_committed(root,new):return False
+        if reader is None:reader=_git_reader(root,'INDEX')
+        for src,dst,digest in round_rows(value,reader):
+            if src!=old:continue
+            if git(root,'show','HEAD:'+dst) is not None:return False
+            data=reader(dst)
+            if data is None and git(root,'check-ignore','-q','--',dst) is not None:
+                data=_working_source(root,dst)
+            return data is not None and hashlib.sha256(data).hexdigest()==digest and data==git(root,'show','HEAD:'+old)
+        return False
+
+    for status,old,new in entries:
+        if status.startswith('R') and status!='R100' and new and re.fullmatch(r'_Axis/Logs/'+IDENT.pattern+r'\.md',new):
+            try:
+                if preserved(old,new):
+                    result.extend([('D',old,None),('A',new,None)])
+                    continue
+            except ExceptionsError:pass
+        result.append((status,old,new))
+    return result
+
+
+def staged_round_errors(root,paths,rebased):
+    """Validate new rounds even for pure renames, without requiring a link to expose a bad list."""
+    errors=[];claimed=set()
+    lists={p for p in paths if ROUND_LIST.fullmatch(p)}
+    reader=None
+    for path in paths:
+        if not MOVE_LOG.fullmatch(path):continue
+        raw=git(root,'show',':'+path)
+        value=receipt_data(raw)
+        if not value or value['kind']!='archive-round':continue
+        try:
+            if reader is None:reader=_git_reader(root,'INDEX')
+            if Path(path).parent.as_posix()!='_Axis/Logs':
+                # Archiving the original Log transfers its claim. Another
+                # archived copy cannot claim the same list under a new name.
+                prior=[folder+'/'+Path(path).name for folder in ('_Axis/Logs','_Axis/Logs/Archive','_Axis/Archive/Logs')]
+                others=[old for old in prior if old!=path]
+                if all(reader(old) is None for old in others) and any(git(root,'show','HEAD:'+old)==raw for old in others):continue
+                if not isinstance(value.get('list'),str):raise ExceptionsError('invalid archive round receipt')
+                if value['list'] in lists:raise ExceptionsError('publish a new archive receipt Log under _Axis/Logs')
+                raise ExceptionsError('archive move list already has a receipt Log')
+            staged_round(root,path,value,reader,rebased)
+            list_path=value['list']
+            if list_path in claimed or list_path not in lists or ever_committed(root,list_path):
+                raise ExceptionsError('archive move list already has a receipt Log: '+list_path)
+            claimed.add(list_path)
+        except ExceptionsError as error:errors.append('WRITE-ONCE '+path+': '+str(error))
+    errors.extend('WRITE-ONCE '+p+': archive move list needs its receipt Log' for p in sorted(lists-claimed))
+    return errors
+
+
 def write_once(root):
     if not exact_repo(root):return 2,['UNAVAILABLE: no Git repository at this root']
-    if not has_head(root):return 0,['OK']
+    if not has_head(root):
+        added=git(root,'diff','--cached','--name-only','-z','--diff-filter=A')
+        if added is None:return 2,['UNAVAILABLE: git diff --cached failed']
+        errors=staged_round_errors(root,added.decode('utf-8','surrogateescape').split('\0'),set())
+        return (1,errors) if errors else (0,['OK'])
     raw=git(root,'-c','core.quotePath=false','diff','--cached','--no-ext-diff','--name-status','-z','-M','HEAD')
     if raw is None:return 2,['UNAVAILABLE: git diff --cached failed']
     tokens=raw.decode('utf-8','surrogateescape').split('\0');entries=[];i=0
@@ -1203,7 +1467,7 @@ def write_once(root):
         status=tokens[i]
         if status[:1] in 'RC':entries.append((status,tokens[i+1],tokens[i+2]));i+=3
         else:entries.append((status,tokens[i+1],None));i+=2
-    entries=rename_entries(entries)
+    entries=archive_receipt_entries(root,rename_entries(entries))
     exempt=update_exempt(root,[p for s,p,_ in entries if s=='A'])|corrections(root,[p for s,p,_ in entries if s=='A'])|cosmetic_corrections(root,[p for s,p,_ in entries if s=='A'])
     # A move Git did not pair (heavy edit, rename limit) keeps its identity: pair a deletion and an addition by name.
     deleted={}
@@ -1215,7 +1479,14 @@ def write_once(root):
         old=candidates[0] if len(candidates)==1 else None
         if old and git(root,'rev-parse','HEAD:'+old)!=git(root,'rev-parse',':'+path):entries.append(('R000',old,path))
     overrides=approved_paths(root,'write-once');refused=[];rebased=archive_rebasing(root,entries,[p for s,p,_ in entries if s=='A'])
+    refused.extend(staged_round_errors(root,[new or path for status,path,new in entries if status[:1] in 'AMR'],rebased))
     for status,path,new in entries:
+        if status[:1] in 'MTR' and status!='R100' and MOVE_LOG.fullmatch(path) and round_log(path,git(root,'show','HEAD:'+path)):
+            refused.append('WRITE-ONCE '+path+': archive round receipts are immutable')
+            continue
+        if ROUND_LIST.fullmatch(path):
+            if status[:1] in 'MTRD':refused.append('WRITE-ONCE '+path+': archive move lists are retained unchanged')
+            continue
         if path.startswith('_Axis/Merges/') and status[:1] in 'DR':why=rule(root,path);label=path+(' -> '+new if new else '')
         elif status[:1] in 'MT':why=rule(root,path);label=path
         elif status[:1]=='R' and status!='R100' and (path,new) not in rebased:why=rule(root,path);label=path+' -> '+new;why=why and why+' (renamed with changes)'

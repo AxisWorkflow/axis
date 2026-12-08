@@ -46,7 +46,7 @@ An INTENT is open until its author writes a DONE, or a `STATUS` whose text begin
 
 Host interruption can arrive between checkpoints; agents must not assume continuous execution. Awareness happens at checkpoints: turn start, before a shared write, before spawning, before returning, and during long work at each STATUS. At each checkpoint:
 
-1. Read the lines added since your last pass from every Agent whose Marker is fresh and has no tombstone (the optional `_Axis/Resources/agent-board.py` does this in one read-only call; see the Board below). After context loss, read each live file's tail again.
+1. Read the lines added since your last pass from every Agent whose Marker is fresh and has no tombstone (the optional `_Axis/Resources/agent-board.py` does this in one read-only call; see The Tracking View below). After context loss, read each live file's tail again.
 2. Answer or act on open ASKs addressed to you, your role, or `any` that you can handle; reply once.
 3. Compare your intended scope with other live Agents' open INTENTs. On an overlapping path or Task, say so, take the file lock under [Lock-File] for any shared write, and prefer an ASK over a silent collision. Overlap is advisory: the lock remains the only guard.
 
@@ -54,18 +54,18 @@ Host interruption can arrive between checkpoints; agents must not assume continu
 
 - An ASK is a request carrying no authority. The receiver decides under its own role and gates; it never authorizes a User-only action, a Secret, a role change or work outside the receiver's permissions.
 - Auxiliary Agents may ASK `to:Main` for a shared write they cannot make themselves. Main treats that ASK exactly as a Message under [Practices > Messages > Adjudication]: accept, decline or refer it to a Task, record the outcome in a Log Event (Tracking is not durable), and REPLY with the outcome. Cross-project messages use sender-local `_Axis/Messages/` and receiver `_Axis/Submissions/` under [Practices > Messages > Boundary delivery].
-- An ASK nobody can answer stays open and is visible on the Board; its author may withdraw it with a REPLY to its own ID.
+- An ASK nobody can answer stays open and is visible in the tracking view; its author may withdraw it with a REPLY to its own ID.
 
-## The Board
+## The Tracking View
 
-`^board` shows, from the files alone: each Agent with a Marker and whether it is live, stale or stopped; its open INTENTs and latest STATUS; open ASKs with their target and age; overlapping open scopes between live Agents; and recent DONEs. The optional `python3 _Axis/Resources/agent-board.py --root . [--since {timestamp}] [--for {Session ID}]` prints the same as JSON: `--for` adds the lines addressed to that Agent, and `--since` limits new lines to those after a previous pass. Without Python, read the files directly; the Board holds no state of its own, so nothing goes stale.
+`^track` (alias `^tracking`) shows, from the files alone: each Agent with a Marker and whether it is live, stale or stopped; its open INTENTs and latest STATUS; open ASKs with their target and age; overlapping open scopes between live Agents; and recent DONEs. The optional `python3 _Axis/Resources/agent-board.py --root . [--since {timestamp}] [--for {Session ID}]` prints the same as JSON: `--for` adds the lines addressed to that Agent, and `--since` limits new lines to those after a previous pass. Without Python, read the files directly; the view holds no state of its own, so nothing goes stale.
 
 ## Checkpoints, Not Clocks
 
 Agents do not experience time passing, so [Settings > Tracking] defines which events should emit a line:
 
 - `off` - never write.
-- `commands` - session start, INTENT and DONE for each Command that changes something and each Subagent spawn and return, and every ASK and REPLY. Read-only Commands such as `^board`, `^tasks` without an update, `^help` or `^review` viewing need no lines.
+- `commands` - session start, INTENT and DONE for each Command that changes something and each Subagent spawn and return, and every ASK and REPLY. Read-only Commands such as `^track`, `^tasks` without an update, `^help` or `^review` viewing need no lines.
 - `writes` - `commands`, plus INTENT and DONE for each unit of work that writes a shared file (core files, mutable indices, Wiki), with STATUS at milestones.
 - `verbose` - `writes`, plus step-level STATUS inside long protocols.
 

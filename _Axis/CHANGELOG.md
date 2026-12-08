@@ -1,7 +1,7 @@
 # Changelog
 > **Purpose:** Record Axis release identity and the structural migrations needed to update an existing project safely.
 
-current-version: 3.30
+current-version: 3.31
 changelog-format: 1
 self-update-baseline: 26.08.19
 
@@ -39,6 +39,40 @@ update-impact: automatic
 ### Verification
 
 - None.
+
+## 3.31
+
+released: 2026-12-08
+
+update-impact: automatic
+
+### Structural Changes
+
+- Rename the `^board` Command to `^track` (`_Axis/Commands/track.md`), with `^tracking` as an alias; `^board` is retired and no longer recognized. The optional helper keeps its `_Axis/Resources/agent-board.py` file name.
+- Add a Principle in `_Axis/PRINCIPLES.md` and a checklist line in `_Axis/RULES.md` requiring agents to keep working knowledge in Axis records rather than relying on host memory; shorten the duplicate rule in `_Axis/Practices/Agents.md` to a one-sentence pointer.
+- Notes can be retired, excluded from archive searches and restored with `^retrieve`. Max Notes defaults to 5000. Startup reads a bounded number of newest live subjects.
+- Check reported effort before admitting Main, Auxiliary or an Assistant on a private or shared channel. Refuse none, minimal, off, fast and low. Refuse Main at any effort when its model ID contains haiku, mini, nano, flash-lite, small or tiny as a whole name part, ignoring case. Unknown effort is disclosed at Main startup.
+- At every Permissions level, ask the owner before replacing a Main idle for at least one hour. Bind the answer to its Session ID and exact last activity. Elapsed time never authorizes takeover. Beside a recently active Main, an eligible start joins as Auxiliary. Scheduled, unattended and group starts leave an idle Main in place.
+- Hold other Main turns during handover. Recheck the approved incumbent before publishing the new session-id. Verify publication before removing its old record. A renewal after publication cannot reclaim Main.
+- Add `startup-state.py clear-start` for the held Main to clear an abandoned, unpublished start with owner approval. Ordinary admission clears a verified stopped starter whose Marker is gone, reports it and resumes the normal decision.
+- Add `_Axis/Commands/retire.md`. From an eligible second window or the owner's private Assistant channel, `^retire` previews another Main and requires a second owner message with a single-use code.
+- Tell a displaced window what the records establish and give its three choices. After a recorded retirement, offer a new start.
+- When effort drops below the floor on a writing turn, renew the lease, retain the role and suspend shared work. Offer to raise effort, open an eligible session or continue read-only.
+- Write one `Reference move` Log and one tracked `_Axis/archive-moves-*.json` list before the first move of a nonempty archive round. Reject duplicate claims and conflicting destination bytes. An interrupted round verifies and reuses the pair.
+
+### Project-State Migrations
+
+- In `_Instructions/SETTINGS.md`, only when crossing this release, copy the complete Max Notes block from the shipped Settings if absent or below 5000. Append it to Application Settings if absent. Read a thousands separator as part of the number (5,000 equals 5000). Report each increase in one line: `Max Notes raised to 5000.` Keep values of 5000 or higher. Add Startup Note Subjects after Max Notes with value 250 if absent. For each block written, copy its heading, Description, Range and Value exactly as shipped. Preserve all other values. Do not repeat this migration on later updates.
+- Preserve existing session identities, stop records and single-file move receipts. Create a round list only for a new nonempty archive round.
+
+### Retired Paths
+
+- `_Axis/Commands/board.md` - replaced by `_Axis/Commands/track.md`.
+
+### Verification
+
+- On the live project check Max Notes, Startup Note Subjects and the read-only index from `python3 _Axis/Resources/startup-survey.py --root . notes`. Verify retirement, history search and exact restoration only on a disposable copy.
+- On a disposable project check low and unknown effort, fresh and changed takeover answers, publication on either side of a renewal, recovery of an interrupted start, both retirement turns, the displaced notice and a mid-session effort drop. Interrupt a nonempty archive round and verify the retry uses the same Log and list.
 
 ## 3.30
 

@@ -97,6 +97,7 @@ Optional project state: `EXCEPTIONS.md` in the Axis control folder, created on f
 
 ### Optional project files
 
+- `_Axis/archive-moves-{id}.json` - tracked move list for one nonempty archive round, named and checksummed by its receipt Log. Preserve both across updates.
 - `_Axis/AxelFilings/{digest}.json` stores a private filing and its source details. Main creates this folder on the first filing. Preserve across update and transfer.
 - `_Axis/Flags/axel-revoked-{digest}` records a project-wide owner revocation across enrolled channels. It is durable project authority and travels with the project.
 
@@ -203,7 +204,6 @@ Optional project state: `EXCEPTIONS.md` in the Axis control folder, created on f
 - `_Axis/Commands/audit.md`
 - `_Axis/Commands/backup.md`
 - `_Axis/Commands/brief.md`
-- `_Axis/Commands/board.md`
 - `_Axis/Commands/axis.md`
 - `_Axis/Commands/schedule.md`
 - `_Axis/Commands/jobs.md`
@@ -236,6 +236,7 @@ Optional project state: `EXCEPTIONS.md` in the Axis control folder, created on f
 - `_Axis/Commands/reminders.md`
 - `_Axis/Commands/renew.md`
 - `_Axis/Commands/resume.md`
+- `_Axis/Commands/retire.md`
 - `_Axis/Commands/retrieve.md`
 - `_Axis/Commands/save.md`
 - `_Axis/Commands/settings.md`
@@ -243,6 +244,7 @@ Optional project state: `EXCEPTIONS.md` in the Axis control folder, created on f
 - `_Axis/Commands/review.md`
 - `_Axis/Commands/status.md`
 - `_Axis/Commands/tasks.md`
+- `_Axis/Commands/track.md`
 - `_Axis/Commands/trash.md`
 - `_Axis/Commands/undo.md`
 - `_Axis/Commands/update.md`
@@ -251,7 +253,7 @@ Optional project state: `EXCEPTIONS.md` in the Axis control folder, created on f
 ### Resources
 
 - `_Axis/Resources/axis-launch.py` - Optional tmux project launcher and reattachment.
-- `_Axis/Resources/axis-roles.py` - `axis retire` and `axis start`: the User's role actions from a terminal, and agent mode for a direct child.
+- `_Axis/Resources/axis-roles.py` - two-turn `^retire`, the owner's terminal `axis retire` and `axis start`, and supervised direct-child actions.
 - `_Axis/Resources/model-access.py` - Shared launch-time subscription/API credential selector.
 - `_Axis/Resources/message-paths.py` - Nested, archived and legacy Message identity lookup.
 - `_Axis/Resources/message-archive.py` - Closed, integrated and settled Message retention.
@@ -292,7 +294,7 @@ Optional project state: `EXCEPTIONS.md` in the Axis control folder, created on f
 - `_Axis/Resources/Boot-Manual.md` - shell-only startup when `boot.py` cannot run.
 - `_Axis/Resources/Entry-Protocol.md` - the complete startup and per-turn protocol; the path for a pending update.
 - `_Axis/Resources/Move-Project-Files.md` - manual move of the Instructions into `_Instructions/` from the place an earlier release kept them; loaded only while one is still there.
-- `_Axis/Resources/agent-board.py` - optional read-only Tracking board for `^board` and the awareness pass; reading the files directly remains available.
+- `_Axis/Resources/agent-board.py` - optional read-only tracking view for `^track` and the awareness pass; reading the files directly remains available.
 - `_Axis/Resources/Claim-Session.md`
 - `_Axis/Resources/Default-Directives.md` - the shipped default Directives; startup adds any missing from the project's `DIRECTIVES.md`.
 - `_Axis/Resources/merge-project.py` - optional local merge preview, preservation, approved apply/abort and durable retirement support.

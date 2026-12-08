@@ -6,7 +6,7 @@ startup-state.py claim/initialize/commit and startup-survey.py survey), records 
 binding on a project's first session, and prints the Ready banner followed by the items the Agent
 still owes. It never answers for the Agent and never guesses: anything it cannot finish prints
 STOP with the guide to follow (Boot-Manual.md, or Entry-Protocol.md for a pending update)."""
-import argparse,datetime,hashlib,json,os,re,subprocess,sys,tempfile,time
+import argparse,datetime,hashlib,json,os,re,shlex,subprocess,sys,tempfile,time
 from pathlib import Path
 
 # BEGIN GENERATED: role-table
@@ -61,9 +61,8 @@ def model_label(model):
         return ' '.join([head] + [w.title() for w in x[3].split('-') if w])
     return m
 def effort_label(effort):
-    """The model effort when it is known: one short word from --effort; None when absent, blank, unknown or malformed."""
-    e=(effort or '').strip()
-    return e if re.fullmatch(r'[A-Za-z][A-Za-z0-9-]{0,15}',e) and e.lower() not in ('unknown','none','cleared') else None
+    """Use a banner label only for a recognized host report."""
+    return effort.strip() if gate.effort_class(effort) != 'unknown' else None
 def model_text(model,effort):
     """The banners' model text: the readable model name, then one space and the effort only when it is known."""
     e=effort_label(effort);return model_label(model)+(' '+e if e else '')
@@ -73,11 +72,12 @@ a.add_argument('--host',required=True);a.add_argument('--model',required=True)
 a.add_argument('--harness',default='other');a.add_argument('--interaction',default='interactive')
 a.add_argument('--spawn',choices=('yes','no'),default='no');a.add_argument('--parallel',choices=('yes','no'),default='no')
 a.add_argument('--finish-adoption',metavar='SESSION',help='resume a startup that stopped with ADOPT after the listed record edits')
-a.add_argument('--take-over',action='append',default=[],metavar='SESSION',help='after the user agreed at ASK: take over this idle Main session')
+a.add_argument('--take-over',action='append',nargs='+',default=[],metavar='VALUE',help='the session and last activity shown in the takeover question')
+a.add_argument('--scheduled',action='store_true',help='this start was scheduled and cannot replace a Main')
 a.add_argument('--role',help='a role the host declared for this session (3.16); a role other than Main never takes the Main lease')
 a.add_argument('--surface',help='the surface the host declared for this session; a host-bound surface row stops startup before the claim')
 a.add_argument('--undeclared',action='store_true',help='the answer to the declaration check of a messaging-channel start: the host configuration declares no Axis role for this chat')
-a.add_argument('--effort',help='the model effort when the host told it (for example xhigh); the banners show it after the model')
+a.add_argument('--effort',dest='effort_reports',action='append',metavar='EFFORT',help='the model effort when the host told it (for example xhigh); the banners show it after the model')
 o=a.parse_args();root=Path.cwd().resolve();R=root/'_Axis/Resources'
 if os.path.lexists(root/'_Axis/Flags/rebase-pending'):
     print('STOP: local history cutover pending. Follow _Axis/Resources/Rebase.md to recover before startup or writes.');sys.exit(9)
@@ -181,7 +181,9 @@ def run(*args,watch=(),operation=None):
     try:return json.loads(out[-1]) if out else {'status':'error','stderr':stderr[-400:]}
     except ValueError:return {'status':'error','stdout':stdout[-400:],'stderr':stderr[-400:]}
 def stop(why,guide='_Axis/Resources/Boot-Manual.md',**k):
-    print(json.dumps({'axis_boot':'STOP','reason':why,'guide':guide,**k}));print(f'STOP: {why}. Follow {guide} instead.');sys.exit(2)
+    print(json.dumps({'axis_boot':'STOP','reason':why,'guide':guide,**k}));print(f'STOP: {why}. Follow {guide} instead.')
+    for line in cleanup_notices(k.get('claim',{})):print('Notice for the user: '+line)
+    sys.exit(2)
 
 def read_control(path):
     if path.resolve()!=path or not path.is_file() or path.stat().st_nlink!=1 or path.stat().st_size>16*1024*1024:raise ValueError('unsafe recovery control file')
@@ -267,7 +269,64 @@ def ready_transaction():
             if 'consumed.json' not in names and {'ready.json','released.json'}<=names and 'rollback.json' not in names:return e
     return None
 
-def adopt(sid):
+def retry_command(action, argv):
+    """Replay the start with one deciding effort, retaining other options and explicit empty values."""
+    def quote(word):
+        escaped=shlex.quote(word)
+        return f"'{word}'" if escaped==word and not word.startswith('-') else escaped
+    if action[:1] == ['--take-over']:
+        argv = gate.without_answers(argv)
+    argv = list(argv)
+    if len(o.effort_reports or ()) > 1:
+        words = iter(argv)
+        argv = []
+        emitted = False
+        for word in words:
+            option, equals, _ = word.partition('=')
+            if not (option.startswith('--') and '--effort'.startswith(option)):
+                argv.append(word)
+                continue
+            if not equals:
+                next(words)
+            if not emitted:
+                argv.extend(['--effort=' + o.effort] if o.effort.startswith('-') else ['--effort', o.effort])
+                emitted = True
+    for flag, key in (('--effort', 'AXIS_EFFORT'), ('--surface', 'AXIS_SURFACE')):
+        if key in os.environ and not any(v.startswith('--') and flag.startswith(v.split('=', 1)[0]) for v in argv):
+            argv.extend((flag, os.environ[key]))
+    if os.name == 'nt':
+        words = [sys.executable, '_Axis/Resources/boot.py', *action, *argv]
+        return '& ' + ' '.join("'" + word.replace("'", "''") + "'" for word in words)
+    return ' '.join([shlex.join(['python3', '_Axis/Resources/boot.py', *action]), *map(quote, argv)])
+
+def mains(records):
+    def activity(m):
+        seconds=m.get('idle_seconds',m.get('age_seconds',0))
+        if m.get('clock_anomaly') or seconds<0:return 'clock anomaly: the session record has a time in the future'
+        n=int(seconds)//60
+        idle=f'{n} minutes' if n<120 else f'{n//60} hours'
+        return f'last active {idle} ago'
+    return '; '.join(f"{m['session']} (host {m.get('host') or 'unknown'}, {activity(m)})" for m in records)
+
+def cleanup_notices(result):
+    survivors={m['session'] for m in result.get('survivors',[])}
+    notices=[f'The previous Main session {sid} still has its record.' for sid in sorted(survivors)]
+    if result.get('cleared_start'):
+        detail='it had been stopped.' if result.get('stopper_named') else 'a stop record was found for it.'
+        notices.append(f"An unfinished start by session {result['cleared_start']} was cleared; {detail}")
+    for row in result.get('took_over',[]):
+        if row.get('renewed'):
+            notices.append(f"Main session {row['session']} was active at the moment of the takeover and stops at its next turn.")
+    for sid in dict.fromkeys(result.get('displacement_log_failures',[])):
+        notices.append(f'The record of the displacement of Main session {sid} could not be written.')
+    for name,status in result.get('sweep',{}).items():
+        record=Path(name)
+        if status=='failed' and not (record.suffix=='.md' and record.stem in survivors):
+            kind='stop' if record.suffix=='.kill' else 'session'
+            notices.append(f'Could not confirm removal of the {kind} record {record.name}.')
+    return notices
+
+def adopt(sid, claim):
     # Short adoption path (2.01): reconcile and consume a finished update inside this admitted startup, using the
     # FROZEN engine copy in the transaction folder - never a helper the update installed - and only after checking
     # its hash against the independent authorization Log (Check-Update-Handoff > Consume).
@@ -287,7 +346,9 @@ def adopt(sid):
         if miss or bad or 'archive_to' in rules:edits.append({'path':n,'must_contain':miss,'must_not_contain':bad,**({'archive_to':rules['archive_to']} if 'archive_to' in rules else {})})
     if edits:
         print(json.dumps({'axis_boot':'ADOPT','session':sid,'transaction':tx,'from':plan['from_version'],'to':plan['to_version'],'edits':edits}))
-        print(f"ADOPT: this startup is adopting the finished update {plan['from_version']} -> {plan['to_version']}. Make the listed edits to those records (keep them true to the project), then run: python3 _Axis/Resources/boot.py --finish-adoption {sid} --host {o.host!r} --model {o.model!r} --harness {o.harness} --interaction {o.interaction!r} --spawn {o.spawn} --parallel {o.parallel}. Do not answer or start other work until it prints READY.")
+        again=retry_command([] if o.finish_adoption else ['--finish-adoption',sid], sys.argv[1:])
+        print(f"ADOPT: this startup is adopting the finished update {plan['from_version']} -> {plan['to_version']}. Make the listed edits to those records (keep them true to the project), then run: {again}. Do not answer or start other work until it prints READY.")
+        for line in cleanup_notices(claim):print('Notice for the user: '+line)
         sys.exit(4)
     records={}
     for n in plan['reconciliation']:
@@ -1196,9 +1257,7 @@ def surface_facts(role):
     if not named:return "none, because no channel was declared (--surface or AXIS_SURFACE); Start-Auxiliary step 3's admission helper decides."
     if not all(named) or len(set(named))>1:return 'none, because the declared channel is blank, or --surface and AXIS_SURFACE disagree; admission refuses this session.'
     try:
-        import importlib.util;sys.dont_write_bytecode=True
-        spec=importlib.util.spec_from_file_location('axis_surface_gate',R/'startup-state.py');gate=importlib.util.module_from_spec(spec);spec.loader.exec_module(gate)
-        admission=gate.Admission(str(root));table=admission.surfaces();row=gate.role_named(role)
+        admission=gate.SurfaceReader(str(root));table=admission.surfaces();row=gate.role_named(role)
     except Exception:return 'none, because the channel table could not be read; admission refuses this session.'
     hit=table.get(named[0])
     # fixd2 FD-1: step 3 admits an Auxiliary declaration without a row (--legacy-channel); never predict a refusal.
@@ -1213,19 +1272,53 @@ def declared_exit(role,head):
     print(json.dumps(head));print(f'AUXILIARY: this session is declared {role}, not Main. Follow _Axis/Resources/Start-Auxiliary.md.')
     try:project=banner_project(project_file(root,'PROJECT.md').read_text() if project_file(root,'PROJECT.md').is_file() else '')
     except (OSError,UnicodeError,ValueError):project='Not set'
+    notice = gate.declared_notice(root)
+    if notice:
+        print(notice)
     print('Your messaging opening: On WhatsApp, SMS and equivalent messaging channels, every message you send, including interim notes sent through a message tool, opens with the three lines; on terminals, progress notes get no frame. Your first message puts SID_ and your own Session ID on its first line and one blank line before them; an Observer, which has none, prints no SID_ line. The three lines, then one blank line:')
     print(channel_lines(short_role(role),project))
     print('Your channel row: '+surface_facts(role)+' Use these lines; never open _Instructions/PROJECT.md or _Axis/SURFACES.md for them.')
     sys.exit(3)
-# 3.16: a session the host declared for a role other than Main (--role, or the launcher's AXIS_ROLE) never starts as Main.
-declared=(o.role or os.environ.get('AXIS_ROLE','')).strip()
-if declared and re.sub(r'\s+','',declared).lower() not in {r['name'].lower() for r in ROLE_TABLE if r['cls']=='session' and r['exclusive']}:
-    declared_exit(declared,{'axis_boot':'AUXILIARY','declared_role':declared})
+# Use the same read-only decision as callers of claim and admit. Refusals precede
+# helper subprocesses (including their temporary output files) and adoption resumption.
+import importlib.util
+sys.dont_write_bytecode = True
+spec = importlib.util.spec_from_file_location('axis_admission', Path(__file__).with_name('startup-state.py'))
+gate = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(gate)
+o.effort = gate.deciding_effort(o.effort_reports)
+
+
+def refused(receipt):
+    print(json.dumps({'axis_boot': 'REFUSED', 'written': False}))
+    print('REFUSED: ' + receipt['message'])
+    sys.exit(gate.REFUSED)
+
+
+declared = gate.declaration(o.role, os.environ.get('AXIS_ROLE'))
+can_take_over = not o.scheduled and o.interaction.strip().lower() in ('interactive', 'channel')
+def check_floor():
+    try:
+        result = gate.admission_floor(root, declared, o.effort, o.model, can_take_over=can_take_over,
+                                      resuming=bool(o.finish_adoption))
+    except (OSError, UnicodeError, gate.Fault):
+        stop('could not check admission. Make no writes and ask the user to check the existing session')
+    if result and result['status'] == 'refused':
+        refused(result)
+
+
+if declared != 'Main':
+    check_floor()
+    # Keep the host's spelling for the declared-role receipt and channel opening.
+    spelling = next(v.strip() for v in (o.role, os.environ.get('AXIS_ROLE'))
+                    if v and gate.declaration(v) == declared)
+    declared_exit(spelling, {'axis_boot':'AUXILIARY','declared_role':spelling})
 # The interaction class, normalized once. An unrecognized class stops here with nothing read or written, never at the survey after the claim.
-o.interaction=o.interaction.strip().lower()
+declared_interaction = o.interaction.strip().lower()
+o.interaction = 'channel' if declared_interaction == 'group' else declared_interaction
 if o.interaction not in ('interactive','headless','channel','unknown'):
     print(json.dumps({'axis_boot':'STOP','reason':'unrecognized interaction class','written':False}))
-    print('STOP: nothing was started or written. --interaction takes interactive, headless, channel or unknown; on a messaging channel run this command again with --interaction channel.')
+    print('STOP: nothing was started or written. --interaction takes interactive, headless, channel, group or unknown; on a messaging channel run this command again with --interaction channel.')
     sys.exit(2)
 # A messaging-channel start is never Main on its first call: the session first looks in its host configuration for a role
 # declaration. Nothing is read or written here. --finish-adoption resumes one admitted startup, which already answered.
@@ -1243,11 +1336,11 @@ named_surfaces=[v.strip() for v in (o.surface,os.environ.get('AXIS_SURFACE')) if
 if named_surfaces:
     if not all(named_surfaces) or len(set(named_surfaces))>1:stop('the declared surface is blank, or --surface and AXIS_SURFACE disagree, so no single verified host declaration names this session. Nothing was written','_Axis/Practices/Channels.md')
     try:
-        import importlib.util;sys.dont_write_bytecode=True
-        spec=importlib.util.spec_from_file_location('axis_surface_gate',R/'startup-state.py');gate=importlib.util.module_from_spec(spec);spec.loader.exec_module(gate)
-        admission=gate.Admission(str(root));admission.surfaces();held=named_surfaces[0] in admission.bound
+        admission=gate.SurfaceReader(str(root));hit=admission.surfaces().get(named_surfaces[0]);held=named_surfaces[0] in admission.bound
+        if hit and hit[1] is not None:can_take_over=False
     except Exception:held=True
     if held:stop('this surface needs a verified host declaration, which this host cannot supply, so strict chat service is unavailable here. Nothing was written','_Axis/Practices/Channels.md')
+check_floor()
 if not o.finish_adoption:
     # The look at the project files, before the merge status and the claim: a conflict stops here with nothing written and no lock left.
     try:seen=config_look(root)
@@ -1255,6 +1348,7 @@ if not o.finish_adoption:
     if seen['conflicts']:stop('the project files cannot move to _Instructions/: '+'; '.join(x['advice'] for x in seen['conflicts'])+'. Nothing was written; start again afterwards','_Axis/Resources/Move-Project-Files.md',config=seen)
 merge_status=before_claim(R/'merge-project.py','--root',root,'status',operation='merge status check')
 if merge_status.get('status') not in ('clear','recovery'):stop('project merge state requires attention','_Axis/Practices/Merging.md',merge=merge_status)
+c={}
 if o.finish_adoption:
     # Resume the admitted startup that stopped at ADOPT: same session, same admission (read back from its OWNER).
     try:st=json.loads((root/'_Axis/Flags/starting.lock/OWNER').read_text())
@@ -1265,41 +1359,88 @@ if o.finish_adoption:
     try:begun=json.loads(read_control(E/'reconciliation-start.json').decode()) if E is not None else None
     except (OSError,ValueError):begun=None
     if not isinstance(begun,dict) or begun.get('session')!=o.finish_adoption:stop('no adoption is waiting for this start; --finish-adoption resumes only a start that stopped at ADOPT. Nothing was written','_Axis/Resources/Entry-Protocol.md')
-    sid,owner,resume_log=st['session'],st['token'],st['starting_log'];us='ready';swept=None
+    sid,owner,resume_log=st['session'],st['token'],st['starting_log'];us='ready'
+    pending_ids=st.get('takeover',{})
+    if not isinstance(pending_ids,dict) or any(not gate.bound_target(target) for target in pending_ids.values()):
+        stop('this unfinished takeover has no owner confirmation. Ask the owner to recover the unfinished start',
+             '_Axis/Resources/Lock-File.md')
+    if pending_ids and not can_take_over:
+        print(json.dumps({'axis_boot':'AUXILIARY','idle_join':True}))
+        print('AUXILIARY: Tell the user: This window joins as Auxiliary. ' + gate.INTERACTIVE_ONLY)
+        print('Follow _Axis/Resources/Start-Auxiliary.md.')
+        sys.exit(3)
 else:
     us=update_state()
     if us!='none' and us!='ready':stop('an update handoff needs attention','_Axis/Resources/Entry-Protocol.md',update=us)
-    c=before_claim(R/'startup-state.py','--root',root,'claim','--initial',stamp(),'--host',o.host,*[x for t in o.take_over for x in ('--take-over',t)],*(['--declared-role',o.role] if o.role else []),operation='session claim')
-    def mains(c):
-        def idle(m):
-            n=int(m.get('idle_seconds',m.get('age_seconds',0)))//60;return f'{n} minutes' if n<120 else f'{n//60} hours'
-        return '; '.join(f"{m['session']} (host {m.get('host') or 'unknown'}, last active {idle(m)} ago)" for m in c.get('mains') or c.get('took_over') or [])
+    c=before_claim(R/'startup-state.py','--root',root,'claim','--initial',stamp(),'--host',o.host,'--model',o.model,*(['--effort='+o.effort] if o.effort is not None else []),
+                   '--interaction',declared_interaction,*(['--scheduled'] if o.scheduled else []),
+                   *(['--surface',o.surface] if o.surface is not None else []),
+                   *[x for pair in o.take_over for x in ('--take-over',*pair)],*(['--declared-role',o.role] if o.role else []),operation='session claim')
     if c.get('status')=='declared':  # 3.16: a declared non-Main role boots through Start-Auxiliary, never as Main
         declared_exit(c.get('role'),{'axis_boot':'AUXILIARY','declared_role':c.get('role')})
-    if c.get('status')=='external':  # the claim's ledger status for the live-Main fallback; it boots an Auxiliary
-        print(json.dumps({'axis_boot':'AUXILIARY','claim':c}));print(f'AUXILIARY: another Main session is live: {mains(c)}. Follow _Axis/Resources/Start-Auxiliary.md.');sys.exit(3)
+    if c.get('status')=='refused':
+        refused(c)
+    if c.get('status')=='external':
+        print(json.dumps({'axis_boot':'AUXILIARY','claim':c}))
+        if c.get('idle_join'):
+            print('AUXILIARY: Tell the user: This window joins as Auxiliary. ' + gate.INTERACTIVE_ONLY)
+        else:
+            for m in c['mains']:
+                seconds = m.get('idle_seconds', m.get('age_seconds', 0))
+                if m.get('clock_anomaly') or seconds < 0:
+                    print(f"AUXILIARY: another Main session is live: {mains([m])}.")
+                else:
+                    print('AUXILIARY: Tell the user: ' + gate.live_notice(m))
+        print('Follow _Axis/Resources/Start-Auxiliary.md.')
+        for line in cleanup_notices(c):print('Notice for the user: '+line)
+        sys.exit(3)
     if c.get('status')=='ask':
-        # Takeover ask (Claim-Session > Takeover): nothing was written; the user decides.
-        again=' '.join('--take-over '+m['session'] for m in c['mains'])
+        action=[arg for m in c['mains'] for arg in ('--take-over',m['session'],m['last_active'])]
+        again=retry_command(action, sys.argv[1:])
         print(json.dumps({'axis_boot':'ASK','claim':c}))
-        print(f"ASK: another Main session is idle, under the {c['threshold_hours']}-hour takeover limit at Permissions {c['permissions']}: {mains(c)}. The recorded host conversation may still be open even while its Axis lease is idle. Ask the user in one line, naming it and recommending takeover: take it over (its record is cleared and that session stops at its next turn), or join as an Auxiliary Agent beside it. On take over, run: python3 _Axis/Resources/boot.py {again} --host {o.host!r} --model {o.model!r} --harness {o.harness} --interaction {o.interaction!r}{' --undeclared' if o.undeclared else ''} --spawn {o.spawn} --parallel {o.parallel}. On join, follow _Axis/Resources/Start-Auxiliary.md. Do nothing else until the user answers.")
+        questions = c['message']
+        print(f'ASK: Tell the user: {questions} On take over, run: {again}. On join, follow _Axis/Resources/Start-Auxiliary.md. Wait for the answer.')
+        for line in cleanup_notices(c):print('Notice for the user: '+line)
         sys.exit(5)
+    if c.get('code') in ('unfinished_start_recovery','occupied_admission') and c.get('reason'):
+        stop(c['reason'].rstrip('.'),'_Axis/Resources/Lock-File.md',claim=c)
     if c.get('status')!='admitted':stop('session claim failed'+(': an earlier start did not finish and left its startup lock. When that start ran on a computer that received an Axis update in the middle of its own start, recover it once under _Axis/Resources/Lock-File.md > Quiescent Recovery; on every other computer, receive the update before starting Axis there' if c.get('code') in ('occupied_admission','unfinished_starting') else ''),claim=c)
     sid,owner=c['session'],c['owner']
-    # One line for the records the claim cleared; it replaces the old advice to run ^fix refresh.
-    swept=f"Cleared {c.get('cleared',0)} stale session record(s)" if c.get('cleared') or c.get('took_over') else None
-    if c.get('took_over'):swept+=f"; took over from idle Main {mains(c)}"+(' at your word' if o.take_over else f" (Permissions {c['permissions']} takes over after {c['threshold_hours']} hours)")+'; that session stops at its next turn'
-    if swept:swept+='.'
+    pending_ids=[m['session'] for m in c.get('pending_takeover',[])]
 def interrupted(why,**k):
     print(json.dumps({'axis_boot':'STOP','reason':why,'session':sid,'owner':owner,'guide':'_Axis/Resources/Lock-File.md','interrupted_after_claim':True,**k}))
-    print(f'STOP: startup interrupted after the claim ({why}). Startup is incomplete: tell the user, leave _Axis/Flags/starting.lock, _Axis/Flags/starting and _Axis/Agents/{sid}.md in place, and do not retry or use Boot-Manual.md. Recovery needs a quiet moment under _Axis/Resources/Lock-File.md > Quiescent Recovery.');sys.exit(2)
+    try:
+        files=gate.ProjectFiles(root)
+        published=(files.read('_Axis/Flags/session-id',optional=True) or '').splitlines()[:1]==[sid]
+        stopped=published and files.exists(f'_Axis/Agents/{sid}.kill')
+        abandoned=stopped and not files.exists(f'_Axis/Agents/{sid}.md')
+    except (gate.Fault,OSError,ValueError):
+        published=stopped=abandoned=False
+    if abandoned:
+        print("STOP: this window's start-up did not finish and the session has already been stopped. Start Axis again to clear the unfinished start.")
+    elif published and not stopped:
+        print("STOP: Make no writes. Tell the user: this window's start-up did not finish. "
+              'To recover, end this session - type ^retire in another Axis window of this project, or run "axis retire" '
+              'in a terminal - and then start Axis again; the next start clears the unfinished start.')
+    else:
+        print(f'STOP: startup interrupted after the claim ({why}). Startup is incomplete: tell the user, leave _Axis/Flags/starting.lock, _Axis/Flags/starting and _Axis/Agents/{sid}.md in place, and do not retry or use Boot-Manual.md. Recovery needs a quiet moment under _Axis/Resources/Lock-File.md > Quiescent Recovery.')
+    report=dict(c)
+    # Other startup helpers can stop before commit. Report only previous Main records still present on disk.
+    report['survivors']=[{'session':v} for v in pending_ids if re.fullmatch(r'\d{4}(?:\.\d{2}){5}\.\d{3}Z',v) and
+                         (root/f'_Axis/Agents/{v}.md').is_file()]
+    commit=k.get('commit',{})
+    report['took_over']=commit.get('took_over',[])
+    report['sweep']={**c.get('sweep',{}),**commit.get('sweep',{})}
+    report['displacement_log_failures']=c.get('displacement_log_failures',[])+commit.get('displacement_log_failures',[])
+    for line in cleanup_notices(report):print('Notice for the user: '+line)
+    sys.exit(2)
 try:
  if o.finish_adoption:i={'status':'initialized','starting_log':resume_log}
  else:i=run(R/'startup-state.py','--root',root,'initialize','--session',sid,'--owner',owner)
  if i.get('status')!='initialized':interrupted('initialize failed',initialize=i)
  retire_closed_updates(sid)
  validate_merged_startup(sid)
- adopted=adopt(sid) if us=='ready' else None
+ adopted=adopt(sid,c) if us=='ready' else None
  config=move_config()
  layout=run(R/'coordination-layout.py','--root',root,'--session',sid,'--owner',owner)
  if layout.get('status')!='harmonized':
@@ -1328,6 +1469,7 @@ try:
  if s.get('status')!='surveyed':interrupted('startup survey failed',survey=s)
 
  notices=[x for x in (s.get('notices') or []) if x!='cloud-synced-folder'];pending=[];later=[]
+ if gate.effort_class(o.effort)=='unknown':notices.append(gate.UNKNOWN_EFFORT)
  if merge_status.get('status')=='recovery':pending.append('Recover the incomplete merge under _Axis/Practices/Merging.md before unrelated work; never clear its state or repeat an import blindly.')
  if layout['created']:
      notices.append('Created missing coordination folders and summaries: '+', '.join(layout['created'])+'.')
@@ -1387,7 +1529,7 @@ try:
  rq=q.get('Reminders') or {}
  if rq.get('open_count',rq.get('count')):later.append('check open Reminders for due items under _Axis/Practices/Reminders.md')
  mk=s.get('markers') or {}
- if swept:notices.append(swept)
+ cleanup_index=len(notices)
  # Marker census notices from the role table: counts first, then each fresh session.
  for kind in ('count','list'):
   for r in ROLE_TABLE:
@@ -1449,6 +1591,15 @@ try:
  ver=re.search(r'^current-version: (\S+)$',(root/'_Axis/CHANGELOG.md').read_text(),re.M);ver=ver.group(1) if ver else 'Unavailable'
  m=run(R/'startup-state.py','--root',root,'commit','--session',sid,'--owner',owner,'--starting-log',i['starting_log'])
  if m.get('status')!='committed':interrupted('commit failed',commit=m)
+ cleanup=cleanup_notices(c)+cleanup_notices(m)
+ taken=[row for row in m['took_over'] if not row.get('renewed')]
+ cleared=c.get('cleared',0)+m.get('cleared',0)-(len(m['took_over'])-len(taken))
+ if cleared:
+  swept=f"Cleared {cleared} stale session record(s)"
+  if taken:
+   swept+=f"; took over from idle Main {mains(taken)} at your word; that session stops at its next turn"
+  cleanup.insert(0,swept+'.')
+ notices[cleanup_index:cleanup_index]=cleanup
  # 3.17: bind the host session to this Axis Session ID for the optional compaction hooks; never inside Startup.claim (N9).
  try:
   if (R/'host-context.py').is_file():run(R/'host-context.py','bind','--session',sid,*(('--host',{'claude-code':'claude','codex':'codex'}[o.harness]) if o.harness in ('claude-code','codex') else ()))
@@ -1462,7 +1613,7 @@ try:
   if not started:notices[notices.index(plugin_line)]=plugin_line[:-1]+"; their start steps could not be launched, ^plugins shows each Plugin's state."
 
  agent='Main'+(' v'+ver if ver!='Unavailable' else ' (version unavailable)')
- print(json.dumps({'axis_boot':'READY','session':sid,'notices':notices,'pending':pending,'later':later,**({'config_move':config[3]} if config else {})}))
+ print(json.dumps({'axis_boot':'READY','session':sid,'notes':s['notes'],'notices':notices,'pending':pending,'later':later,**({'config_move':config[3]} if config else {})}))
  print('Banner for the user (start your reply with these lines exactly as they stand, after any pending items: your SID_ line, one blank line, then the banner):')
  # User design of 26 November 2026: the SID_ line first, then the banner, printed as it stands (no fence, no leading blank lines).
  if o.interaction=='channel':
@@ -1478,7 +1629,7 @@ try:
   import importlib.util as iu;spec=iu.spec_from_file_location('axis_status_brief',R/'status.py');brief=iu.module_from_spec(spec);spec.loader.exec_module(brief)
   for x in brief.due_lines(root,sid,startup=True):print(x)
  except Exception:pass  # Practices > Status > Daily brief; without status.py, Boot-Manual step 12 applies
- print('Before any answer other than the greeting or a requested exact reply: read _Axis/Resources/Load-Starting-Context.md (core rules), _Axis/Roles/Main.md, _Instructions/GUIDANCE.md, _Instructions/MINDSET.md, _Instructions/DIRECTIVES.md, _Instructions/PLAN.md, _Instructions/TASKS.md, the newest Snapshots and the Notes index'+('; and: '+'; '.join(later) if later else '')+'.')
+ print('Before any answer other than the greeting or a requested exact reply: read _Axis/Resources/Load-Starting-Context.md (core rules), _Axis/Roles/Main.md, _Instructions/GUIDANCE.md, _Instructions/MINDSET.md, _Instructions/DIRECTIVES.md, _Instructions/PLAN.md, _Instructions/TASKS.md, the newest Snapshots and the bounded Notes index in READY'+('; and: '+'; '.join(later) if later else '')+'.')
  print(f'On every later turn, first run: python3 _Axis/Resources/turn.py --session {sid}')
  print('Reply frame, required on every reply that hands the turn back to the user, this one included (exceptions: _Axis/Rules/Speaking.md > Final response boundary): this reply opens with the SID_ line and the banner instead of the per-turn banner; every later reply starts with the per-turn banner, with nothing before it, not even a sentence; on WhatsApp, SMS and equivalent messaging channels open every message with the three lines instead (A X I S   W O R K F L O W, then your role, version and model, then the Project name, each at the left margin with nothing before it) followed by a blank line, without dividers; on terminals every reply ends with one blank line and the status line; on WhatsApp, SMS and equivalent discrete-message channels that already identify the turn, omit the status line; on terminals, progress notes get neither. The status line is "> {project} - READY:", "> {project} - READY: Working in background..." while background work you started still runs, or "> {project} - STOPPED:" when this session has ended or may not continue; turn.py hands you these lines filled in on every later turn. A later terminal reply looks like this (the fence only marks the example; never print the fence itself):')
  if o.interaction=='channel':
