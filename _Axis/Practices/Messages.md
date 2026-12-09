@@ -13,9 +13,9 @@ Main accepts control changes and validates results. File-result capture includes
 
 ## Directory discovery and retention
 
-Create Individual correspondence in `_Axis/Messages/Individual/{ID}.md` and Team communication in `_Axis/Messages/Teams/{team-ID}/{ID}.md`. Same-ID support stays beside its Message. List the relevant directory first; load bodies only for the current question. The archived equivalents are `_Axis/Messages/Archive/Individual/` and `_Axis/Messages/Archive/Teams/{team-ID}/`. Preserve IDs and bytes when moving. The resolver also understands legacy flat locations and old support addresses; ambiguity or duplicate IDs holds the affected lookup.
+Create Individual correspondence in `_Axis/Messages/Individual/{ID}.md` and Team communication in `_Axis/Messages/Teams/{team-ID}/{ID}.md`. Same-ID support stays beside its Message. List the relevant directory first; load bodies only for the current question. An archived Message is at the same path in the archive folder; find it by the lookup ([Practices > References] > Finding a file). The resolver also understands legacy flat locations and old support addresses; ambiguity or duplicate IDs holds the affected lookup.
 
-At Default and Aggressive, archive a Team's complete message directory promptly after terminal work, Main's post-integration, answered obligations, settled usage and confirmed physical exit. Main records that acceptance with `coordination.py settle-team-allocation --input {JSON}` (`team` and `integrated: true`); this attempts the narrow Team-local archive. Worker DONE alone is insufficient. Never disables these policy moves. `archive-closed-messages` recovers missed closures and moves explicitly closed simple Individual correspondence; complex support remains held for the reviewed move procedure. Late results for an archived Team enter Individual with their Team reference; they cannot recreate active authority.
+At Default and Aggressive, archive a Team's complete message directory promptly after terminal work, Main's post-integration, answered obligations, settled usage and confirmed physical exit. Main records that acceptance with `coordination.py settle-team-allocation --input {JSON}` (`team` and `integrated: true`); this attempts to archive the Team's messages. Worker DONE alone is insufficient. Never disables these policy moves. `archive-closed-messages` recovers missed closures and moves explicitly closed simple Individual correspondence; complex support stays held for review. Late results for an archived Team enter Individual with their Team reference; they cannot recreate active authority.
 
 ## Boundary delivery
 
@@ -25,7 +25,7 @@ Use [Practices > Submissions] when the sender cannot directly write the receiver
 
 Main reads pending Message metadata, then only the relevant bodies. Check expiry, authority, accepted predecessor/epoch and current User control before acting. Record exactly one disposition: declined with reason, referred to a Task/Follow-Up, or admitted to a bounded Job. Admission is not completion. Validate retained results before reporting success; never rerun work whose result merely awaits validation. An uncertain external effect requires reconciliation. Late results are retained without reviving a cancelled/expired Job.
 
-Archive only resolved Messages whose live dependents remain resolvable. Move unchanged to `_Axis/Messages/Archive/` under [Practices > Archiving], respecting Never and the closure conditions above. Legacy unavailable history still holds admission when required accounting cannot be checked. A pending Message cannot be silently dropped or turned into a second Task list. Surface only actionable changes to User.
+Archive only resolved Messages whose live dependents remain resolvable. Archive them under [Practices > Archiving], respecting Never and the closure conditions above. Legacy unavailable history still holds admission when required accounting cannot be checked. A pending Message cannot be silently dropped or turned into a second Task list. Surface only actionable changes to User.
 
 ## Directives
 

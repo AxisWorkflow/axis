@@ -97,35 +97,19 @@
 
 ### Archiving
 
-**Description:** How soon finished records move into the Archive (each family's `Archive/` folder) and from there into cold storage. `Never` stops retention moves, including overflow and terminal self-archiving, but does not keep completed recovery or regenerable scratch output. `^archive` can also run one round by a rule User approves. Ages and holds: [Practices > Archiving].
+**Description:** How soon finished records move to the archive folder ([Settings > Archive Location]). `Never` stops retention moves, including overflow and terminal self-archiving, but does not keep completed recovery or regenerable scratch output. `^archive` can also run one round by a rule User approves, or move the files User names. Ages and holds: [Practices > Archiving].
 
 **Range:** Never, Default, Aggressive
 
 **Value:** Default
 
-### Cold Storage Location
-
-**Description:** Logical name of the cold storage folder outside the project (another drive or a cloud folder), chosen through `^archive`. Each computer binds its own path in `_Axis/Flags/cold-storage-location`; an unavailable folder holds cold copying, not local archiving. Cloud sync alone is not verified remote upload.
-
-**Range:** unconfigured or a logical name containing letters, digits, underscore or hyphen
-
-**Value:** unconfigured
-
 ### Archive Location
 
-**Description:** Legacy: the archive folder of earlier releases, still searched for old records; new archives never go here. `^archive` moves an in-project folder's records into the family Archive folders, catalogs an external folder in place as cold storage, and then offers to retire this Setting. Preserve it until then. Missing external history remains unavailable, never empty.
+**Description:** The archive folder: where `^archive` moves finished records, at the same path as in the project. A full path, a path beginning `~/`, or a folder inside the project. Axis never creates a folder outside the project; when it is not reachable on this computer, nothing moves and readers use the project alone. `^archive` sets it up.
 
-**Range:** `_Axis/Archive/` or an existing absolute, home-relative or project-relative folder path.
+**Range:** `_Archive` or an existing folder path
 
-**Value:** _Axis/Archive/
-
-### Archive in Git
-
-**Description:** Legacy: whether the old `_Axis/Archive/` payload is committed. A false value never silently stages that old payload. The family Archive folders are tracked; cold storage stays outside Git whatever this says. Retired together with Archive Location.
-
-**Range:** `true` or `false`
-
-**Value:** true
+**Value:** _Archive
 
 ### Tracking
 

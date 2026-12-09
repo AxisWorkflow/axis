@@ -92,7 +92,7 @@ Every `^save` runs all safe, locally observable checks before it writes the one 
 3. validate `_Axis/ENVIRONMENT.md`, revalidate every declaration into the exact infrastructure status vocabulary, run bounded discovery, and identify source-side infrastructure that a receiving environment may need to restore;
 4. check Workflow-relevant absolute paths, required symlinks or hard links, broken paths, case collisions/mismatches, sync-conflict copies, platform-reserved/control names, UTF-8 BOM, and CRLF in Axis structured text;
 5. inventory, by bounded counts and categories, what same-folder use, a full copy, and a Git clone carry or omit; when encrypted Secrets transport is enabled, validate its tool/identity/capsule state through [Practices > GIT] without reading a name or value; and
-6. note known external host state that will not travel, without reading Secrets content or mutating an external system.
+6. note known external host state that will not travel, without reading Secrets content or mutating an external system, and say whether the archive folder is reachable ([Practices > Archiving > The archive folder]).
 
 Exclude regenerable vendor, cache, build, `_Temp/`, and nested Subproject trees from broad scans. Prefer deterministic anomaly-only commands whose output is empty on success; never load an unbounded file inventory into model context.
 
@@ -142,10 +142,10 @@ Every `^resume`, whether or not a move is suspected:
 2. compares its Axis version, storage policy/profile, harness/interaction class, Capability summary, infrastructure declarations/statuses, canonical IDs, omissions, and findings with current state;
 3. reuses Capability probes freshly validated at Session Start and reruns only stale or newly required probes;
 4. revalidates schemas, links, Reminder targets, paths, case, line endings, conflict copies, and visible transfer omissions;
-5. distinguishes unavailable from absent-by-design state for Git clones, full copies, same-folder switches, and replicas; and
+5. distinguishes unavailable from absent-by-design state for Git clones, full copies, same-folder switches, and replicas, and says whether the archive folder is reachable; and
 6. reports `Ready`, `Degraded`, or `Unverified` before continuing the normal resume summary, and names every declared item that changed from source `present` to current `absent` or `unverified`, plus any currently required absent item, with its fallback and re-establishment reference.
 
-Resume is read-mostly. Its only routine mutations are the Git receive steps of [Practices > GIT] (moving to the shared branch, committing unsent local work, a fast-forward or a merge of files changed on one side only), verified encrypted-capsule receive, and keeping the Archive Location portable; none writes a receipt Log that would immediately dirty the received checkpoint, except the Event a merge requires. It never clears its own valid lease or a possibly live foreign Marker. Log only a new material downgrade, an approved correction, or a mutation owned by another protocol. With no shell, inspect the bounded state reachable through host file tools and mark the inaccessible remainder `Unverified`.
+Resume is read-mostly. Its only routine mutations are the Git receive steps of [Practices > GIT] (moving to the shared branch, committing unsent local work, a fast-forward or a merge of files changed on one side only) and verified encrypted-capsule receive; none writes a receipt Log that would immediately dirty the received checkpoint, except the Event a merge requires. It never clears its own valid lease or a possibly live foreign Marker. Log only a new material downgrade, an approved correction, or a mutation owned by another protocol. With no shell, inspect the bounded state reachable through host file tools and mark the inaccessible remainder `Unverified`.
 
 ## Optional Environment Signature
 

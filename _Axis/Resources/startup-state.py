@@ -236,9 +236,9 @@ def declared_role():
     return row
 
 ID = re.compile(r'\d{4}(?:\.\d{2}){5}\.\d{3}Z')
-FAMILIES = ('Agents','Audit','CX','Followups','Ideas','Logs','Notes','Reminders','Reviews','Snapshots','Status','Supervision','Tasks','Teams','Messages','Jobs','Schedules','ColdStorage')
+FAMILIES = ('Agents','Audit','CX','Followups','Ideas','Logs','Notes','Reminders','Reviews','Snapshots','Status','Supervision','Tasks','Teams','Messages','Jobs','Schedules')
 # Reviews/ arrives with the first ^review on projects updated from 2.00; Status/ is the pre-2.01 name it replaces.
-OPTIONAL_FAMILIES = ('Reviews','Status','Teams','Messages','Jobs','Schedules','ColdStorage')
+OPTIONAL_FAMILIES = ('Reviews','Status','Teams','Messages','Jobs','Schedules')
 # The inspected indexes: (family, index file, prefix of its links to the records under _Axis/).
 INDEXES = (('Tasks','_Instructions/TASKS.md','../_Axis/'),('Snapshots','_Axis/SNAPSHOTS.md',''))
 CAPS = ('model','host-spawn','host-parallel','host-shell','host-local-llm','host-cloud-sync','host-storage')
@@ -407,28 +407,78 @@ def no_settings(error):
     """The project has no Settings file in any place (the either-place rule then names the new one). Only this reads as a default."""
     return error.code=='missing_path' and error.path=='_Instructions/SETTINGS.md'
 
-def archive_root(startup):
-    """Resolve [Settings > Archive Location] read-only: (project-relative root, None), (None, absolute or home-relative root), or (None, None) when unavailable."""
+def in_project(root, path):
+    """path's project-relative path ('' for the project folder itself) when the folder it names is the project folder or
+    lies inside it, else None: archive.py's in_project, kept here because the admission engine loads no other executable.
+    Judged on the folders themselves: links followed, then the nearest existing folder and each of its parents compared
+    with the project folder by identity, so another letter case, Unicode form or mount path of the same folder is inside.
+    Parts are spelled as on disk; a part not on disk yet keeps its typed spelling, in NFC."""
+    try:top=os.stat(root);cur=os.path.realpath(os.path.abspath(os.fspath(path)))
+    except (OSError,TypeError,ValueError):return None
+    below=[]
+    while not os.path.exists(cur):
+        parent=os.path.dirname(cur)
+        if parent==cur:return None
+        below.insert(0,os.path.basename(cur));cur=parent
+    while True:
+        try:info=os.stat(cur)
+        except OSError:return None
+        if (info.st_dev,info.st_ino)==(top.st_dev,top.st_ino):break
+        parent=os.path.dirname(cur)
+        if parent==cur:return None
+        below.insert(0,os.path.basename(cur));cur=parent
+    fold=lambda name:unicodedata.normalize('NFC',name).casefold()
+    out=[];here=str(root)
+    for part in below:
+        name=unicodedata.normalize('NFC',part)
+        if os.path.lexists(os.path.join(here,part)):
+            try:entries=os.listdir(here)
+            except OSError:entries=[]
+            if part in entries:name=part
+            else:
+                same=[e for e in entries if fold(e)==fold(part) and os.path.lexists(os.path.join(here,e)) and os.path.samefile(os.path.join(here,e),os.path.join(here,part))]
+                if len(same)==1:name=same[0]
+        out.append(name);here=os.path.join(here,name)
+    return '/'.join(out)
+
+def archive_folder(startup):
+    """[Settings > Archive Location] as the folder it writes, an absolute path: absent or empty is `_Archive` inside the
+    project; `~/` is the home folder; a relative value is inside the project. None when malformed (a backslash or a `..`
+    segment), as archive.py reads it."""
     try:value=startup.setting('Archive Location')
     except Fault as error:
         if not no_settings(error):raise
         value=None
-    value=(value or '_Axis/Archive/').strip()
-    if value.rstrip('/')=='_Axis/Archive':return '_Axis/Archive',None
-    if value.startswith('~/'):
+    value=(value or '').strip().strip('`').strip() or '_Archive'
+    if value=='~' or value.startswith('~/'):
         home=os.path.expanduser('~')
-        if not home.startswith('/') or home=='/':return None,None
+        if not home.startswith('/') or home=='/':return None
         value=home.rstrip('/')+value[1:]
-    if '\\' in value or '..' in value.split('/'):return None,None
-    if value.startswith('/'):
-        folder=Path(value.rstrip('/') or '/')
-        try:info=os.stat(folder)
-        except OSError:return None,None
-        return (None,folder) if stat.S_ISDIR(info.st_mode) else (None,None)
-    relative=value.rstrip('/')
-    try:folder=startup.path(relative,missing=True,kind='directory')
-    except Fault:return None,None
-    return (relative if folder.exists() else None),None
+    if '\\' in value or '\0' in value or '..' in value.split('/'):return None
+    return Path(os.path.abspath(value if value.startswith('/') else os.path.join(str(startup.root),value)))
+
+def archive_root(startup):
+    """Resolve [Settings > Archive Location], the archive folder with the project's layout, read-only and by the rules of
+    archive.py: (project-relative folder, None) for a folder inside the project by any spelling (in_project), also
+    before it is first used; (None, folder outside the project); or (None, None) when it is not reachable or not usable
+    (the project folder or a folder that holds it). The admission engine loads no other executable, so it reads the
+    Setting itself."""
+    folder=archive_folder(startup)
+    if folder is None:return None,None
+    relative=in_project(startup.root,folder)
+    if relative=='':return None,None
+    if relative is not None:
+        try:startup.path(relative,missing=True,kind='directory')
+        except Fault:return None,None
+        return relative,None
+    try:
+        info=os.stat(folder);here=os.path.realpath(str(startup.root))
+        while True:
+            if os.path.samestat(os.stat(here),info):return None,None
+            if os.path.dirname(here)==here:break
+            here=os.path.dirname(here)
+    except OSError:return None,None
+    return (None,folder) if stat.S_ISDIR(info.st_mode) else (None,None)
 
 class ProjectFiles:
     def __init__(self, root):
@@ -1181,46 +1231,56 @@ class Startup(MainActivity):
         os.rmdir(self.path(self.claim_name,kind='directory'))
         need(not (self.root/self.claim_name).exists(),'release_failed',self.claim_name)
 
+    def archive_unlinked(self):
+        """The archive folder as the Setting writes it, when it is there, is reached through no link: every part of its
+        path is a plain entry (the coordination store refuses the same). A folder that is not there yet, or a malformed
+        Setting, is passed; nothing is written there."""
+        folder=archive_folder(self)
+        if folder is None or not os.path.lexists(folder):return
+        current=Path(folder.anchor)
+        for part in folder.parts[1:]:
+            current/=part
+            try:info=current.lstat()
+            except OSError:return
+            if stat.S_ISLNK(info.st_mode):
+                real=os.path.realpath(folder)
+                raise Fault('unsafe_path','Archive',reason='the archive folder '+str(folder)+' is reached through a link; set [Settings > Archive Location] to the real folder path'+(' ('+real+')' if os.path.isdir(real) and real!=str(folder) else '')+', not the link')
+
     def collision(self, candidate):
+        """A record named candidate anywhere live or archived: the family folders and _Memos/ in the project, then the
+        same folders in the archive folder (the project's layout). A reachable archive folder reached through a link
+        refuses before any write. Inside the project every entry must be plain; in an archive folder outside the project
+        links and other entries are skipped, and an unreadable folder is passed."""
         occupied=False;roots=[]
-        for relative in ['_Axis/'+family for family in FAMILIES]+['_Axis/Archive']:
+        self.archive_unlinked()
+        for relative in ['_Axis/'+family for family in FAMILIES]:
             if relative[6:] in OPTIONAL_FAMILIES and not os.path.lexists(self.root/relative):continue
-            roots.append((self.path(relative,kind='directory'),relative))
-        relative,external=archive_root(self)
-        archive=self.path(relative,kind='directory') if relative else external
-        if archive is not None and archive not in [item[0] for item in roots]:
-            current=Path(archive.anchor)
-            for part in archive.parts[1:]:
-                current/=part;info=current.lstat()
-                need(stat.S_ISDIR(info.st_mode) and not stat.S_ISLNK(info.st_mode),'unsafe_path','Archive')
-            roots.append((archive,'_Axis/Archive'))
+            roots.append((self.path(relative,kind='directory'),relative,True))
         if os.path.lexists(self.root/'_Memos'):
-            roots.append((self.path('_Memos',kind='directory'),'_Memos'))
-        for base,label in roots:
+            roots.append((self.path('_Memos',kind='directory'),'_Memos',True))
+        inside,outside=archive_root(self)
+        for relative in ['_Axis/'+family for family in FAMILIES]+['_Memos']:
+            if inside is not None and os.path.lexists(self.root/inside/relative):
+                roots.append((self.path(inside+'/'+relative,kind='directory'),inside+'/'+relative,True))
+            elif outside is not None and not (outside/relative).is_symlink() and (outside/relative).is_dir():
+                roots.append((outside/relative,relative,False))
+        for base,label,strict in roots:
             stack=[base]
             while stack:
                 parent=stack.pop()
-                with os.scandir(parent) as entries:
+                try:entries=os.scandir(parent)
+                except OSError:
+                    if strict:raise
+                    continue
+                with entries:
                     for entry in entries:
                         info=entry.stat(follow_symlinks=False);name=label+'/'+Path(entry.path).relative_to(base).as_posix()
+                        if not strict and not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode)):continue
                         need(not stat.S_ISLNK(info.st_mode),'unsafe_path',name)
                         if stat.S_ISDIR(info.st_mode):stack.append(Path(entry.path))
                         else:
-                            regular(info,name)
-                            if entry.name==candidate+'.md' or (label=='_Memos' and entry.name.startswith(candidate+' - ') and entry.name.endswith('.md')):occupied=True
-        # Admission reserves cold IDs as data; it never loads another executable.
-        cold='_Axis/ColdStorage'
-        if os.path.lexists(self.root/cold):
-            for path in self.path(cold,kind='directory').glob('*.md'):
-                name=cold+'/'+path.name;parse_stamp(path.stem)
-                text=self.read(name,limit=131072)
-                blocks=re.findall(r'```axis-cold-storage\n(.*?)\n```',text,re.S)
-                need(len(blocks)==1,'cold_catalog',name)
-                value=json.loads(blocks[0]);need(value.get('schema')==1 and value.get('id')==path.stem and isinstance(value.get('files'),list),'cold_catalog',name)
-                for item in value['files']:
-                    need(isinstance(item,dict) and 'record_id' in item,'cold_catalog',name)
-                    ident=item['record_id']
-                    if ident is not None:parse_stamp(ident);occupied=occupied or ident==candidate
+                            if strict:regular(info,name)
+                            if entry.name==candidate+'.md' or (label.endswith('_Memos') and entry.name.startswith(candidate+' - ') and entry.name.endswith('.md')):occupied=True
         return occupied
 
     def release_timestamp(self, relative, body, expected_identity, deadline):
@@ -1234,10 +1294,11 @@ class Startup(MainActivity):
         if message_directory is not None:
             need(family=='Messages' and (message_directory=='_Axis/Messages/Individual' or re.fullmatch(r'_Axis/Messages/Teams/\d{4}(?:\.\d{2}){5}\.\d{3}Z',message_directory)), 'message_directory')
             self.path(message_directory,kind='directory')
+        self.archive_unlinked()
         candidate=initial or stamp();parse_stamp(candidate)
         for _ in range(1000):
             content=body(candidate)
-            raw=content.encode();record_limit=131072 if family in ('Teams','Messages','Jobs','Schedules','ColdStorage') else 65536
+            raw=content.encode();record_limit=131072 if family in ('Teams','Messages','Jobs','Schedules') else 65536
             need(len(raw)<=record_limit,'record_too_large',family)
             if bootstrap:self.owner_check()
             else:self.guard()
@@ -1344,12 +1405,13 @@ class Startup(MainActivity):
         self.state=value;self.owner_check()
 
     def check_indexes(self):
-        """Inspect only Task/Snapshot links and filenames; never open detail bodies."""
+        """Inspect only Task/Snapshot links and filenames; never open detail bodies. A detail may be in the project or at the
+        same path in the archive folder; when the archive folder is not reachable, links to details absent from the
+        project are counted as unverified, not as missing."""
         need(self.state['phase']=='initialized','phase',self.owner_name)
         self.guard()
         deadline=time.monotonic()+5
         inside,outside=archive_root(self)
-        if inside is None and outside is None:return {'status':'unavailable','reason':'archive_location_unavailable'}
         def metadata(path):
             value=path.lstat()
             return (value.st_dev,value.st_ino,value.st_mode,value.st_nlink,value.st_size,value.st_mtime_ns,value.st_ctime_ns)
@@ -1365,35 +1427,36 @@ class Startup(MainActivity):
                     need(metadata(path)==before,'index_changed',name)
                 finally:os.close(fd)
                 files={};directories={}
-                for relative in (family,family+'/Archive','Archive/'+family):
-                    directory='_Axis/'+relative
-                    if relative.startswith('Archive/') and outside is not None:
-                        directory=str(outside/family);folder=outside/family
+                # The project's family folder, then the same folder in the archive folder (the project's layout).
+                for place in ('project','archive'):
+                    directory='_Axis/'+family
+                    if place=='archive' and outside is not None:
+                        folder=outside/'_Axis'/family;directory=str(folder)
                         if folder.is_symlink() or not folder.is_dir():continue
-                    elif relative.startswith('Archive/'):
-                        archive=self.path(inside,missing=True,kind='directory')
-                        if not archive.exists():continue
-                        directory=inside+'/'+family
-                        folder=self.path(directory,missing=True,kind='directory')
+                    elif place=='archive' and inside is not None:
+                        if not os.path.lexists(self.root/inside/'_Axis'/family):continue
+                        directory=inside+'/'+directory;folder=self.path(directory,kind='directory')
+                    elif place=='archive':continue
                     else:folder=self.path(directory,missing=True,kind='directory')
                     if not folder.exists():continue
-                    directories[relative]=metadata(folder)
+                    directories[place]=metadata(folder)
                     with os.scandir(folder) as listing:
                         for entry in listing:
                             need(time.monotonic()<deadline,'inspection_limit')
                             need(len(files)<10000,'inspection_limit',directory)
-                            item=relative+'/'+entry.name;info=entry.stat(follow_symlinks=False)
-                            if relative==family and entry.name=='Archive' and stat.S_ISDIR(info.st_mode) and not stat.S_ISLNK(info.st_mode):continue
-                            if relative.endswith('/Archive') and entry.name=='COLD.md' and stat.S_ISREG(info.st_mode):continue
+                            info=entry.stat(follow_symlinks=False)
+                            # An older Archive/ folder waits for archive-migrate.py; it is no detail of the index.
+                            if place=='project' and entry.name=='Archive' and stat.S_ISDIR(info.st_mode) and not stat.S_ISLNK(info.st_mode):continue
                             regular(info,directory+'/'+entry.name)
                             if entry.name=='.gitkeep':continue
                             need(entry.name.endswith('.md') and ID.fullmatch(entry.name[:-3]),'unexpected_entry',directory+'/'+entry.name)
                             parse_stamp(entry.name[:-3])
-                            files[item]=metadata(Path(entry.path))
-                    need(directories[relative]==metadata(folder),'index_changed',directory)
+                            files[(place,family+'/'+entry.name)]=metadata(Path(entry.path))
+                    need(directories[place]==metadata(folder),'index_changed',directory)
                 result[family]=(text,before,files,directories)
             return result
-        before=capture();issues=[];issue_count=0;counts={};identities={}
+        before=capture();issues=[];issue_count=0;counts={};identities={};unverified=0
+        reachable=inside is not None or outside is not None
         def issue(family,code,path):
             nonlocal issue_count
             issue_count+=1
@@ -1406,27 +1469,33 @@ class Startup(MainActivity):
                 if len(matches)!=1 or section.count('[Details...]')!=1:
                     issue(family,'entry_link_count','entry '+str(number))
                 for link in matches:
+                    # A link written before the one archive folder may still name an Archive/ folder: the lookup's
+                    # legacy step reads it as the same record at its family path.
                     found=re.fullmatch(re.escape(prefix)+r'(?:Archive/)?'+family+r'/(?:Archive/)?('+ID.pattern+r')\.md',link)
                     if found:
                         try:parse_stamp(found[1])
                         except Fault:found=None
                     if not found:issue(family,'invalid_link','entry '+str(number));continue
-                    links.append(link[len(prefix):])
+                    links.append(family+'/'+found[1]+'.md')
+            live={name for place,name in files if place=='project'}
             counts[family]={'entries':len(links),'files':len(files)}
             linked={}
             for link in links:linked[link]=linked.get(link,0)+1
             for link,count in linked.items():
                 if count!=1:issue(family,'duplicate_link',link)
-                if link not in files:issue(family,'missing_detail',link)
-            for name in files:
-                if name not in linked and not name.startswith((family+'/Archive/','Archive/'+family+'/')):issue(family,'unindexed_detail',name)
+                if link in live or ('archive',link) in files:continue
+                if reachable:issue(family,'missing_detail',link)
+                else:unverified+=1
+            for place,name in files:
+                if place=='project' and name not in linked:issue(family,'unindexed_detail',name)
                 record=name.rsplit('/',1)[-1]
-                if record in identities:issue(family,'duplicate_identity',name)
+                if record in identities:issue(family,'duplicate_identity',('archive:' if place=='archive' else '')+name)
                 identities[record]=name
         self.guard()
         need(capture()==before,'index_changed')
         self.guard()
-        return {'status':'indexes-checked','outcome':'mismatch' if issue_count else 'clear','counts':counts,'issue_count':issue_count,'issues':issues,'issues_truncated':issue_count>len(issues)}
+        return {'status':'indexes-checked','outcome':'mismatch' if issue_count else 'clear','counts':counts,'issue_count':issue_count,'issues':issues,'issues_truncated':issue_count>len(issues),
+                'archive':'reachable' if reachable else 'not reachable','unverified':unverified}
 
     def setting(self, name):
         source=self.config('SETTINGS.md')
@@ -1451,11 +1520,6 @@ class Startup(MainActivity):
 
     def initialize(self):
         need(self.state['phase']=='admitted','phase',self.owner_name);self.guard()
-        inside,_=archive_root(self)
-        if inside=='_Axis/Archive':
-            archive=self.path('_Axis/Archive/Messages',missing=True,kind='directory')
-            if not archive.exists():
-                self.guard();archive.mkdir();self.path('_Axis/Archive/Messages',kind='directory')
         self.renew('_Axis/Flags/starting',self.read('_Axis/Flags/starting'))
         tracking=self.tracking(False)
         if tracking is not None:

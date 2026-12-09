@@ -1,7 +1,7 @@
 # Changelog
 > **Purpose:** Record Axis release identity and the structural migrations needed to update an existing project safely.
 
-current-version: 3.31
+current-version: 3.32
 changelog-format: 1
 self-update-baseline: 26.08.19
 
@@ -39,6 +39,48 @@ update-impact: automatic
 ### Verification
 
 - None.
+
+## 3.32
+
+released: 2026-12-09
+
+update-impact: automatic
+
+### Structural Changes
+
+- One archive folder with the project's layout: a file at `X` is archived at `{archive folder}/X`. [Settings > Archive Location] names it: a full path, a path beginning `~/`, or a folder inside the project; absent or empty means `_Archive` inside the project, created on first use. Axis never creates an archive folder outside the project; when it is not reachable, nothing moves and readers use the project alone. The archive folder outside the project is never in Git; `_Archive` is tracked like any folder unless the project kept its archives out of Git (Project-State Migrations).
+- Archiving is a move: copy, compare the bytes, delete the source. It never overwrites; a different file at the destination leaves both and is reported; an interrupted move leaves at worst identical copies, which the next run tidies. The ages are unchanged except that the two cold-storage rows go. A moved Task or Snapshot loses its index row; nothing else is rewritten, and a Memo moves like any file.
+- Add `_Axis/Resources/archive.py`, replacing `_Axis/Resources/archive-storage.py`: the shared lookup and the program behind `^archive` and `^retrieve` (`state`, `setup`, `plan`, `run`, `move`, `find`, `retrieve`, `where`, `note-retire`, `note-restore`, `protected`).
+- The lookup, when a file is not where a path says: the path in the project; the same path in the archive folder; for a path written before this release, the path without its `Archive/` folder or a record by its name in its family folder, in either place; Git history, read-only, for one file at a time; else "not found" in one line. [Practices > References] > Finding a file describes it.
+- `^audit`, the search of `^retrieve` and the counts of `^status` and `^fix` read the project and the archive folder; an unreachable archive is said once. `^status` shows one line: where the archive is, how many files it holds, whether it is reachable.
+- Links never stop anything. `record-check.py links` reports `BROKEN-LINK {path}:{line}: {target}` for relative Markdown links only, ends with `{N} broken link(s)` and exits 0; bare record names and times are not checked. `gate` refuses only for record names and write-once edits; a commit prints the number of broken links among the staged files. Moving or deleting a write-once record is allowed. Removed: `correct`, `record-move`, `approve`, `links --archive`, `--range` and `--log-warnings`, the link exceptions file `_Axis/EXCEPTIONS.md`, checkpoint overrides, identifier corrections, the link warnings Logs, the archive round receipts and every other receipt except the move receipts of the project files. That move keeps writing its `Reference move` receipt Logs (now from `boot.py`), which the way back in [Practices > GIT] > Rollback reads.
+- Add `_Axis/Resources/archive-migrate.py`: the migration from older archive layouts (Project-State Migrations). `boot.py` lists it as a pending item while an older layout remains; `^fix` and `^archive` run it too.
+- The update installs the two new programs and moves no archived file. A reconciliation edits records in place and never moves one: a new plan that declares `archive_to` is refused at `prepare`, and a terminal Follow-Up is archived after consumption. The adoption harmonizer leaves older archive layouts to the migration.
+- [Practices > Archiving] is one page and [Practices > LinkMaintenance] one short page; Commands, Practices, Rules, the Manifest, the Settings template, the Glossary and the manuals describe the one archive folder.
+
+### Project-State Migrations
+
+- The update itself changes no Setting and moves no file: older archive layouts and the files of the old archive machinery are preserved by the plan. After consumption, the first start runs `python3 _Axis/Resources/archive-migrate.py --root . run --session {Session ID}`. It asks nothing, waits while an update or merge is unfinished, reports one line and writes one ordinary Log when something changed. A file that cannot move stays where it is and is reported, the migration stays pending, and neither the start nor a later update stops on it.
+- The archive folder, in this order: an Archive Location Setting naming a folder other than `_Axis/Archive/`; else the folder of a valid binding in `_Axis/Flags/cold-storage-location`, written with `~/` when it is under the home folder; else `_Archive`. Each choice is judged by `archive.py`'s rules: a Setting it refuses (a `..` path, the project folder or a folder holding it, a record or protected folder, a folder inside another folder of the project, a Setting written twice or with two values) moves nothing, stays as written and is named in the line; a binding it refuses falls to `_Archive`. A value naming `_Axis/Archive/` in any letter case or path counts as unset. Settings with CRLF line ends are read like LF and written back in their own line ends. The migration writes `### Archive Location` in the template's shape with that value, removes `### Cold Storage Location` and `### Archive in Git` (for an older external Archive Location, once its old layout has nothing waiting), and replaces the first sentence of the `### Archiving` description when it names the older layout. Every other value is preserved.
+- Moves, each to the same path in the archive folder: every file in `_Axis/{Family}/Archive/` and `_Memos/Archive/`, without its `Archive/` folder; `_Axis/Archive/{Family}/x` to `{family folder}/x` (a file directly in `_Axis/Archive/` keeps its path); older merge imports `_Axis/Archive/Imports/{transaction}/{Family}/x` to `{family folder}/x`, with no Imports folder; the files of each cold-storage card in `_Axis/ColdStorage/`, from `{bound folder}/AxisCold/{card}/{original path}` or, for `layout: legacy`, from `{bound folder}/{existing path}`, to the original path without its `Archive/` folder; and the records of an older external Archive Location in its old layout, `{folder}/{Family}/x` to `{folder}/_Axis/{Family}/x` (record files and their support folders only; other files there stay). The same bytes at the destination count as done; different bytes are a conflict: both stay and are reported. A linked `_Axis/Archive/` or `Archive/` folder, or a link inside the archive folder on the way to a destination, is never followed: those files stay and are reported.
+- Deleted into `_Trash/{date}--Archive-migration/` once their files have moved: each card with its support folder, the `COLD.md` catalogues, the binding, `_Axis/EXCEPTIONS.md`, `_Axis/archive-moves-*.json`, `_Axis/Archive-Holds.json` and `_Axis/Archive-Operation.lock/` when no operation holds it. Emptied older `Archive/` folders and `_Axis/Archive/` with its `.gitkeep` are removed, and so are the bundle's manifest and its emptied folder in the bound folder.
+- `.gitignore`: the update keeps the archive and binding lines (the engine refuses a plan that drops one), and the migration removes them once no older archive folder, card or binding remains. When the archive folder is `_Archive` and the project kept its archives out of Git (Archive in Git `false`, a `.gitignore` line ignoring an older archive folder or any folder named `Archive`, or Git ignoring an older archive folder), one line `_Archive/` is added before the first file moves there, so the owner's choice holds; otherwise `_Archive` is tracked. While `.gitignore` cannot be read, nothing moves into `_Archive` and the Settings wait.
+- Logs written by the old machinery stay and leave by the ordinary age. Completion receipts in `_Axis/Updates/` that bind an earlier archive move stay valid.
+
+### Retired Paths
+
+- `_Axis/Resources/archive-storage.py` - replaced by `_Axis/Resources/archive.py`.
+- `_Axis/{Family}/Archive/`, `_Memos/Archive/` and `_Axis/Archive/` - replaced by the same path in the archive folder ([Settings > Archive Location]); the migration moves their files.
+- `_Axis/ColdStorage/`, the `COLD.md` catalogues, `{bound folder}/AxisCold/` and `_Axis/Flags/cold-storage-location` - replaced by the archive folder; the migration moves the files and removes these.
+- `_Axis/EXCEPTIONS.md` - none: links are reported and never block. Removed by the migration, never by the update.
+- `_Axis/archive-moves-*.json`, `_Axis/Archive-Holds.json` and `_Axis/Archive-Operation.lock/` - none: only finished records move, and the path says where.
+
+### Verification
+
+- On a disposable project updated from 3.31 with family `Archive/` folders, `_Axis/Archive/`, a bundle and a legacy cold-storage card with their binding, the old Settings and the archive lines of `.gitignore`: the update plan names no archive path, the first start runs the migration, every archived file is at its path in the archive folder, the old Settings and leftovers are gone, `python3 _Axis/Resources/archive-migrate.py --root . status` says nothing to do, and a second run changes nothing. With the archive folder unreachable, nothing moves, the start completes and the migration stays pending.
+- A commit with a broken Markdown link in a staged file succeeds and prints the count; an edit to a write-once record, a new record with an invalid name and a plaintext secret still refuse; moving a write-once record to the archive folder is allowed.
+- `python3 _Axis/Resources/archive.py --root . where --path {path}` finds an archived record in the archive folder, and a link written with an older `Archive/` folder through the lookup.
+- A plan that declares `archive_to`, or whose `.gitignore` drops `_Axis/Flags/cold-storage-location`, is refused at `prepare` with nothing written.
 
 ## 3.31
 

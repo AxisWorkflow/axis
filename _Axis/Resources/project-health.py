@@ -6,12 +6,15 @@ python3 _Axis/Resources/project-health.py --root . [--format text|json] [--top N
 
 Standard library only. It opens files for reading and never writes, renames or deletes. It never
 enters _Axis/Secrets/, a Subproject or a name ending _X, never follows a symbolic link, never reads
-inside .git (it only adds up sizes) and never prints a path outside the project. A file or folder it
+inside .git (it only adds up sizes) and never prints a path outside the project. Archived records are
+counted from the archive folder ([Settings > Archive Location]) through the shared lookup, archive.py;
+when that folder is not reachable it says so once and counts the project alone. A file or folder it
 does not understand is reported and skipped; a section cut short by the time limit is marked partial.
 Exit status 0 means it ran; findings never change it. Exit status 2 means bad arguments.
 """
 import argparse
 import datetime as dt
+import importlib.util
 import json
 import os
 import re
@@ -107,6 +110,20 @@ def fmt_bytes(n):
     return '%.1f GB' % (n / 1024.0 ** 3)
 
 
+def load_module(name, filename):
+    """An Axis helper beside this file (archive.py, archive-migrate.py), or None when it is absent or cannot load."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), filename)
+    if not os.path.isfile(path):
+        return None
+    try:
+        spec = importlib.util.spec_from_file_location(name, path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    except Exception:
+        return None
+
+
 class Health:
     def __init__(self, root, now, top, large, clock):
         self.root = os.path.abspath(root)
@@ -119,9 +136,14 @@ class Health:
         self.findings = []
         self.protected_skipped = 0
         self.symlinks = 0
-        self.legacy_root = None        # the older Archive Location outside the project; never printed
         self.live_notes = None
-        self.legacy_unreachable = False
+        self.lookup = load_module('axis_archive', 'archive.py')
+        self.archive_base, self.archive_reason = None, 'archive.py could not load'
+        if self.lookup is not None:
+            try:
+                self.archive_base, self.archive_reason = self.lookup.archive_root(self.root)
+            except Exception as e:
+                self.archive_base, self.archive_reason = None, 'archive.py failed (%s)' % e.__class__.__name__
 
     # -- paths ------------------------------------------------------------------------------
     def p(self, rel):
@@ -170,6 +192,15 @@ class Health:
                 return False
         return bool(s and stat.S_ISREG(s.st_mode))
 
+    def read_archived(self, rel, limit):
+        """The start of a file in the archive folder (rel is its project-relative path), read through the shared
+        lookup; None when unreadable."""
+        try:
+            path = os.path.join(str(self.archive_base), *rel.split('/'))
+            return self.lookup.Found('archive', rel, path).read_bytes()[:limit * 4].decode('utf-8', 'replace')[:limit]
+        except Exception:
+            return None
+
     def read(self, rel, limit=None):
         if not self.plain(rel):
             self.skip(rel, 'not a plain file inside the project, not read')
@@ -199,10 +230,45 @@ class Health:
     def owner_file(rel):
         """False for Axis's own shipped files under _Axis/, which the owner does not maintain."""
         parts = rel.split('/')
-        return parts[0] != '_Axis' or len(parts) < 3 or parts[1] in FAMILIES or parts[1] in ('Archive', 'ColdStorage')
+        return parts[0] != '_Axis' or len(parts) < 3 or parts[1] in FAMILIES
 
     def is_subproject(self, rel):
         return bool(rel) and self.is_file(rel + '/AGENTS.md') and self.is_dir(rel + '/_Axis')
+
+    # -- the archive folder (the project's layout; read through the shared lookup) -------------
+    def archived(self, rel_dir, pattern='*.md'):
+        """Files below rel_dir in the archive folder, as (project-relative path, bytes); [] when it is not reachable."""
+        if self.lookup is None or self.archive_base is None:
+            return []
+        out = []
+        try:
+            for f in self.lookup.iter_files(self.root, rel_dir, pattern, recursive=True):
+                if f.where != 'archive' or self.protected(f.rel.rsplit('/', 1)[-1]):
+                    continue
+                try:
+                    s = os.lstat(f.path)
+                except OSError:
+                    continue
+                if stat.S_ISREG(s.st_mode):
+                    out.append((f.rel, s.st_size))
+        except Exception as e:
+            self.skip(rel_dir, 'archive folder unreadable (%s)' % e.__class__.__name__)
+        return out
+
+    def find_detail(self, rel):
+        """Where a linked file is: 'project', 'archive' (the lookup's legacy step included), 'unverified' when it is not
+        in the project and the archive folder is not reachable, or None when it is not found."""
+        if self.is_file(rel):
+            return 'project'
+        hit = None
+        if self.lookup is not None:
+            try:
+                hit = self.lookup.resolve(self.root, rel)
+            except Exception:
+                hit = None
+        if hit is not None:
+            return 'project' if hit.where in ('project', 'legacy-project') else 'archive'
+        return 'unverified' if self.archive_base is None else None
 
     # -- settings and layout ----------------------------------------------------------------
     def layout(self):
@@ -516,25 +582,20 @@ class Health:
                 key = ('under_30_days' if age < 30 else '30_to_90_days' if age < 90 else
                        '90_to_365_days' if age < 365 else 'over_365_days')
                 ages[key] += 1
-            archived, archived_bytes = self.count_records(rel + '/Archive') if self.is_dir(rel + '/Archive') else (0, 0)
-            legacy, legacy_bytes = (self.count_records('_Axis/Archive/' + fam)
-                                    if self.is_dir('_Axis/Archive/' + fam) else (0, 0))
-            item = {'family': fam, 'live': live, 'live_bytes': live_bytes, 'archived': archived,
-                    'archived_bytes': archived_bytes, 'legacy_archived': legacy,
-                    'legacy_archived_outside': self.legacy_count(fam)}
+            arch = [(r, b) for r, b in self.archived(rel) if RECORD_RE.match(r.rsplit('/', 1)[-1])]
+            item = {'family': fam, 'live': live, 'live_bytes': live_bytes, 'archived': len(arch),
+                    'archived_bytes': sum(b for _, b in arch)}
             if fam != 'Messages':
                 item['live_by_age'] = ages
                 item['oldest_live'] = oldest
             fams.append(item)
             companion = fam in COMPANION_FAMILIES
             # A timestamp-named folder is a companion or support folder when its family keeps them or its record exists.
+            # An older Archive/ folder waits for the archive migration, which the archive finding reports.
             self.check_folder(rel, lambda n: bool(RECORD_RE.match(n)) or n == '.gitkeep',
                               lambda n, c=companion, f=fam, r=rel: n == 'Archive' or (bool(TS_NAME_RE.match(n)) and (
                                   c or self.is_file(r + '/' + n + '.md'))) or (f == 'Messages' and n in ('Teams', 'Individual')),
                               deep_system=True)
-            if self.is_dir(rel + '/Archive'):
-                self.check_folder(rel + '/Archive', lambda n: bool(RECORD_RE.match(n)) or n in ('.gitkeep', 'COLD.md')
-                                  or bool(re.match(r'^COLD-\d{4}\.md$', n)), lambda n: True)
         memos = self.memos()
         old = [f for f in fams if f['family'] in ('Logs', 'CX', 'Audit', 'Jobs', 'Teams', 'Supervision')
                and f.get('live_by_age') and (f['live_by_age']['90_to_365_days'] + f['live_by_age']['over_365_days'])]
@@ -543,10 +604,7 @@ class Health:
                 '%s %d' % (f['family'], f['live_by_age']['90_to_365_days'] + f['live_by_age']['over_365_days'])
                 for f in old), '^archive', {f['family']: f['live_by_age'] for f in old})
         return {'families': fams, 'memos': memos,
-                'totals': {'live': sum(f['live'] for f in fams), 'archived': sum(f['archived'] for f in fams),
-                           'legacy_archived': sum(f['legacy_archived'] for f in fams),
-                           'legacy_archived_outside': (None if not self.legacy_root else
-                                                       sum(f['legacy_archived_outside'] or 0 for f in fams))}}
+                'totals': {'live': sum(f['live'] for f in fams), 'archived': sum(f['archived'] for f in fams)}}
 
     def memos(self):
         out = {'live': 0, 'archived': 0, 'by_status': {}, 'finished_live': 0, 'finished_live_over_window': 0}
@@ -571,14 +629,10 @@ class Health:
                 age = days(self.now, when)
                 if age is not None and age > LINES['finished_days']:
                     out['finished_live_over_window'] += 1
-        if self.is_dir('_Memos/Archive'):
-            out['archived'] = len([n for n in self.listdir('_Memos/Archive') or []
-                                   if MEMO_RE.match(n) or LEGACY_MEMO_RE.match(n)])
+        out['archived'] = len([r for r, _ in self.archived('_Memos') if r.count('/') == 1
+                               and (MEMO_RE.match(r[7:]) or LEGACY_MEMO_RE.match(r[7:]))])
         self.check_folder('_Memos', lambda n: bool(MEMO_RE.match(n) or LEGACY_MEMO_RE.match(n)) or n == '.gitkeep',
                           lambda n: n == 'Archive')
-        if self.is_dir('_Memos/Archive'):
-            self.check_folder('_Memos/Archive', lambda n: bool(MEMO_RE.match(n) or LEGACY_MEMO_RE.match(n))
-                              or n == '.gitkeep', lambda n: False)
         return out
 
     def initiatives(self):
@@ -606,7 +660,7 @@ class Health:
             'active_not_updated_7_days': 0, 'blocked_not_updated_14_days': 0, 'updated_unknown': 0,
             'finished_in_index': 0, 'finished_in_index_over_window': 0, 'finished_details_live': 0,
             'index_links_missing': 0, 'details_without_entry': 0, 'not_understood': 0,
-            'details_in_older_archive_outside': 0, 'details_unverified': 0}
+            'details_archived': 0, 'details_unverified': 0}
         if not self.folder or not self.is_file(self.folder + '/TASKS.md'):
             return out
         rel_index = self.folder + '/TASKS.md'
@@ -625,17 +679,18 @@ class Health:
             out['entries'] += 1
             out['by_status'][status] = out['by_status'].get(status, 0) + 1
             link = re.search(r'\[Details\.\.\.\]\(([^)\s]+)\)', block)
-            target = None
+            target = where = None
             if link:
                 target = os.path.normpath(os.path.join(self.folder, link.group(1))).replace(os.sep, '/')
-                if not target.startswith('..') and self.is_file(target):
+                where = None if target.startswith('..') else self.find_detail(target)
+                if where == 'project' and self.is_file(target):
                     linked.add(target)
-                elif target.startswith('_Axis/Archive/') and self.legacy_has(target[len('_Axis/Archive/'):]):
-                    out['details_in_older_archive_outside'] += 1
-                elif target.startswith('_Axis/Archive/') and self.legacy_unreachable:
+                elif where == 'archive':
+                    out['details_archived'] += 1
+                elif where == 'unverified':
                     out['details_unverified'] += 1
                     target = None
-                else:
+                elif where is None:
                     out['index_links_missing'] += 1
                     target = None
             else:
@@ -660,7 +715,7 @@ class Health:
                 age = days(self.now, when)
                 if age is not None and age > LINES['finished_days']:
                     out['finished_in_index_over_window'] += 1
-                if target and '/Archive/' not in target:
+                if target and where == 'project':
                     out['finished_details_live'] += 1
             else:
                 out['not_understood'] += 1
@@ -706,10 +761,9 @@ class Health:
         names, out['notes_obsolete_in_live'] = self.notes_in_live_folder()
         out['notes_live'] = len(names)
         out['notes_max'] = self.note_number(settings, 'Max Notes')
-        folder = '_Axis/Notes/Archive'
-        archived = self.note_files(folder)
+        archived = [r for r, _ in self.archived('_Axis/Notes') if r.count('/') == 2 and RECORD_RE.fullmatch(r[12:])]
         out['notes_archived'] = len(archived)
-        out['notes_obsolete'] = sum(self.read(folder + '/' + n, 11) == 'OBSOLETE - ' for n in archived)
+        out['notes_obsolete'] = sum(self.read_archived(r, 11) == 'OBSOLETE - ' for r in archived)
         out['supervision_live'] = len([n for n in self.listdir('_Axis/Supervision') or [] if RECORD_RE.match(n)])
         if self.is_file('_Axis/SNAPSHOTS.md'):
             text = self.read('_Axis/SNAPSHOTS.md') or ''
@@ -718,7 +772,8 @@ class Health:
                     continue
                 out['snapshot_index_entries'] += 1
                 link = re.search(r'\[Details\.\.\.\]\(([^)\s]+)\)', block)
-                if link and 'Archive/' in link.group(1):
+                rel = os.path.normpath(os.path.join('_Axis', link.group(1))).replace(os.sep, '/') if link else '..'
+                if not rel.startswith('..') and self.find_detail(rel) == 'archive':
                     out['snapshot_index_entries_archived'] += 1
         n = len(out['followups_finished_live']) + len(out['reminders_finished_live'])
         if n:
@@ -890,85 +945,50 @@ class Health:
             out['due'], out['due_bytes'], out['undated'] = due, due_bytes, undated
         return out
 
-    # -- archive binding --------------------------------------------------------------------
-    def archive_binding(self, settings):
-        cold = settings.get('Cold Storage Location')
-        if cold and not re.fullmatch(r'[A-Za-z0-9_-]+', cold):
-            cold = 'set, not a logical name (not shown)'  # a path of this computer never enters a report
-        out = {'archiving': settings.get('Archiving'), 'cold_storage_location': cold,
-               'archive_in_git': settings.get('Archive in Git')}
-        loc = settings.get('Archive Location')
-        if loc is None or loc == '':
-            out['archive_location'] = {'kind': 'unset'}
-        elif loc.startswith('~') or loc.startswith('/') or re.match(r'^[A-Za-z]:', loc) or '\\' in loc:
-            path = os.path.expanduser(loc)
+    # -- the archive folder -------------------------------------------------------------------
+    def archive(self, settings):
+        """The archive folder: inside or outside the project (an outside path is never printed), reachable or not, how
+        many files it holds, and an older layout waiting for the archive migration."""
+        out = {'archiving': settings.get('Archiving'), 'location': None, 'reachable': False, 'files': None,
+               'files_complete': False, 'migration': None}
+        if self.lookup is None:
+            self.skip('_Axis/Resources/archive.py', 'the shared lookup could not load; archived records are not counted')
+        else:
             try:
-                reachable = os.path.isdir(path)
-            except OSError:
-                reachable = False
-            out['archive_location'] = {'kind': 'outside the project', 'reachable': reachable}
-            if reachable:
-                self.legacy_root = path
+                inside = self.lookup.archive_inside(self.root)
+            except Exception:
+                inside = None
+            out['location'] = {'kind': 'inside the project', 'path': inside + '/'} if inside else {'kind': 'outside the project'}
+            out['reachable'] = self.archive_base is not None
+            if self.archive_base is None:
+                self.find('archive-not-reachable', 'consider', 'The archive folder is not reachable on this computer, so '
+                          'archived records are not counted and nothing can be archived', '^archive once it is reachable', None)
             else:
-                self.legacy_unreachable = True
-            self.find('archive-location-legacy', 'consider', 'The older Archive Location Setting points to a folder '
-                      'outside the project (%s); new archives no longer go there'
-                      % ('reachable now' if reachable else 'not reachable now'), '^archive', reachable)
-        else:
-            out['archive_location'] = {'kind': 'inside the project', 'path': loc.rstrip('/') + '/',
-                                       'present': self.is_dir(loc.rstrip('/'))}
-        flag = '_Axis/Flags/cold-storage-location'
-        if self.is_file(flag):
-            try:
-                value = json.loads(self.read(flag) or '')
-                path = os.path.expanduser(str(value.get('path', '')))
-                out['cold_binding'] = {'present': True, 'name': value.get('name'),
-                                       'durability': value.get('durability'),
-                                       'reachable': bool(path) and os.path.isdir(path)}
-            except (ValueError, AttributeError):
-                out['cold_binding'] = {'present': True, 'valid': False}
-                self.find('cold-binding-invalid', 'act', 'The cold storage binding cannot be read', '^archive', None)
-        else:
-            out['cold_binding'] = {'present': False}
-        holds = '_Axis/Archive-Holds.json'
-        if self.is_file(holds):
-            try:
-                value = json.loads(self.read(holds) or '')
-                entries = value.get('holds')
-                ok = value.get('schema') == 1 and isinstance(entries, list)
-                out['keep_list'] = {'present': True, 'valid': ok, 'entries': len(entries) if ok else None}
-            except (ValueError, AttributeError):
-                ok = False
-                out['keep_list'] = {'present': True, 'valid': False}
-            if not ok:
-                self.find('keep-list-invalid', 'act', 'The keep-list (_Axis/Archive-Holds.json) cannot be read',
-                          '^fix repair', None)
-        else:
-            out['keep_list'] = {'present': False}
-        if self.is_dir('_Axis/Archive'):
-            n, b = self.count_records('_Axis/Archive')
-            out['legacy_folder'] = {'records': n, 'bytes': b,
-                                    'folders': [x for x in self.listdir('_Axis/Archive') or [] if self.is_dir('_Axis/Archive/' + x)]}
-            self.check_folder('_Axis/Archive', lambda n: n in ('.gitkeep', 'COLD.md'), lambda n: True)
-        catalogs = [f for f in FAMILIES if self.is_file('_Axis/%s/Archive/COLD.md' % f)]
-        out['cold_catalogs'] = catalogs
-        out['cold_locators'] = len([n for n in self.listdir('_Axis/ColdStorage') or [] if RECORD_RE.match(n)])
+                out['files'], out['files_complete'] = self.count_archive()
+        migrate = load_module('axis_archive_migrate', 'archive-migrate.py')
+        try:
+            reason = migrate.pending(self.root) if migrate is not None else None
+        except Exception:
+            reason = None
+        if isinstance(reason, str) and reason.strip():
+            # A reason naming a folder outside the project is not printed.
+            shown = reason.strip() if not re.search(r'(?:^|[\s(\'"`])(?:/|~)', reason) else 'see archive-migrate.py status'
+            out['migration'] = shown
+            self.find('archive-migration-pending', 'act', 'An older archive layout waits for the archive migration: ' + shown,
+                      'the next start runs it; ^fix and ^archive run it too', None)
         return out
 
-    def legacy_count(self, fam):
-        """Records of one family in the older Archive Location outside the project, by name only."""
-        if not self.legacy_root:
-            return None
-        try:
-            return len([n for n in os.listdir(os.path.join(self.legacy_root, fam)) if RECORD_RE.match(n)])
-        except OSError:
-            return 0
-
-    def legacy_has(self, rest):
-        try:
-            return bool(self.legacy_root) and os.path.isfile(os.path.join(self.legacy_root, *rest.split('/')))
-        except OSError:
-            return False
+    def count_archive(self):
+        """Files in the archive folder, the archive.py skip list left out; (count, complete) under the time limit."""
+        n, steps = 0, 0
+        skip = getattr(self.lookup, 'SKIP', set())
+        for folder, dirs, names in os.walk(str(self.archive_base)):
+            dirs[:] = [d for d in dirs if d not in skip and not self.protected(d)]
+            n += len([x for x in names if x not in skip and not self.protected(x)])
+            steps += 1
+            if steps % 200 == 0 and self.clock.out():
+                return n, False
+        return n, True
 
     # -- hygiene ----------------------------------------------------------------------------
     def hygiene(self):
@@ -1011,7 +1031,7 @@ def measure(root, now, top=15, large=1024 * 1024, time_limit=300):
     settings = h.settings()
     result['instructions'] = h.instructions()
     result['start_read'] = h.start_read(settings)
-    result['archive'] = h.archive_binding(settings)
+    result['archive'] = h.archive(settings)
     result['records'] = h.records(settings)
     result['tasks'] = h.tasks()
     result['initiatives'] = h.initiatives()
@@ -1059,17 +1079,14 @@ def text(r):
         add('  Project files exist in more than one place: ' + ', '.join(lay['places']))
     add('')
     rec = r['records']
-    add('Records, live / archived (older archive: in the project, outside it):')
+    add('Records, live / archived%s:' % ('' if r['archive']['reachable'] else ' (archive folder not reachable: not counted)'))
     for f in rec['families']:
         ages = f.get('live_by_age')
         n_old = (ages['90_to_365_days'] + ages['over_365_days']) if ages else 0
         old = (', %d of them over 90 days old' % n_old) if n_old else ''
-        outside = f.get('legacy_archived_outside')
-        add('  %-12s %6d / %-6d (%d%s)  %s live%s' % (
-            f['family'], f['live'], f['archived'], f['legacy_archived'],
-            '' if outside is None else ', outside %d' % outside, fmt_bytes(f['live_bytes']), old))
+        add('  %-12s %6d / %-6d  %s live%s' % (f['family'], f['live'], f['archived'], fmt_bytes(f['live_bytes']), old))
     m = rec['memos']
-    add('  %-12s %6d / %-6d       status: %s' % ('Memos', m['live'], m['archived'], ', '.join(
+    add('  %-12s %6d / %-6d  status: %s' % ('Memos', m['live'], m['archived'], ', '.join(
         '%s %d' % (k, v) for k, v in sorted(m['by_status'].items())) or 'none'))
     add('')
     ini = r['initiatives']
@@ -1085,9 +1102,9 @@ def text(r):
         t['active_not_updated_7_days'], t['blocked_not_updated_14_days'], t['updated_unknown']))
     add('  Entries without a detail file: %d; detail files without an entry: %d; entries not understood: %d' % (
         t['index_links_missing'], t['details_without_entry'], t['not_understood']))
-    if t['details_in_older_archive_outside'] or t['details_unverified']:
-        add('  Details found only in the older archive outside the project: %d; not checked because it is not '
-            'reachable: %d' % (t['details_in_older_archive_outside'], t['details_unverified']))
+    if t['details_archived'] or t['details_unverified']:
+        add('  Details found in the archive folder: %d; not checked because it is not reachable: %d' % (
+            t['details_archived'], t['details_unverified']))
     add('')
     add('Finished but not put away: %d Follow-Ups and %d Reminders finished in their live folders; %d closed Ideas;'
         ' %d done or superseded Memos (%d over 30 days)' % (
@@ -1129,19 +1146,14 @@ def text(r):
             add('    largest: ' + ', '.join('%s %s' % (i['path'], fmt_bytes(i['bytes'])) for i in s['largest'][:5]))
     add('')
     a = r['archive']
-    loc = a['archive_location']
-    add('Archive: policy %s; cold storage %s; older Archive Location %s; Archive in Git %s' % (
-        a['archiving'] or 'not set', a['cold_storage_location'] or 'not set',
-        loc['kind'] + ((', reachable' if loc.get('reachable') else ', not reachable') if 'reachable' in loc else ''),
-        a['archive_in_git'] or 'not set'))
-    cb, kl = a['cold_binding'], a['keep_list']
-    add('  Cold storage binding: %s; keep-list: %s; cold catalogs: %d; cold bundles: %d' % (
-        ('bound, ' + ('reachable' if cb.get('reachable') else 'not reachable')) if cb.get('present') else 'none',
-        ('%d entries' % kl['entries'] if kl.get('valid') else 'cannot be read') if kl.get('present') else 'none',
-        len(a['cold_catalogs']), a['cold_locators']))
-    if 'legacy_folder' in a:
-        add('  Older archive folder _Axis/Archive/: %d records, %s' % (a['legacy_folder']['records'],
-                                                                     fmt_bytes(a['legacy_folder']['bytes'])))
+    loc = a['location']
+    add('Archive: policy %s; archive folder %s, %s%s' % (
+        a['archiving'] or 'not set',
+        'not known' if loc is None else loc['kind'] + (' (' + loc['path'] + ')' if loc.get('path') else ''),
+        'reachable' if a['reachable'] else 'not reachable on this computer',
+        '' if a['files'] is None else '; %s%d files' % ('' if a['files_complete'] else 'over ', a['files'])))
+    if a['migration']:
+        add('  An older archive layout waits for the archive migration: %s' % a['migration'])
     hy = r['hygiene']
     add('')
     add('Housekeeping: %d session markers over 24 hours, %d stop marks over 1 hour, %d of %d activity files over 7 days'

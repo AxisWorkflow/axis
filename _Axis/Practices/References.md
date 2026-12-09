@@ -60,9 +60,13 @@ Axis References point to Workflow files or sections: [File], [File > Section], [
 Rules of use:
 
 - Deeper forms name real headings in the resolved file.
-- [Settings > X] names the `### X` Setting inside `_Instructions/SETTINGS.md`; [Practices > X] and [Rules > X] each resolve to the single-token file in their own folder, per their table rows.
+- [Settings > X] names the `### X` Setting inside `_Instructions/SETTINGS.md`.
 - Unlisted base forms are invalid. Fix the reference or extend this table AND its integrity check together.
-- References are logical names: [Project] resolves to `_Instructions/PROJECT.md`; [Wiki > ...] rows resolve into `_Axis/Wiki/`. The table supplies paths. When folders move, update the row; never rename the reference solely for that move.
+- References are logical names; the table supplies paths. When folders move, update the row; never rename the reference solely for that move.
+
+## Finding a file
+
+When a file is missing, look at the same path in the archive folder ([Settings > Archive Location]); for an older path, also without its `Archive/` folder or by its record name; then, for one file, in Git history. Otherwise say "not found" and carry on: `archive.py where --path {path}`.
 
 ## Documentation Boundary
 

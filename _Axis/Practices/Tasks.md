@@ -15,7 +15,7 @@ Record each Axis Task in `_Instructions/TASKS.md` with the following shape:
 - **Delivers** - field; optional; names the Deliverable in `_Instructions/PROJECT.md` this task aims at; `N/A` when the task serves no single Deliverable.
 - **Initiative** - optional `initiative:` field; one stable key from [Initiatives], or omitted/blank/`N/A` for a standalone Task. Keep it identical in the index and detail. Before working on a linked Task, load its matching Initiative section and check the reciprocal Task link under [Practices > Initiatives].
 - **Description** - short body paragraph of < 100 words (blank line before and after).
-- **Details** - A link for `[Details...](../_Axis/Tasks/{yyyy.mm.dd.hh.mm.ss.xxxZ}.md)`, or `../_Axis/Tasks/Archive/{timestamp}.md` after a terminal Task is archived. Every link from this index into `_Axis/` begins `../_Axis/`.
+- **Details** - A link for `[Details...](../_Axis/Tasks/{yyyy.mm.dd.hh.mm.ss.xxxZ}.md)` while the Task is live. An archived Task loses its row. Every link from this index into `_Axis/` begins `../_Axis/`.
 
 Field keys in `_Instructions/TASKS.md` are exactly `label:`, `status:`, `created:`, `updated:`, `completed:`, `cancelled:`, `delivers:`, and optional `initiative:` - lowercase, one per line, YAML-parseable (the Dashboard depends on these keys). Each value ends at its own line break; a key with no value reads as empty, never as the next line. Every material edit to an open Task advances `updated:`; terminal Tasks carry the terminal timestamp there. Do not use filesystem `mtime` as durable Task recency because copy, checkout, and sync operations rewrite it.
 
@@ -53,7 +53,7 @@ Logic for Status values:
 - On either transition, write the same terminal timestamp to `updated:`. A migrated `Unknown` becomes an exact timestamp on the next material change.
 - *Completed* and *Cancelled* are mutually exclusive - exactly one carries a timestamp once Status is terminal; both are `N/A` while Status is **Active** or **Blocked**.
 - Do NOT use **Completed** for a task that was abandoned - that violates the WORM rule that **Completed** means requirements were met. Use **Cancelled** instead.
-- Only Completed and Cancelled Task details are eligible for Archive. Keep their index entries and atomically redirect their Details links under [Practices > Archiving > Indexed Records].
+- Only Completed and Cancelled Task details are eligible for the archive folder ([Practices > Archiving]); archiving removes the Task's index row.
 - When the missing input or decision belongs to User, keep the Task **Blocked** and create or reuse a Follow-Up in the same pass under [Practices > Followups]. The Follow-Up carries the exact ask and points to the Task detail; the Task records the blocking condition without duplicating that ask. When a non-User dependency blocks work, keep the Task **Blocked** without creating a Follow-Up.
 
 How to integrate Axis Tasks with the host harness's task management system:

@@ -3,6 +3,11 @@
 
 No network, installation, parent-record edits, child boot or automatic semantic
 selection. Main supplies a complete reviewed disposition for the catalog.
+
+Live records keep their project paths. A record in the parent's archive folder
+([Settings > Archive Location]) is catalogued as `_Archive/{its project path}` and
+is copied to the same path in the new project's own archive folder, as is execution
+history (Teams, Messages, Jobs, Schedules, Snapshots), which stays inert there.
 """
 import argparse
 import hashlib
@@ -15,8 +20,9 @@ import sys
 from pathlib import Path
 
 ID = re.compile(r'\d{4}(?:\.\d{2}){5}\.\d{3}Z')
-FAMILIES = ('ColdStorage', 'Audit', 'CX', 'Followups', 'Ideas', 'Logs', 'Notes', 'Reminders',
+FAMILIES = ('Audit', 'CX', 'Followups', 'Ideas', 'Logs', 'Notes', 'Reminders',
             'Reviews', 'Snapshots', 'Supervision', 'Tasks', 'Teams', 'Messages', 'Jobs', 'Schedules')
+ARCHIVE = '_Archive'  # catalog prefix of the archive folder: ARCHIVE/X is X in the archive folder
 INERT = {'Teams', 'Messages', 'Jobs', 'Schedules', 'Snapshots'}
 LIMIT = 50000
 BYTES = 32 * 1024 * 1024
@@ -80,13 +86,39 @@ def parent(root, session=None):
     return root
 
 
+def lookup():
+    spec = importlib.util.spec_from_file_location('axis_archive', Path(__file__).with_name('archive.py'))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def archive(root):
-    settings = read(root / '_Instructions/SETTINGS.md').decode()
-    match = re.search(r'^### Archive Location\s*\n(.*?)(?=^### |^## |\Z)', settings, re.M | re.S)
-    value = re.search(r'^\*\*Value:\*\*\s*(.+)$', match[1], re.M) if match else None
-    location = value[1].strip().strip('`') if value else '_Axis/Archive/'
-    path = Path(os.path.expanduser(location))
-    return safe(path if path.is_absolute() else root / path, directory=True)
+    """The project's archive folder; held when it is outside the project and not reachable.
+
+    A folder inside the project may not exist yet; it then holds nothing."""
+    try:
+        module = lookup()
+        base, why = module.archive_root(root)
+        inside = module.archive_inside(root)
+    except Exception as error:
+        raise Held('archive lookup unavailable: ' + type(error).__name__)
+    need(base is not None, why)
+    return safe(base, directory=True, missing=inside is not None)
+
+
+def older_layout(root):
+    """A one-line reason while records still sit in the archive layout of an earlier release; else None."""
+    families = FAMILIES + ('Tracking', 'Submissions')
+    places = ['_Axis/' + name + '/Archive' for name in families] + ['_Memos/Archive', '_Axis/Archive', '_Axis/ColdStorage']
+    for rel in places:
+        folder = Path(root) / rel
+        if not folder.is_dir():
+            continue
+        for _, _, names in os.walk(folder):
+            if any(name not in ('.gitkeep', '.DS_Store') for name in names):
+                return rel + '/ holds records in the archive layout of an earlier release; finish the archive migration first (archive-migrate.py run)'
+    return None
 
 
 def folder(root, name):
@@ -122,6 +154,10 @@ def support_files(record):
 def catalog(root, target):
     root = parent(root)
     folder(root, target)
+    older = older_layout(root)
+    need(not older, older)
+    stored = archive(root)
+    elsewhere = Path(os.path.abspath(stored))
     project = read(root / '_Instructions/PROJECT.md').decode()
     ids = re.findall(r'^project-id: (\S+)\s*$', project, re.M)
     need(len(ids) == 1, 'parent identity required')
@@ -136,44 +172,43 @@ def catalog(root, target):
         records[logical] = {'sha256': sha(data), 'bytes': len(data),
                             'subject': data.decode('utf-8').splitlines()[0] if data else '', 'family': family, 'support': support_files(path)}
         need(len(records) <= LIMIT, 'history inventory bound')
-    for base, prefix in [(root / '_Axis', '_Axis/'), (archive(root), '_Axis/Archive/')]:
-        for family in FAMILIES:
-            directory = base / family
-            if not directory.exists():
+    for family in FAMILIES:
+        directory = root / '_Axis' / family
+        if not directory.exists():
+            continue
+        safe(directory, directory=True)
+        if family == 'Messages':
+            spec=importlib.util.spec_from_file_location('axis_split_messages',Path(__file__).with_name('message-paths.py'))
+            module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+            try:
+                found = list(module.paths(root, archived=False))
+            except TypeError:
+                found = list(module.paths(root))
+            for path in found:
+                if elsewhere not in Path(os.path.abspath(path)).parents:  # the archive folder is read below
+                    add(path, path.relative_to(root).as_posix(), family)
+            continue
+        for path in sorted(directory.iterdir()):
+            if path.name == '.gitkeep':
                 continue
-            safe(directory, directory=True)
-            if family == 'Messages' and base == root/'_Axis':
-                spec=importlib.util.spec_from_file_location('axis_split_messages',Path(__file__).with_name('message-paths.py'))
-                module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
-                for path in module.paths(root):add(path,path.relative_to(root).as_posix(),family)
+            if path.is_dir() and (ID.fullmatch(path.name) or path.name == 'Archive'):
+                # A record's support folder; an emptied folder of the older layout holds nothing.
+                safe(path, directory=True)
                 continue
-            for path in sorted(directory.iterdir()):
-                if path.name == 'Archive' and path.is_dir():
-                    safe(path,directory=True)
-                    for entry in sorted(path.iterdir()):
-                        if entry.name in ('.gitkeep','COLD.md'):continue
-                        if entry.is_dir() and ID.fullmatch(entry.name):continue
-                        need(entry.suffix=='.md' and ID.fullmatch(entry.stem),'unexpected family archive member')
-                        add(entry,'_Axis/'+family+'/Archive/'+entry.name,family)
+            need(path.name.endswith('.md') and ID.fullmatch(path.stem), 'unexpected history member')
+            add(path, '_Axis/' + family + '/' + path.name, family)
+    # The archive folder: records at their project paths; anything else the User keeps there is not history.
+    # A record present in both places counts once, as the project's (an interrupted move).
+    if stored.exists():
+        shared = lookup()
+        for rel in ['_Axis/' + family for family in FAMILIES] + ['_Memos']:
+            for hit in shared.iter_files(root, rel, '*.md', recursive=rel in ('_Axis/Messages', '_Memos')):
+                if hit.where != 'archive':
                     continue
-                if path.name == '.gitkeep':
+                family = 'Memos' if rel == '_Memos' else rel.split('/')[1]
+                if family != 'Memos' and not ID.fullmatch(Path(hit.rel).stem):
                     continue
-                if path.is_dir() and ID.fullmatch(path.name):
-                    safe(path, directory=True)
-                    continue
-                need(path.name.endswith('.md') and ID.fullmatch(path.stem), 'unexpected history member')
-                add(path, prefix + family + '/' + path.name, family)
-    # Typed imported history remains inert, with its full original logical path.
-    imports = archive(root) / 'Imports'
-    if imports.exists():
-        safe(imports, directory=True)
-        for base, dirs, files in os.walk(imports, followlinks=False):
-            for name in dirs:
-                safe(Path(base) / name, directory=True)
-            for name in sorted(files):
-                path = Path(base) / name
-                if path.suffix == '.md' and ID.fullmatch(path.stem) and path.parent.name in FAMILIES:
-                    add(path, '_Axis/Archive/' + path.relative_to(archive(root)).as_posix(), path.parent.name)
+                add(stored / hit.rel, ARCHIVE + '/' + hit.rel, family)
     # Memos are not index/detail records; filenames and exact bytes still survive.
     memos = root / '_Memos'
     if memos.exists():
@@ -191,9 +226,13 @@ def catalog(root, target):
             'catalog_sha256': sha(encode({'records': records, 'task_index_sha256': index_hash}))}
 
 
+def archived(logical):
+    return logical.startswith(ARCHIVE + '/')
+
+
 def origin(root, logical):
-    if logical.startswith('_Axis/Archive/'):
-        return archive(root) / logical[len('_Axis/Archive/'):]
+    if archived(logical):
+        return archive(root) / logical[len(ARCHIVE) + 1:]
     return root / logical
 
 
@@ -211,12 +250,6 @@ def selection(root, value):
             chosen[name] = current['records'][name]
     # Resolve references to other actual records; session/event timestamps alone are not records.
     known = {Path(name).stem: name for name in current['records']}
-    if (root/'_Axis/ColdStorage').exists():
-        spec=importlib.util.spec_from_file_location('split_cold_ids',Path(__file__).with_name('archive-storage.py'));archive_module=importlib.util.module_from_spec(spec);spec.loader.exec_module(archive_module)
-        for path,record in archive_module.locators(root):
-            need((path.with_suffix('')/'copied.json').is_file(),'finish pending cold copy before splitting history')
-            for item in record['files']:
-                if item['record_id']:known[item['record_id']]=path.relative_to(root).as_posix()
     missing = set()
     for name in chosen:
         data = read(origin(root, name)).decode('utf-8')
@@ -242,11 +275,21 @@ def stage(root, session, selection_file, child, transaction):
         need(not any(x.name != '.gitkeep' for x in p.iterdir()), 'stage already has live state')
     provenance = child / '_Axis/Splits' / transaction
     need(not provenance.exists(), 'history stage already exists')
+    # The new project decides its own archive folder; while staged it is inside the stage, never the parent's.
+    try:
+        own = lookup().archive_inside(child)
+    except Exception as error:
+        raise Held('archive lookup unavailable: ' + type(error).__name__)
+    need(own is not None, 'the staged project\'s Archive Location must name a folder inside it; set an outside folder after the split')
+    own_base, parent_base = Path(os.path.abspath(child / own)), Path(os.path.abspath(archive(root)))
+    need(own_base != parent_base and parent_base not in own_base.parents and own_base not in parent_base.parents,
+         'the new project and its parent would share an archive folder; give the new project its own')
     operations = []
     for name, row in chosen.items():
         family = row['family']
-        target = ('_Axis/Archive/Imports/' + transaction + '/' + family + '/' + Path(name).name
-                  if family in INERT and not name.startswith('_Axis/Archive/Imports/') else name)
+        inner = name[len(ARCHIVE) + 1:] if archived(name) else name
+        # Archived records and inert execution history go to the same path in the new project's archive folder.
+        target = own + '/' + inner if archived(name) or family in INERT else name
         data = read(origin(root, name))
         need(sha(data) == row['sha256'], 'source changed')
         operations.append((target, data, name))
@@ -280,7 +323,7 @@ def stage(root, session, selection_file, child, transaction):
         need(read(path) == data, 'import readback')
         imports[target] = {'parent_path': original, 'sha256': sha(data), 'bytes': len(data)}
     # Copy Task index entries as historical status, without inventing new dates.
-    task_ids = {Path(name).stem for name in chosen if chosen[name]['family'] == 'Tasks' and '/Archive/' not in name}
+    task_ids = {Path(name).stem for name in chosen if chosen[name]['family'] == 'Tasks' and not archived(name)}
     index_bytes = read(root / '_Instructions/TASKS.md')
     need(sha(index_bytes) == current['task_index_sha256'], 'Task index changed')
     task_index = index_bytes.decode()
@@ -289,7 +332,7 @@ def stage(root, session, selection_file, child, transaction):
     for part in re.split(r'(?m)(?=^## )', task_index):
         if not part.startswith('## '):
             continue
-        links = re.findall(r'\[Details\.\.\.\]\(\.\./_Axis/((?:Tasks|Tasks/Archive|Archive/Tasks)/(' + ID.pattern + r')\.md)\)', part)
+        links = re.findall(r'\[Details\.\.\.\]\(\.\./_Axis/(Tasks/(' + ID.pattern + r')\.md)\)', part)
         if len(links) != 1:
             need(not task_ids.intersection(ID.findall(part)), 'ambiguous selected Task index identity')
             continue

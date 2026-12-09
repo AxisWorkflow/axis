@@ -15,7 +15,7 @@
 
 7. For a Schedule without an executor, inspect the reviewed definition and resolve one exact planned UTC occurrence. Use Project/Schedule/execution-revision/occurrence as the deduplication identity and check retained occurrence history before admission. A clock and schedule text grant no authority. Respect pause, expiry, missed/overlap/retry policies; hold ambiguous local time or clock change. Record an occurrence receipt and bounded Job before dispatch. No active Main means no manual execution; report the schedule as checkpoint-driven.
 
-8. For delivery, persist the sender Message, place a create-only Markdown Submission in the direct receiver's queue under [Practices > Submissions], and have receiver Main import once with a local ID and origin/digest mapping. Native notifications are optional pointers. For Inbox movement, retain the source until receiver acceptance binds the same transfer and bytes; archive unchanged source only afterward. Unsupported or ambiguous transport stays queued, with a manual delivery instruction.
+8. For delivery, persist the sender Message, place a create-only Markdown Submission in the direct receiver's queue under [Practices > Submissions], and have receiver Main import once with a local ID and origin/digest mapping. Native notifications are optional pointers. For Inbox movement, retain the source until receiver acceptance binds the same transfer and bytes; archive the unchanged source only afterward ([Practices > Archiving]). Unsupported or ambiguous transport stays queued, with a manual delivery instruction.
 
 ## Configurable methods and capacity
 
@@ -68,7 +68,7 @@ coordination-native-budget-expires: APPROVAL_EXPIRY_AXIS_TIMESTAMP
 
 Use compact JSON with sorted keys for the two ceiling objects; represent an absent dimension with JSON `null`. Subsequent extensions name the current Message predecessor and prior cumulative totals. The helper checks the Log bytes/digest, complete bindings and linear chain. Budget renewal never rewrites old authority. For a still-authorized paused Job, `resume.json` is `{"family":"Jobs","ident":"JOB_ID","action":"resume"}`; then continue at its retained next action. Confirm active attempts stopped or returned before resuming. An expired or terminal mandate requires separately authorized successor work retaining the same accounting key and reviewed artifacts; do not rerun validated work.
 
-Without Python, Main reconstructs the same accepted ledger and writes the same immutable predecessor, approval, dispatch, observation and pause/resume records using the readable format above. Sum known, reserved and uncertain amounts across every attempt and linked Job; keep the original clock and unpriced facts. Confirm complete active and archived history before authorizing another charge. If those checks or a defensible monetary reservation cannot be established, hold that execution and report the missing capability. Manual operation never substitutes an empty history, reset clock or unlimited paid fallback.
+Without Python, Main reconstructs the same accepted ledger and writes the same immutable predecessor, approval, dispatch, observation and pause/resume records using the readable format above. Sum known, reserved and uncertain amounts across every attempt and linked Job; keep the original clock and unpriced facts. Confirm complete history, in the project and in the archive folder, before authorizing another charge. If those checks or a defensible monetary reservation cannot be established, hold that execution and report the missing capability. Manual operation never substitutes an empty history, reset clock or unlimited paid fallback.
 
 ## Compact observation and purpose-specific waits
 
@@ -152,7 +152,7 @@ Native Team input accepts `resource_pool` (the authorized whole policy) alongsid
 
 - `freeze-team-allocation`: `team`, unique `operation`. Stop new Team effects, then reconcile all holders and liabilities.
 - `revise-team-allocation`: `team`, exact allocation `predecessor`, total `money_minor`, total `slots`, unique `operation`, optional `source_release` Message ID. Reduction requires the accepted freeze and quiescent source. Increase checks the parent pool after any source release. Retry the same operation; do not generate a second grant.
-- `settle-team-allocation`: `team`, `integrated: true`, only after Main finishes substantive acceptance and integration. This settles the grant and attempts message archiving; it also supports an explicit integration receipt for terminal legacy Teams without resetting their historical budgets.
+- `settle-team-allocation`: `team`, `integrated: true`, only after Main finishes substantive acceptance and integration. This settles the grant and attempts to archive the Team's messages; it also supports an explicit integration receipt for terminal legacy Teams without resetting their historical budgets.
 - `archive-team-messages`: `team`; retry a missed eligible Team closure.
 - `archive-closed-messages`: no JSON; catch up already accepted Team closures and explicitly closed simple Individual correspondence, respecting Archiving Never.
 

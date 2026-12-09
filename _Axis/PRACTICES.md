@@ -74,8 +74,8 @@ Read before the matching action.
 - [Practices > Logs] - What to log and how to write WORM entries.
   *Load before your first Log of a session.*
 
-- [Practices > LinkMaintenance] - Permission-aware reference repairs and exact historical exceptions.
-  *Load when a malformed, missing, moved or broken reference is found, or before changing an exception.*
+- [Practices > LinkMaintenance] - Reporting and repairing broken links.
+  *Load when a broken link is found.*
 
 - [Practices > Maintenance] - Rules every maintenance command follows; plain requests to check or tidy the project.
   *Load for all `^fix` modes, `^archive`, `^renew`, or a request to check, mend, tidy, put away or renew the project.*
@@ -97,7 +97,7 @@ Read before the matching action.
   *Load for setup or method changes.*
 
 - [Practices > Notes] - Writing, renewing, and archiving Notes.
-  *Load for `^note`, `^notes`, renewing, retiring, restoring, or selecting a Note for Archive.*
+  *Load for `^note`, `^notes`, renewing, retiring, restoring, or selecting a Note to archive.*
 
 - [Practices > Trash] - Stage deletions in `_Trash/`; sweeps empty it.
   *Load before deleting a file or when a host blocks deletion.*

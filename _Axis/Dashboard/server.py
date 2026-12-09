@@ -162,14 +162,14 @@ def normalize_request_path(target: str) -> tuple[tuple[str, ...], bool]:
     return parts, directory
 
 
-# Memos (2.08): User-facing Markdown messages and Reviews; listed and read like records, never written.
-MEMO_DIRECTORIES = {("_Memos",), ("_Memos", "Archive")}
+# Memos (2.08): User-facing Markdown messages and Reviews; listed and read like records, never written. The archive
+# folder ([Settings > Archive Location]) stays outside the read contract: the Dashboard shows the project's live records.
+MEMO_DIRECTORIES = {("_Memos",)}
 
 
 def message_record_directory(parts):
     if parts[:2] != ('_Axis','Messages'):return False
     rest=parts[2:]
-    if rest[:1]==('Archive',):rest=rest[1:]
     return rest==('Individual',) or len(rest)==2 and rest[0]=='Teams' and re.fullmatch(r'\d{4}(?:\.\d{2}){5}\.\d{3}Z',rest[1]) is not None
 
 
@@ -215,7 +215,7 @@ def is_lock_directory(parts: tuple[str, ...]) -> bool:
 
 
 def is_browsable_directory(parts: tuple[str, ...]) -> bool:
-    if message_record_directory(parts) or parts in {('_Axis','Messages','Teams'),('_Axis','Messages','Archive'),('_Axis','Messages','Archive','Teams')}:return True
+    if message_record_directory(parts) or parts==('_Axis','Messages','Teams'):return True
     if parts in {(), ("_Axis",), ("_Instructions",)} or is_record_directory(parts):
         return True
     if parts == ("_Axis", "Dashboard"):

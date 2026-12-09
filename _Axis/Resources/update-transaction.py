@@ -31,7 +31,16 @@ DECLARABLE_DIR=r'_Axis/[A-Z][A-Za-z0-9_-]*/'
 # 2.01 two-step update: step one installs only these updater files (installed engine), so step two can be planned and
 # applied by the new release's updater in the same ^update. Step one changes no project state and no boot doctrine.
 UPDATER_FILES=('_Axis/Resources/update-transaction.py','_Axis/Commands/update.md','_Axis/Resources/Check-Update-Handoff.md','_Axis/Resources/record-check.py')
-STATE_DIRS=('Agents','Archive','Audit','CX','Customizations','Flags','Followups','Ideas','Logs','Notes','Reminders','Requests','Teams','Messages','Jobs','Schedules','Submissions','Reviews','Secrets','Snapshots','Status','Supervision','Tasks','Tracking','Updates','Merges','Splits','Repairs','ColdStorage','Wiki')
+STATE_DIRS=('Agents','Archive','Audit','CX','Customizations','Flags','Followups','Ideas','Logs','Notes','Reminders','Requests','Teams','Messages','Jobs','Schedules','Submissions','Reviews','Secrets','Snapshots','Status','Supervision','Tasks','Tracking','Updates','Merges','Splits','Repairs','ColdStorage','Imports','Wiki')
+# The .gitignore lines of the older archive layouts: the first start's archive migration removes them, never an update.
+OLDER_IGNORE=re.compile(r'!?/?(?:_Axis/Archive(?:/.*)?|_Axis/\*\*/Archive(?:/.*)?|(?:_Axis/[^/\s]+|_Memos)/Archive(?:/.*)?|_Axis/ColdStorage(?:/.*)?|_Axis/Flags/cold-storage-location|_Axis/archive-moves-\S*|_Axis/Archive-Holds\.json|_Axis/Archive-Operation\.lock/?)')
+def older_ignore(line):
+    """An ignore line of an older archive layout: a folder named Archive, cold storage, its binding, the old machinery."""
+    line=line.strip()
+    if not line or line.startswith('#'):return False
+    if OLDER_IGNORE.fullmatch(line):return True
+    while line.endswith(('/**','/*','/')):line=line[:line.rfind('/')]
+    return line.lstrip('!').rsplit('/',1)[-1]=='Archive'
 # BEGIN GENERATED: project-files
 PROJECT_FILES=('PROJECT.md','PLAN.md','INITIATIVES.md','TASKS.md','GUIDANCE.md','SETTINGS.md','MINDSET.md','DIRECTIVES.md')
 def project_file(root,name):
@@ -64,36 +73,13 @@ def config_target(rel):
     """Where a path under _Config/ arrives: the same place in _Instructions/, INSTRUCTIONS.md arriving as GUIDANCE.md."""
     parts=rel.split('/')[1:]
     return '/'.join([CONFIG_HOME]+(['GUIDANCE.md'] if parts==['INSTRUCTIONS.md'] else parts))
-def config_receipts(root):
-    """Move receipts on record that lead into _Config/ or _Instructions/: (Log, source, target, sha256), oldest first in each folder."""
-    import json,os,re
-    found=[]
-    for folder in ('_Axis/Archive/Logs','_Axis/Logs/Archive','_Axis/Logs'):
-        try:names=sorted(os.listdir(os.path.join(str(root),folder)))
-        except OSError:continue
-        for n in names:
-            if not re.fullmatch(r'\d{4}(?:\.\d{2}){5}\.\d{3}Z\.md',n):continue
-            try:
-                with open(os.path.join(str(root),folder,n),'rb') as stream:
-                    if stream.read(15)!=b'Reference move\n':continue
-                    text=stream.read(16384).decode('utf-8','replace')
-            except OSError:continue
-            blocks=re.findall(r'^```axis-record-receipt\n(.*?)\n```\s*$',text,re.M|re.S)
-            if len(blocks)!=1:continue
-            try:value=json.loads(blocks[0])
-            except ValueError:continue
-            if not isinstance(value,dict) or value.get('kind')!='move':continue
-            source,target=value.get('source'),value.get('target')
-            if isinstance(source,str) and isinstance(target,str) and source.startswith(('_Config/','_Axis/')) and target.startswith((CONFIG_HOME+'/','_Config/')):
-                found.append((folder+'/'+n,source,target,value.get('sha256')))
-    return found
 
 def config_look(root):
     """Read-only look before the move of the project files into _Instructions/ from _Config/ or _Axis/: the state of
     each of the eight (absent, move, done, redundant, conflict) with where it comes from, every other file of _Config/,
     the entries the move leaves where they are (strays), every conflict with its path and what to do, and the sign of
     an unfinished move. It writes nothing."""
-    import hashlib,os,stat,subprocess
+    import os,stat,subprocess
     root=str(root);files={};places={};others=[];folders=[];strays=[];conflicts=[];different=[]
     def status(rel):
         try:return os.lstat(os.path.join(root,*rel.split('/')))
@@ -186,14 +172,9 @@ def config_look(root):
                     else:entry['state']='conflict';different.append((target,[path]))
                 others.append(entry)
         walk('_Config')
-    if different:
-        recorded={(target,digest) for _,_,target,digest in config_receipts(root)}
-        for newest,differ in different:
-            used=(newest,hashlib.sha256(data(newest)).hexdigest()) in recorded
-            for rel in differ:
-                advice=(f'`{newest}` is the copy in use and `{rel}` appeared later: merge what is needed from `{rel}` into `{newest}`, then remove `{rel}`' if used
-                        else f'`{rel}` and `{newest}` both exist and differ: keep one copy, and remove or rename the other')
-                conflicts.append({'kind':'different','path':rel,'other':newest,'in_use':used,'advice':advice})
+    for newest,differ in different:
+        for rel in differ:
+            conflicts.append({'kind':'different','path':rel,'other':newest,'advice':f'`{rel}` and `{newest}` both exist and differ: keep one copy, and remove or rename the other'})
     git='none'
     if os.path.lexists(os.path.join(root,'.git')):
         git='not-asked'
@@ -312,7 +293,8 @@ def declared(changelog,origin,target):
         elif line.startswith('### '):sub=line[4:].strip()
         elif keep and sub in ('Structural Changes','Retired Paths'):
             out.update(n for n in re.findall(r'`([^`]+)`',line) if re.fullmatch(DECLARABLE,n) or (re.fullmatch(DECLARABLE_DIR,n) and n[6:-1] not in STATE_DIRS))
-    return out-set(MUTABLE)-{'_Axis/INSTRUCTIONS.md','_Axis/PLUGINS.md','_Axis/CUSTOMIZATIONS.md','_Axis/SURFACES.md','_Axis/THREADS.md'}
+    # Project-owned files a release may name as retired never become managed: the first start's migration handles them.
+    return out-set(MUTABLE)-{'_Axis/INSTRUCTIONS.md','_Axis/PLUGINS.md','_Axis/CUSTOMIZATIONS.md','_Axis/SURFACES.md','_Axis/THREADS.md','_Axis/EXCEPTIONS.md'}
 
 def classification(p):
     try:
@@ -424,6 +406,13 @@ def validate_plan(root,p):
     if not p.get('updater_only'):require(re.search(r'^current-version: '+re.escape(p['to_version'])+r'$',proposed('_Axis/CHANGELOG.md').decode(),re.M),'planned target version mismatch')
     for settings in next(places for places in PLACES if places[0]=='_Instructions/SETTINGS.md'):
         if settings in replacements:require(re.search(r'### Storage Policy\n(?:(?!\n### ).)*?\*\*Value:\*\* auto(?:\n|$)',proposed(settings).decode(),re.S),'storage-policy transition requires reviewed manual migration')
+    if '.gitignore' in replacements:
+        # Nothing an older archive line ignores (the per-computer binding, archives kept out of Git) becomes committable
+        # between the update and the first start's archive migration, which removes those lines.
+        v=replacements['.gitignore']
+        older=[l.strip() for l in read(safe(root,'.gitignore')).decode('utf-8','replace').splitlines() if older_ignore(l)] if v['before'] is not None else []
+        kept={l.strip() for l in proposed('.gitignore').decode('utf-8','replace').splitlines()} if v['after'] is not None else set()
+        require(all(l in kept for l in older),'keep the older archive lines of .gitignore: the first start\'s archive migration removes them')
     require(bool(p['source_checks']),'source identity checks required')
     require(p['source']['archive_sha256'] in [v['sha256'] for v in p['source_checks'].values() if v],'archive not pinned')
     h=p.get('harmonization')
@@ -435,9 +424,9 @@ def validate_plan(root,p):
     require(isinstance(p['reconciliation'],dict),'invalid reconciliation set')
     for n,rules in p['reconciliation'].items():
         require(reconcilable(n),'invalid reconciliation path')
-        safe(root,n);require(not any(v['path']==n for v in p['changes']),'managed changes cannot also require reconciliation');require(set(rules) in ({'contains','absent'},{'contains','absent','archive_to'}) and all(isinstance(rules[k],list) and all(isinstance(x,str) and x for x in rules[k]) for k in ('contains','absent')),'invalid reconciliation conditions')
-        if 'archive_to' in rules:
-            target=rules['archive_to'];require(n.startswith('_Axis/Followups/') and target in ('_Axis/Archive/Followups/'+Path(n).name,'_Axis/Followups/Archive/'+Path(n).name),'invalid reconciliation archive');safe(root,target);require(target not in p['preserved'] and not any(v['path']==target for v in p['changes']),'archive destination has conflicting ownership')
+        safe(root,n);require(not any(v['path']==n for v in p['changes']),'managed changes cannot also require reconciliation')
+        require('archive_to' not in rules,'a reconciliation never moves a record: archive a terminal Follow-Up after consumption')
+        require(set(rules)=={'contains','absent'} and all(isinstance(rules[k],list) and all(isinstance(x,str) and x for x in rules[k]) for k in ('contains','absent')),'invalid reconciliation conditions')
 
 def ordered(p):return sorted(p['changes'],key=lambda v:(3 if v['path']=='_Axis/CHANGELOG.md' else 2 if v['path'] in ENTRIES else 1 if v['path']==CORE else 0,v['path']))
 def live(root,p,which):return all(identity(safe(root,v['path']))==v[which] for v in p['changes'])
@@ -511,6 +500,7 @@ def valid_reconciled(v,outcome):
     for n,b in v.items():
         require(reconcilable(n),'invalid reconciliation binding')
         require(isinstance(b,dict) and set(b)-{'path'}=={'sha256','bytes'} and re.fullmatch('[0-9a-f]{64}',str(b['sha256'])) and type(b['bytes']) is int and b['bytes']>=0,'invalid reconciliation binding')
+        # Only a receipt written before the one archive folder binds an archive move, to one of its two older places.
         if 'path' in b:require(n.startswith('_Axis/Followups/') and b['path'] in ('_Axis/Followups/Archive/'+Path(n).name,'_Axis/Archive/Followups/'+Path(n).name),'invalid reconciliation binding')
 
 def reconciled(consumed):
@@ -646,6 +636,7 @@ def journal(E,s,p):
         datetime.datetime.fromisoformat(r['consumed']);rec=r['reconciliation'];require(set(rec)=={'schema','transaction','target_commit','records'} and rec['schema']==1 and rec['transaction']==s['transaction'] and rec['target_commit']==p['source']['commit'] and set(rec['records'])==set(p['reconciliation']),'invalid consumed reconciliation')
         for n,value in rec['records'].items():
             if 'archive_to' in p['reconciliation'][n]:
+                # A plan written before the one archive folder: its consumed archive move is read as history.
                 require(isinstance(value,dict) and set(value)=={'path','identity'} and value['path']==p['reconciliation'][n]['archive_to'],'invalid consumed archive identity');value=value['identity']
             valid_identity(value);require(value is not None,'missing consumed record identity')
         if set(p['preserved'])&set(p['reconciliation']) or any('archive_to' in r for r in p['reconciliation'].values()):require((E/'reconciliation-start.json').exists(),'consumption lacks preservation transition')
@@ -827,6 +818,9 @@ def main():
         if (U/'completed.json').exists():
             r=completed_temporary(root,U);retire_temporary(root,a.session,a.transaction);require(a.action in ('consume','finish-updater','release'),'completed update has no recovery action');print(json.dumps({'state':r['outcome'],'already_consumed':r['outcome']=='consumed'}));return
         E,s,plan=load(root,a.transaction);journal(E,s,plan)
+        if a.action in ('begin-reconcile','consume') and not (E/'consumed.json').exists():
+            # Only a plan written before the one archive folder moves a record; its own frozen engine finishes it.
+            require(not any('archive_to' in r for r in plan['reconciliation'].values()),'this plan moves an archived Follow-Up: reconcile it with its own frozen engine')
         if a.action not in ('begin-reconcile','consume'):
             require(s['session']==a.session and s['token']==a.token,'not the transaction owner');require(digest(Path(__file__).read_bytes())==s['engine_sha256'],'use the verified frozen transaction engine')
         def fault(point):
@@ -871,8 +865,6 @@ def main():
             require(a.session!=s['session'],'fresh Main required for reconciliation');value=state(root,E,s,plan);require(value=='ready','ready handoff required')
             if (E/'reconciliation-start.json').exists():print(json.dumps({'state':'reconciling','already_started':True}));return
             adopted(root,harmonization_view(root,E,plan));records={n:identity(safe(root,n)) for n in plan['reconciliation']};require(all(v is not None for v in records.values()),'missing pre-reconciliation record')
-            for rules in plan['reconciliation'].values():
-                if 'archive_to' in rules:require(not safe(root,rules['archive_to']).exists(),'archive destination occupied')
             once(E/'reconciliation-start.json',{'schema':1,'transaction':s['transaction'],'session':a.session,'plan_sha256':s['plan_sha256'],'records':records});print(json.dumps({'state':'reconciling','already_started':False}));return
         if a.action=='finish-updater':
             # The owner closes its own updater-only step: nothing was reconciled because no project record changed.
@@ -889,8 +881,6 @@ def main():
         require(value=='ready' and a.session!=s['session'],'fresh ready transaction required');rec=parse(read(localarg(a.reconciliation)));require(set(rec)=={'schema','transaction','target_commit','records'} and rec['schema']==1 and rec['transaction']==a.transaction and rec['target_commit']==plan['source']['commit'] and set(rec['records'])==set(plan['reconciliation']),'inexact reconciliation')
         for n,rules in plan['reconciliation'].items():
             q=safe(root,n);expected=rec['records'][n]
-            if 'archive_to' in rules:
-                require((E/'reconciliation-start.json').exists() and not q.exists(),'archived Follow-Up must be absent from live records');require(isinstance(expected,dict) and set(expected)=={'path','identity'} and expected['path']==rules['archive_to'],'wrong archive destination');q=safe(root,expected['path']);expected=expected['identity']
             require(identity(q)==expected,'reconciliation record changed');text=read(q).decode();require(all(v in text for v in rules['contains']) and not any(v in text for v in rules['absent']),'project reconciliation incomplete')
         if set(plan['preserved'])&set(plan['reconciliation']):require((E/'reconciliation-start.json').exists(),'begin reconciliation before changing preserved records')
         unrelated=adopted(root,harmonization_view(root,E,plan),(E/'reconciliation-start.json').exists())

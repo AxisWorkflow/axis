@@ -1,10 +1,35 @@
 #!/usr/bin/env python3
-"""Physical Message locations. Placement is never evidence of record authority."""
+"""Physical Message locations, in the project and then in the archive folder. Placement is never evidence of record authority."""
+import importlib.util
 import os
 from pathlib import Path
 import re
 import stat
 ID = re.compile(r'\d{4}(?:\.\d{2}){5}\.\d{3}Z\Z')
+MESSAGES = '_Axis/Messages'
+_ARCHIVE = []
+
+
+def archive_module():
+    """The shared lookup (archive.py), or None: Messages are then read from the project alone."""
+    if not _ARCHIVE:
+        try:
+            spec = importlib.util.spec_from_file_location('axis_archive', Path(__file__).with_name('archive.py'))
+            module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
+        except Exception:
+            module = None
+        _ARCHIVE.append(module)
+    return _ARCHIVE[0]
+
+
+def bases(root, archived=True):
+    """The Messages folder of the project, then its copy in the archive folder when that folder is reachable."""
+    out = [Path(root) / MESSAGES]
+    module = archive_module() if archived else None
+    if module is not None:
+        try: out += [base / MESSAGES for where, base in module.places(root) if where == 'archive']
+        except Exception: pass
+    return out
 
 
 def directory(path):
@@ -14,16 +39,13 @@ def directory(path):
 
 
 def folders(root, team=None, archived=True):
-    base = Path(root) / '_Axis/Messages'
-    if not base.exists(): return
-    directory(base)
-    yield base  # legacy fallback, including unresolved records left by adoption
-    for prefix in [base] + ([base / 'Archive'] if archived else []):
-        if not prefix.exists(): continue
-        directory(prefix)
-        individual = prefix / 'Individual'
+    for base in bases(root, archived):
+        if not os.path.lexists(base): continue
+        directory(base)
+        yield base  # flat records: an older layout, and records left by adoption
+        individual = base / 'Individual'
         if individual.exists(): yield directory(individual)
-        teams = prefix / 'Teams'
+        teams = base / 'Teams'
         if teams.exists():
             directory(teams)
             for path in ([teams / team] if team else sorted(teams.iterdir())):
@@ -32,11 +54,18 @@ def folders(root, team=None, archived=True):
                     if path.name == '.gitkeep': continue
                     raise ValueError('invalid Message Team directory')
                 yield directory(path)
-        if prefix != base: yield prefix  # previous flat family archive
+
+
+def same_file(project, archived):
+    """An archived copy that repeats a project file byte for byte, as an interrupted move leaves it."""
+    try:
+        return archived.stat().st_size == project.stat().st_size and archived.read_bytes() == project.read_bytes()
+    except OSError:
+        return False
 
 
 def paths(root, team=None, archived=True):
-    seen = set()
+    seen = set(); twins = mirror(root, archived)
     for folder in folders(root, team, archived):
         for path in sorted(folder.iterdir()):
             if path.name=='.gitkeep':
@@ -47,24 +76,57 @@ def paths(root, team=None, archived=True):
             if not ID.fullmatch(path.stem):raise ValueError('unexpected-record-file')
             info = path.lstat()
             if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1: raise ValueError('unsafe Message record')
-            if path not in seen: seen.add(path); yield path
+            if path in seen: continue
+            seen.add(path)
+            twin = twins(path)
+            # Cloud placeholders in the archive folder are made local explicitly, never hydrated by a scan.
+            if twin is not None and getattr(info, 'st_flags', 0) & getattr(stat, 'SF_DATALESS', 0x40000000): raise ValueError('history-unavailable')
+            if twin is not None and twin in seen:
+                if not same_file(twin, path): raise ValueError('record-collision')
+                continue
+            yield path
+
+
+def mirror(root, archived=True):
+    """A function giving the project path an archived Message file mirrors, or None for a project file."""
+    local = Path(root) / MESSAGES; archive = bases(root, archived)[1:]
+    def twin(path):
+        for base in archive:
+            try: return local / path.relative_to(base)
+            except ValueError: continue
+        return None
+    return twin
 
 
 def resolve(root, ident):
     if not ID.fullmatch(ident): raise ValueError('invalid Message identity')
-    matches = [folder / (ident + '.md') for folder in folders(root) if os.path.lexists(folder / (ident + '.md'))]
+    matches = []; twins = mirror(root)
+    for folder in folders(root):
+        path = folder / (ident + '.md')
+        if not os.path.lexists(path): continue
+        twin = twins(path)
+        if twin is not None and twin in matches:
+            if not same_file(twin, path): raise ValueError('Message missing or duplicate')
+            continue
+        matches.append(path)
     if len(matches) != 1: raise ValueError('Message missing or duplicate')
     path = matches[0]; info = path.lstat()
     if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1: raise ValueError('unsafe Message record')
     return path
 
 
+def archived_team(root, team):
+    """True when a Team's Messages have left the project for the archive folder."""
+    if os.path.lexists(Path(root) / MESSAGES / 'Teams' / team): return False
+    return any(os.path.isdir(base / 'Teams' / team) for base in bases(root)[1:])
+
+
 def destination(root, team=None):
-    base = Path(root) / '_Axis/Messages'
+    base = Path(root) / MESSAGES
     directory(base)
     if team is not None and not ID.fullmatch(team): raise ValueError('invalid Message Team identity')
     # Late retained results go to Main's Individual queue without reopening the Team.
-    if team and (base/'Archive/Teams'/team).exists(): team = None
+    if team and archived_team(root, team): team = None
     parts = ['Teams', team] if team else ['Individual']
     path = base
     for part in parts:
@@ -88,5 +150,6 @@ def alias(root,name):
         except ValueError: return None
         target=record if part.endswith('.md') else record.with_suffix('')
         if index+1<len(parts):target=target.joinpath(*parts[index+1:])
-        return target.relative_to(root).as_posix()
+        try: return target.relative_to(root).as_posix()
+        except ValueError: return None  # archived outside the project: not a project path
     return None

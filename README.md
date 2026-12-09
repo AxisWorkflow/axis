@@ -2,7 +2,7 @@
 > **Purpose:** Introduce Axis, start a project, and find the user and technical guides.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-2ea44f.svg)](/_Axis/LICENSE)
-[![Version](https://img.shields.io/badge/Version-3.31-blue.svg)](https://github.com/AxisWorkflow/axis)
+[![Version](https://img.shields.io/badge/Version-3.32-blue.svg)](https://github.com/AxisWorkflow/axis)
 
 The [**Axis Workflow™**](https://github.com/AxisWorkflow/axis) is an open-source project developed by [Kenneth Younge Advisory](https://kennethyounge.com), released under the [MIT License](/_Axis/LICENSE). The license grants no trademark rights. If you like **Axis**, [please buy us a coffee](https://buymeacoffee.com/axisworkflow). Please **[star the repo](https://github.com/AxisWorkflow/axis)** - it helps others to find it.
 
@@ -77,7 +77,7 @@ The Dashboard illustration uses fictional project records and example settings, 
 - **Portability.** Switch AI tools or computers mid-project; optional Git support checkpoints and moves your work.
 - **More than one Agent or project.** A second session joins as a bounded helper beside the one Main Agent. An optional [Axis Team of Agents](/_Axis/USERMANUAL.md#an-axis-team-of-agents-and-its-jobs) works under a charter with recorded Jobs; under a delegation grant, a member can [sponsor a child Team](/_Axis/USERMANUAL.md#sponsoring-a-child-team) for part of the work. A parent project can [supervise the Axis projects nested inside it](/_Axis/USERMANUAL.md#supervising-child-projects). What runs depends on your AI host.
 - **Reach it from another device.** Optional routes let you use a session on your own computer from a [laptop or phone](/_Axis/USERMANUAL.md#remote-access-from-a-laptop-or-phone), or talk to a project through a messaging channel with [OpenClaw](/_Axis/USERMANUAL.md#openclaw-integration). An optional personal assistant, Axel, can serve a project on a dedicated mailbox, WhatsApp or SMS route and deliver a scheduled brief, once an operator has set up and verified that route ([Working with Axel](/_Axis/USERMANUAL.md#working-with-axel)). Each has its own setup and limits.
-- **Project upkeep.** `^fix` checks a long-running project's health and proposes repairs, archiving and a clean-up of the Instructions, and runs only the steps you approve; see [Project maintenance](/_Axis/USERMANUAL.md#project-maintenance).
+- **Project upkeep.** `^fix` checks a long-running project's health and proposes repairs, archiving and a clean-up of the Instructions, and runs only the steps you approve. Finished records move to one archive folder that has your project's own layout, so the project stays small and old records stay findable; see [Project maintenance](/_Axis/USERMANUAL.md#project-maintenance) and [the archive folder](/_Axis/USERMANUAL.md#the-archive-folder).
 - **Cost control.** Routine work can go to cheaper or local models while stronger models handle judgment.
 
 

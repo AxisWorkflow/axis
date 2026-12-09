@@ -123,7 +123,7 @@
 - **Review** - A dated project summary from `^review`, saved as a Memo. It covers changes, health and Deliverables; Cross-Examination provides independent challenge.
 - **Memo** - An editable, dated message to User in `_Memos/` for decisions, findings or longer explanations. Project state also stays in canonical records - see [Practices > Memos].
 - **Status** - The quick look (`^status`): a one-screen summary of the project in the terminal, or a branded static web page. Built fresh each time; writes no record.
-- **Supervision Record** - A WORM parent-project report or action record under `_Axis/Supervision/`, with older active-window overflow under `_Axis/Supervision/Archive/`.
+- **Supervision Record** - A WORM parent-project report or action record under `_Axis/Supervision/`, with older active-window overflow in the archive folder.
 - **Executive Summary** - A one-glance overview at the top of a **Plan** or report.
 - **WORM** - An abbreviation for the idea of "write-once, read-many".
 - **Timestamp** - A padded string in format `yyyy.mm.dd.hh.mm.ss.xxxZ` (Zulu suffix).
@@ -135,10 +135,8 @@
 - **Payload** - Structured data carried by a Message or supporting file. It must agree with the readable record.
 - **Checksum** - A digest used to detect changed content. It does not prove who wrote or approved it.
 - **Lazy-Loading** - Practice of loading detail using **Index-Detail Pattern** only as needed.
-- **Archive** - Each record family's own `Archive/` folder inside the project (such as `_Axis/Logs/Archive/` or `_Memos/Archive/`), where finished records go out of routine reading and are read in place when a task needs them; `_Axis/Archive/` and [Settings > Archive Location] are older places still searched - see [Practices > Archiving].
-- **Archive round receipt** - The one `Reference move` Log for a nonempty round. It records the reason and the path and checksum of the tracked list of sources, destinations and original byte hashes.
-- **Cold Storage** - One folder User chooses outside the project and its repository, on another drive or in a cloud folder, that holds old archived records and need not always be connected; agents read it in place when it is reachable, and the catalog says what is there when it is not.
-- **Catalog** - What the project knows about put-away material: the Archive folders' listings, the cards in `_Axis/ColdStorage/` and each family's `Archive/COLD.md`; agents find put-away items through it, and `^retrieve` searches it.
+- **Archive Folder** - The one folder, named by [Settings > Archive Location], where finished records go at the same path as in the project: `_Archive` inside the project by default, or a folder elsewhere; `^archive` moves records there and `^retrieve` brings them back - see [Practices > Archiving].
+- **Lookup** - The order in which agents and programs look for a file that is not where a path says: the project, the archive folder, the older archive places for links written before them, then Git history for a single file; otherwise "not found" in one line - see [Practices > References].
 - **Trash** - Deletion staging under `_Trash/`: each item is dated on arrival and kept at least 2 days before a sweep (Session Start, `^resume`, `^fix refresh`) deletes it - see [Practices > Trash].
 - **Placeholder** - A snippet of text needing completion, surrounded by `{{` and then `}}`.
 - **Template Form** - A shipped file still containing `{{...}}` placeholders (not yet filled in).
@@ -148,7 +146,6 @@
 - **Maintenance** - Periodic care that keeps a long-running project as clear as a new one, led by `^fix` - see [Practices > Maintenance].
 - **Diagnosis** - The plain account `^fix` gives of a project's health: what it found, what each finding costs and a treatment plan to approve in whole, in part or not at all.
 - **Weight** - What makes a project slow and heavy to work in, such as what an agent reads at start, history in the Instructions and finished work never put away; `^audit` and `project-health.py` measure it.
-- **Keep-list** - `_Axis/Archive-Holds.json`: files whose exact local bytes a program, schedule or record still needs, so maintenance and archiving never move or remove them.
 - **Run Folder** - `Maintenance/{YYYY-MM-DD} {command}/`, where one maintenance run keeps its measures, drafts and account.
 - **Renewal** - Judging and rewriting the **Instructions** so that they say what to do now: `^fix clean` removes history, `^fix validate` questions rules, `^renew` renews the whole set - see [Practices > Renewal].
 - **Removal Digest** - The `removed.md` file a renewal run writes: every passage cut from the **Instructions**, with its kind and source, so a rule can be traced after its history is gone.

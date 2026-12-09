@@ -2,9 +2,8 @@
 """Optional host hook: refuse, before it happens, a tool call that breaks an Axis rule the host can see.
 
 Installed by `^install guardrails` as a Claude Code PreToolUse hook. For every Agent: no edit to a write-once record
-(Logs, Snapshots, CX, Audit, Supervision, Teams, Messages, Jobs, archived history, update evidence, finished Tasks, Follow-Ups and Reminders)
-and no new record with a malformed name. A write to a record, index, Plan or Memo may not add an identifier that is
-malformed or names nothing (record-check.py's scan; `(missing)` after an identifier reports it as missing). For a helper running as an Axis agent type
+(Logs, Snapshots, CX, Audit, Supervision, Teams, Messages, Jobs, update evidence, finished Tasks, Follow-Ups and Reminders; in an archive folder inside the project, by the same rules)
+and no new record with a malformed name. Links and record names inside a file are never checked here. For a helper running as an Axis agent type
 (the delegated role rows of the generated role table), also: writes only inside that role's folders, and no tool may touch `_Axis/Secrets/`.
 For every helper, Axis type or not: no write to a governing file, no Agent, Task or other tool that starts or schedules
 agent work (helpers start no agents), and no shell call, Monitor or PowerShell command included, to a state-changing
@@ -173,14 +172,25 @@ def field(text,key):
         if m:return m[1].strip().strip('*').strip()
     return None
 
+def archived(root,rel):
+    """The project path of rel when rel lies in the archive folder inside the project (the same layout as the project),
+    else None. Only a path holding _Axis/ below its first folder loads the shared lookup; any error reads as not archived."""
+    if '_Axis' not in rel.split('/')[1:]:return None
+    try:
+        spec=importlib.util.spec_from_file_location('axis_archive',root/'_Axis/Resources/archive.py')
+        module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module);inside=module.archive_inside(root)
+    except Exception:return None
+    return rel[len(inside)+1:] if inside and rel.startswith(inside+'/') else None
+
 def write_once(root,rel,exists):
-    """A refusal reason for writing project-relative rel under the record rules, or None."""
-    parts=rel.split('/')
+    """A refusal reason for writing project-relative rel under the record rules, or None. A file in the archive folder
+    inside the project is judged by its project path, as the commit check judges it."""
+    source=root/rel;original=archived(root,rel)
+    parts=(original or rel).split('/')
     if len(parts)<3 or parts[0]!='_Axis' or parts[-1] in IGNORED:return None
     family=parts[1]
-    if family=='ColdStorage':return 'cold locators are write-once' if exists else None
-    if len(parts)>3 and parts[2]=='Archive' and parts[-1]!='COLD.md':return 'archived history is write-once' if exists else None
-    if family=='Archive':return 'archived history is write-once' if exists else None
+    # An archive folder of the older layout keeps its rule until the archive migration moves its files out.
+    if family=='Archive' or len(parts)>3 and parts[2]=='Archive':return 'archived history is write-once' if exists else None
     if family=='Updates':return None if parts[-1]=='operation.lck' or not exists else 'update evidence is write-once'
     if family=='Messages' and len(parts)>3:
         if exists:return 'a Message and its retained support are write-once; adoption repairs use the verified transaction engine'
@@ -189,9 +199,9 @@ def write_once(root,rel,exists):
     if family not in FAMILIES or len(parts)!=3:return None
     if not exists:
         return None if NAME.fullmatch(parts[2]) else f'a new record in _Axis/{family}/ must be named yyyy.mm.dd.hh.mm.ss.xxxZ.md (_Axis/Practices/Timestamps.md)'
-    if family in WORM:return WORM[family]+' is write-once: use the exact record-check.py correct protocol and LinkMaintenance Permissions for reference repairs; otherwise write a new record'
+    if family in WORM:return WORM[family]+' is write-once: write a new record instead; a broken link in it stays as written'
     if family in ('Tasks','Followups','Reminders'):
-        try:text=(root/rel).read_text(encoding='utf-8',errors='replace')
+        try:text=source.read_text(encoding='utf-8',errors='replace')
         except OSError:return None
         if family=='Tasks' and (field(text,'status') or '').casefold() in ('completed','cancelled'):
             return 'a Completed or Cancelled Task is write-once'
@@ -269,51 +279,6 @@ def verdict(root,rel,exists,agent,tool):
     # Main's reconciliation edit is bound later by the completion receipt; nothing else is exempt.
     if refusal and not agent and rel.split('/')[1:2] in (['Tasks'],['Followups']) and reconciling(root,rel):refusal=None
     return refusal or (helper_scope(agent,rel,exists) if agent else None)
-
-def new_text(root,rel,tool,ti):
-    """The file's text after this Write, Edit or MultiEdit, or None when it cannot be known."""
-    if tool=='Write':return ti.get('content') if isinstance(ti.get('content'),str) else None
-    try:text=(root/rel).read_text(encoding='utf-8',errors='replace')
-    except OSError:return None
-    edits=ti.get('edits') if tool=='MultiEdit' else [ti]
-    for e in edits or []:
-        old,new=e.get('old_string'),e.get('new_string')
-        if not isinstance(old,str) or not isinstance(new,str) or old not in text:return None
-        text=text.replace(old,new) if e.get('replace_all') else text.replace(old,new,1)
-    return text
-
-def references(root,rel,tool,ti):
-    """A refusal reason when the write adds a malformed or dangling identifier, or None."""
-    try:
-        spec=importlib.util.spec_from_file_location('record_check',root/'_Axis/Resources/record-check.py')
-        rc=importlib.util.module_from_spec(spec);spec.loader.exec_module(rc)
-        # Decided before the target is read: a file under any spelling of _Axis/Secrets/, or one outside record-check's
-        # scope (but its exceptions file), gets no reference check and is never opened here.
-        if folded_secret(rel) or rel!=rc.EXCEPTIONS_PATH and not rc.in_scope(rel):return None
-        after=new_text(root,rel,tool,ti)
-        if after is None:return None
-        if rel==rc.EXCEPTIONS_PATH:
-            try:rc.load_exceptions(root,reader=lambda _:after.encode('utf-8'))
-            except rc.ExceptionsError as error:return 'invalid reference exceptions: '+str(error)
-            return None
-        if not rc.in_scope(rel):return None
-        try:entries=rc.load_exceptions(root)
-        except rc.ExceptionsError as error:return 'invalid reference exceptions: '+str(error)
-        arch,known,names,_=rc.context(root,[],False);f=root/rel
-        try:before_bytes=f.read_bytes()
-        except OSError:before_bytes=b''
-        before=before_bytes.decode('utf-8','replace')
-        old={}
-        for k,_,d,_ in rc.apply_exceptions(entries,rel,before_bytes,rc.scan(root,arch,known,names,f,before,rel)):
-            if k in ('MALFORMED','UNRESOLVED'):old[(k,d)]=old.get((k,d),0)+1
-        bad=[]
-        for k,i,d,_ in rc.apply_exceptions(entries,rel,after.encode('utf-8'),rc.scan(root,arch,known,names,f,after,rel)):
-            if k not in ('MALFORMED','UNRESOLVED'):continue
-            if old.get((k,d),0):old[(k,d)]-=1
-            else:bad.append(f'{d} (line {i}, {"malformed" if k=="MALFORMED" else "names nothing"})')
-    except Exception:return None
-    if not bad:return None
-    return 'this write adds record identifiers that are malformed or name nothing: '+', '.join(bad[:5])+'. Copy each identifier from disk, or write (missing) right after one you mean to report as missing'
 
 def declared_row(root):
     """The guarded session row the launcher declared for this Claude Code session (AXIS_ROLE), or None; 'unknown' when
@@ -910,7 +875,7 @@ def main():
     if not isinstance(path,str) or not path:return 0
     rel=relative(root,path)
     if rel is None:return 0
-    why=verdict(root,rel,(root/rel).exists(),agent,tool) or (references(root,rel,tool,ti) if tool in ('Write','Edit','MultiEdit') else None)
+    why=verdict(root,rel,(root/rel).exists(),agent,tool)
     if why:
         print(f'Axis guardrail: {why} ({rel}). See _Axis/Rules/RecordsAndWORM.md and _Axis/Rules/Subagents.md.',file=sys.stderr);return 2
     return 0

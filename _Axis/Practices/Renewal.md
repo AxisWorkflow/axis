@@ -1,7 +1,7 @@
 # Renewal
 > **Purpose:** How instruction text is judged and rewritten: what to cut and what to keep, how a rule stays traceable, how a rule is questioned, the three depths of a renewal, and when one agent or a Team does the work.
 
-Load for `^fix clean`, `^fix validate` and `^renew`, and before rewriting a file of the Instructions. [Practices > Maintenance] owns what every maintenance run shares: showing first, losing nothing, the keep-list, sizing, the run folder and the report.
+Load for `^fix clean`, `^fix validate` and `^renew`, and before rewriting a file of the Instructions. [Practices > Maintenance] owns what every maintenance run shares: showing first, losing nothing, sizing, the run folder and the report.
 
 ## Instruction text
 
@@ -70,7 +70,7 @@ A rule made for a passing situation ends with one line: `Review when: {condition
 | --- | --- | --- |
 | Tidy | `^fix clean`, then `^fix validate`, on the existing files. | The files are current; the weight is history and a few stale rules. |
 | Redraft | New drafts of every file of the Instructions, written from digests of what still binds. Records stay where they are. | User can no longer get the overview from the files, or most of their text is history or finished work. |
-| Restart | Redraft, then old records leave through `^archive` under a rule User approves, behind the keep-list. | Old records weigh on every start, save or test, and User wants history out of sight. |
+| Restart | Redraft, then old records leave through `^archive`. | Old records weigh on every start, save or test, and User wants history out of sight. |
 
 `^renew` recommends a depth from the audit and the interview; User chooses.
 

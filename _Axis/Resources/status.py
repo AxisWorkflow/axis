@@ -45,6 +45,71 @@ def coordination_summary(root):
     except (OSError,ValueError,ImportError):return {'verification':'unavailable'}
 
 
+def _archive():
+    """The shared lookup (archive.py), or None when it cannot load: readers then use the project alone."""
+    try:
+        spec = importlib.util.spec_from_file_location('axis_archive', Path(__file__).with_name('archive.py'))
+        module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module); return module
+    except Exception:
+        return None
+
+
+def memo_files(root, pattern):
+    """Files in _Memos/ matching pattern: the project's first, then the archive folder's (same layout); the project
+    alone when the archive folder is not reachable or the lookup cannot load. A file that is a link is never listed."""
+    module = _archive()
+    if module is not None:
+        try:
+            return [Path(f.path) for f in module.iter_files(root, '_Memos', pattern) if not Path(f.path).is_symlink()]
+        except Exception:
+            pass
+    p = root / '_Memos'
+    if not p.is_dir() or p.is_symlink():
+        return []
+    shape = re.compile('.*'.join(re.escape(x) for x in pattern.split('*')))
+    return [f for f in sorted(p.iterdir()) if shape.fullmatch(f.name) and f.is_file() and not f.is_symlink()]
+
+
+ARCHIVE_COUNT_SECONDS = 3
+
+
+def archive_state(root):
+    """^status's archive line: where the archive folder is ([Settings > Archive Location]), whether it is reachable on
+    this computer and how many files it holds. A count cut short by its time limit says "over"."""
+    module = _archive()
+    if module is None:
+        return {'location': None, 'reachable': False, 'files': None, 'complete': False, 'line': 'not checked (archive.py unavailable)'}
+    try:
+        where = module.location(root)
+        base, why = module.archive_root(root)
+    except Exception:
+        return {'location': None, 'reachable': False, 'files': None, 'complete': False, 'line': 'not checked (the Setting could not be read)'}
+    if base is None:
+        state = 'not reachable on this computer' if 'not reachable' in why else why
+        return {'location': where, 'reachable': False, 'files': None, 'complete': False, 'line': where + ' - ' + state}
+    files, complete, deadline = 0, True, dt.datetime.now().timestamp() + ARCHIVE_COUNT_SECONDS
+    for folder, dirs, names in os.walk(base):
+        dirs[:] = [x for x in dirs if x not in module.SKIP]
+        files += len([x for x in names if x not in module.SKIP])
+        if dt.datetime.now().timestamp() > deadline:
+            complete = False
+            break
+    count = ('' if complete else 'over ') + f"{files} file{'' if files == 1 else 's'}"
+    return {'location': where, 'reachable': True, 'files': files, 'complete': complete, 'line': where + ' - reachable - ' + count}
+
+
+def fit_archive(a, room):
+    """The archive line within room characters: a long folder path loses its middle, never its end or the state."""
+    line, where = a['line'], a.get('location') or ''
+    if len(line) <= room or not where or not line.startswith(where):
+        return line if len(line) <= room else line[:max(room - 1, 1)] + '…'
+    rest = line[len(where):]
+    keep = room - len(rest) - 1
+    if keep < 8:
+        return line[:max(room - 1, 1)] + '…'
+    return where[:keep // 2] + '…' + where[len(where) - (keep - keep // 2):] + rest
+
+
 def records(root, *dirs):
     """Timestamp-named record files, newest first, across the given folders; a record file that is a link is never read."""
     out = []
@@ -233,11 +298,12 @@ def collect(root, detail):
         'initiatives': [i for i in inits if i['status'] not in ('Completed', 'Cancelled')],
         'followups': fus, 'reminders': rem[:10], 'logs': logs,
         'snapshot': {'subject': subject(snaps[0]), 'age': age(when(snaps[0].name), now)} if snaps else None,
-        'review': {'subject': subject(reviews[0]), 'age': age(memo_date(reviews[0].name) or when(reviews[0].name), now), 'path': str(reviews[0].relative_to(root))} if reviews else None,
+        'review': {'subject': subject(reviews[0]), 'age': age(memo_date(reviews[0].name) or when(reviews[0].name), now), 'path': shown_path(root, reviews[0])} if reviews else None,
         'memos_waiting': memos_waiting,
         'agents': agents, 'git': git, 'root': str(root),
         'counts': {'Notes': n('_Axis/Notes'), 'Ideas': n('_Axis/Ideas'), 'Submissions': n('_Axis/Submissions'), 'Logs': n('_Axis/Logs')},
         'coordination': coordination_summary(root),
+        'archive': archive_state(root),
         'detail': detail,
     }
     if detail == 'full':
@@ -265,13 +331,16 @@ def memo_order(path):
 
 
 def review_memos(root):
-    """Review memos (2.08), newest first: live ones in _Memos/, then _Memos/Archive/."""
-    out = []
-    for d in ('_Memos', '_Memos/Archive'):
-        p = root / d
-        if p.is_dir() and not p.is_symlink():
-            out += sorted((f for f in p.iterdir() if f.is_file() and not f.is_symlink() and memo_date(f.name) is not None and ' - Review - ' in f.name), key=lambda f: f.name, reverse=True)
-    return sorted(out, key=memo_order, reverse=True)
+    """Review memos (2.08), newest first, from _Memos/ in the project and in the archive folder."""
+    return sorted((f for f in memo_files(root, '* - Review - *') if memo_date(f.name) is not None), key=memo_order, reverse=True)
+
+
+def shown_path(root, f):
+    """A file's project-relative path; one in the archive folder outside the project by its same path there."""
+    try:
+        return f.relative_to(root).as_posix()
+    except ValueError:
+        return '_Memos/' + f.name
 
 
 def waiting_memos(root):
@@ -365,7 +434,8 @@ def text(d, width, color):
            row('Context', 'Two-pass' if d['context'] == 'Two-Pass' else d['context']), row('Tasks', f"{t['Active']} active"),
            row('Tasks', f"{t['Blocked']} blocked"), row('Notes', d['counts']['Notes']), row('Ideas', d['counts']['Ideas']),
            row('Followups', len(d['followups'])), row('Reminders', len(d['reminders'])), row('Agents', len(d['agents'])),
-           row('Snapshot', d['snapshot']['age'] if d['snapshot'] else 'none'), rule, '']
+           row('Snapshot', d['snapshot']['age'] if d['snapshot'] else 'none'),
+           row('Archive', fit_archive(d['archive'], max(width - 14, 20))), rule, '']
     full = d['detail'] == 'full'
     item = lambda s: clip('   ' + s, width)
     def section(title, lines, empty):
@@ -456,7 +526,7 @@ def page(d, root, out):
     if d['detail'] == 'full' and d.get('recent_completed'):
         cards.append(('Recently completed', li([x['name'] for x in d['recent_completed']])))
     last = '; '.join(filter(None, [f"last Snapshot {d['snapshot']['age']}" if d['snapshot'] else '',
-                                   f"last Review {d['review']['age']}" if d['review'] else '']))
+                                   f"last Review {d['review']['age']}" if d['review'] else '', 'Archive: ' + d['archive']['line']]))
     body = (f'<header class="band"><div class="wrap">{logo}<h1>{e(d["project"])}</h1>'
             f'<div class="meta">Version {e(d["version"])} · {e(d["generated"])} UTC</div></div></header>'
             f'<main class="wrap"><p class="axis-eyebrow">Project status</p><p class="lede">{e(clip(d["direction"], 600))}</p>'
@@ -481,8 +551,7 @@ MEMO_NAME = re.compile(r'^(' + ID_RE + r'|\d{4}-\d\d-\d\d) - (.+)\.md$')
 BRIEF_MEMO = re.compile(r'^Daily brief (\d{4}-\d\d-\d\d)$')
 DAY_NAME = re.compile(r'^\d{4}-\d\d-\d\d$')
 # Machine-written Log Subjects left out of "since". One list: a new fixed Subject is added here once.
-MACHINE_SUBJECTS = ('Session Starting', 'Session Started', 'Shutdown by User', 'Reference move', 'Reference warnings',
-                    'Main retired by User (axis retire)', 'Auxiliary Team member allocation',
+MACHINE_SUBJECTS = ('Session Starting', 'Session Started', 'Shutdown by User', 'Main retired by User (axis retire)', 'Auxiliary Team member allocation',
                     'Auxiliary Team native launch prepared', 'Main displacement prepared')
 MACHINE_PREFIXES = ('Capability downgrade:',)
 GIVES_BRIEF = ('Main', 'Auxiliary', 'Assistant')
@@ -715,12 +784,11 @@ def project_ready(root):
 
 
 def brief_memo_exists(root, day):
-    for folder in (root / '_Memos', root / '_Memos/Archive'):
-        if folder.is_dir() and not folder.is_symlink():
-            for f in folder.iterdir():
-                m = MEMO_NAME.match(f.name)
-                if m and BRIEF_MEMO.match(m.group(2)) and BRIEF_MEMO.match(m.group(2)).group(1) == day:
-                    return True
+    """Today's brief Memo, in _Memos/ of the project or of the archive folder."""
+    for f in memo_files(root, '* - Daily brief ' + day + '.md'):
+        m = MEMO_NAME.match(f.name)
+        if m and BRIEF_MEMO.match(m.group(2)) and BRIEF_MEMO.match(m.group(2)).group(1) == day:
+            return True
     return False
 
 

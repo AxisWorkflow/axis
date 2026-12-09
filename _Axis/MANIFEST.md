@@ -9,7 +9,7 @@
 - **`_Axis/Secrets/`** - Secrets (keys, tokens, credentials).
 - **`_Instructions/`** - The Instructions: the project's own files, read together (Project, Plan, Initiatives, Task index, Guidance, Settings, Mindset and Directives), and any other file the project keeps there.
 - **`_Inbox/`** - Drop folder for new material; Main Agent files each item into its home.
-- **`_Memos/`** - Memos to User: decisions, next steps, findings and Reviews; finished ones move to `_Memos/Archive/`.
+- **`_Memos/`** - Memos to User: decisions, next steps, findings and Reviews; finished ones move to the archive folder.
 - **`_Temp/`** - Scratch space for regenerable files and protected recovery. Preserve active recovery, including verified context-hook preimages in `_Temp/Context/hook-rollback/`, until its operation and any rollback are verified.
 - **`_Trash/`** - Deletion staging - each item is kept at least 2 days, then an automatic sweep deletes it.
 - **`_Wiki/`** - Knowledge base for project.
@@ -40,7 +40,6 @@
 
 - `_Axis/Agents/`
 - `_Axis/Tracking/`
-- `_Axis/Archive/` - older archive place, still searched; retain existing contents and its `.gitkeep`. New history uses each family's `Archive/` folder and cold storage follows its catalog and receipts; `^archive` moves old contents into the family folders.
 - `_Axis/Audit/`
 - `_Axis/Commands/`
 - `_Axis/CX/`
@@ -86,8 +85,6 @@
 - `_Axis/JOBS.md`
 - `_Axis/SCHEDULES.md`
 
-Optional project state: `EXCEPTIONS.md` in the Axis control folder, created on first justified historical-reference exception. Its absence is normal; updates preserve it and releases never supply project-specific entries. See [Practices > LinkMaintenance].
-
 - `_Axis/Dashboard/index.html`
 - `_Axis/Dashboard/mermaid-11.16.1.min.js` - pinned Mermaid renderer.
 - `_Axis/Dashboard/mermaid-LICENSE.txt` - Mermaid's MIT license.
@@ -97,7 +94,7 @@ Optional project state: `EXCEPTIONS.md` in the Axis control folder, created on f
 
 ### Optional project files
 
-- `_Axis/archive-moves-{id}.json` - tracked move list for one nonempty archive round, named and checksummed by its receipt Log. Preserve both across updates.
+- Archive folder (`_Archive/`) - the default [Settings > Archive Location]: finished records at the same path as in the project, created on first use and tracked like any folder unless the project keeps archives out of Git ([Practices > Archiving]). An archive folder outside the project is never in Git.
 - `_Axis/AxelFilings/{digest}.json` stores a private filing and its source details. Main creates this folder on the first filing. Preserve across update and transfer.
 - `_Axis/Flags/axel-revoked-{digest}` records a project-wide owner revocation across enrolled channels. It is durable project authority and travels with the project.
 
@@ -362,7 +359,8 @@ Optional project state: `EXCEPTIONS.md` in the Axis control folder, created on f
 - `_Axis/Resources/Draft-Mindset.md`
 - `_Axis/Resources/Lock-File.md`
 - `_Axis/Resources/Check-Update-Handoff.md`
-- `_Axis/Resources/archive-storage.py` - optional archiving accelerator: state of both places, policy and rule plans, checked local moves, cold copy/resume/retirement/retrieval, search across the catalogs, where an item lies and whether it is reachable (`locate`), and recovery protection.
+- `_Axis/Resources/archive.py` - the shared lookup every program uses when a file is not where expected, and the archive program behind `^archive` and `^retrieve`: state, setup, plan and move by age, search, bringing back, Note retirement and recovery protection. A program that cannot load it works with the project alone.
+- `_Axis/Resources/archive-migrate.py` - moves records from older archive layouts into the archive folder at the first start after an update; never stops the update or the start.
 - `_Axis/Resources/update-transaction.py`
 - `_Axis/Resources/Load-Project-Overlay.md`
 - `_Axis/Resources/Lifecycle-Presentation.md`
@@ -403,5 +401,3 @@ Optional project state: `EXCEPTIONS.md` in the Axis control folder, created on f
 - `_Axis/Wiki/Library-Activity.md`
 - `_Axis/Wiki/Library-Status.md`
 - `_Axis/Wiki/Library-Schema.md`
-
-Cold history metadata is created on first use in `_Axis/ColdStorage/`; detail files use timestamp IDs, with copied receipts in matching support directories. Family-local `Archive/` folders and reserved `COLD.md` catalogs are created on demand. No live cold payload ships in the template. New cards list each file's subject above their checked block.

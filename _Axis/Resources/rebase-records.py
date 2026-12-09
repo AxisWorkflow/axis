@@ -1,8 +1,14 @@
 #!/usr/bin/env python3
-"""Conservative record projection for live files or a historical Git tree. No project writes."""
+"""Conservative record projection for live files or a historical Git tree. No project writes.
+
+The archive folder ([Settings > Archive Location]) is outside this projection: it is never read,
+selected or changed. Git history can still hold the Archive/ folders of earlier releases; a record
+there counts as its family's record.
+"""
 import argparse
 import datetime as dt
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -40,7 +46,7 @@ def family(path):
     p=PurePosixPath(path);parts=list(p.parts)
     if parts[0]=='_Memos':return 'Memos'
     if parts[0]!='_Axis' or len(parts)<3:return None
-    if parts[1]=='Archive':parts.pop(1)
+    if parts[1]=='Archive':parts.pop(1)  # earlier releases, in Git history
     return parts[1] if len(parts)>=3 and parts[1] in FAMILIES else None
 
 
@@ -119,8 +125,41 @@ def tracking_projection(text,session,boundary):
     return ''.join(kept),None
 
 
-def project(contents,cutoff,explicit_holds=()):
-    """Return path->replacement bytes/None and holds; ambiguous or linked records survive."""
+def archive_folder(root):
+    """Project-relative path of the archive folder when it is inside the project; None when outside or unknown."""
+    try:
+        spec=importlib.util.spec_from_file_location('axis_archive',Path(__file__).with_name('archive.py'))
+        module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+        return module.archive_inside(root)
+    except Exception:
+        return None
+
+
+def in_folder(path,folder):
+    return bool(folder) and (path==folder or path.startswith(folder+'/'))
+
+
+def older_layout(root):
+    """A one-line reason while archived records still sit in the older layout of earlier releases; else None.
+
+    The archive migration moves them to the archive folder at the first start after the update."""
+    families=('Tasks','Ideas','Notes','Logs','Snapshots','CX','Audit','Reviews','Status','Supervision',
+              'Followups','Reminders','Messages','Teams','Jobs','Schedules','Tracking','Submissions')
+    places=['_Axis/'+name+'/Archive' for name in families]+['_Memos/Archive','_Axis/Archive','_Axis/ColdStorage']
+    for rel in places:
+        folder=Path(root)/rel
+        if not folder.is_dir():continue
+        for _,_,names in os.walk(folder):
+            if any(name not in ('.gitkeep','.DS_Store') for name in names):
+                return rel+'/ holds records in the archive layout of an earlier release; finish the archive migration first (archive-migrate.py run)'
+    return None
+
+
+def project(contents,cutoff,explicit_holds=(),archive=None):
+    """Return path->replacement bytes/None and holds; ambiguous or linked records survive.
+
+    Paths inside the in-project archive folder are left out: never read, selected or changed."""
+    contents={p:d for p,d in contents.items() if not in_folder(p,archive)}
     boundary=date(cutoff); holds={}; possible={}; ids={}; documents={}; by_id={}
     held_paths=set(explicit_holds)
     partial={}
@@ -197,13 +236,15 @@ def project(contents,cutoff,explicit_holds=()):
     return edits,holds
 
 
-def read_files(root):
+def read_files(root,archive=None):
+    """Text files of the project; the in-project archive folder (archive) is not read."""
     contents={}
     for base,dirs,names in os.walk(root,followlinks=False):
         folder=Path(base)
         if folder!=root and ((folder/'.git').exists() or ((folder/'_Axis'/'MANIFEST.md').is_file() and (folder/'AGENTS.md').is_file())):
             dirs[:]=[];continue
-        dirs[:]=[n for n in dirs if safe_name((folder/n).relative_to(root).as_posix()) and not (folder/n).is_symlink()]
+        dirs[:]=[n for n in dirs if safe_name((folder/n).relative_to(root).as_posix()) and not (folder/n).is_symlink()
+                 and not in_folder((folder/n).relative_to(root).as_posix(),archive)]
         for name in names:
             p=folder/name; rel=p.relative_to(root).as_posix()
             if safe_name(rel) and not p.is_symlink() and p.is_file():
@@ -216,10 +257,10 @@ def read_files(root):
 
 
 def preview(root,cutoff):
-    files=read_files(root); h=files.get('_Axis/Archive-Holds.json',b'{"schema":1,"holds":[]}')
-    registry=json.loads(h)
-    if registry['schema']!=1 or not isinstance(registry['holds'],list):raise ValueError('invalid hold registry')
-    edits,holds=project(files,cutoff,[row['path'] for row in registry['holds']])
+    older=older_layout(root)
+    if older:raise ValueError(older)
+    archive=archive_folder(root);files=read_files(root,archive)
+    edits,holds=project(files,cutoff,(),archive)
     return {'cutoff':cutoff,'holds':holds,'files':{p:{'sha256':hashlib.sha256(files[p]).hexdigest(),
             'bytes':len(files[p]),'after_hex':None if v is None else v.hex()} for p,v in sorted(edits.items())}}
 

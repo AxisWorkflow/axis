@@ -936,9 +936,77 @@ def _placeholder(path):
     return stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_size == 0
 
 
+_ARCHIVE = []
+
+
+def archive_module():
+    """The shared lookup (archive.py), or None: records are then read from the project alone."""
+    if not _ARCHIVE:
+        try:
+            spec = importlib.util.spec_from_file_location('axis_coordination_archive', Path(__file__).with_name('archive.py'))
+            module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
+        except Exception:
+            module = None
+        _ARCHIVE.append(module)
+    return _ARCHIVE[0]
+
+
+# Older coordination archive folders in the project. Their records are no longer read: while one still holds a file,
+# an action that needs archived history holds until the archive migration has moved it; other work continues.
+OLDER_ARCHIVES = ('_Axis/Messages/Archive', '_Axis/Teams/Archive', '_Axis/Jobs/Archive', '_Axis/Schedules/Archive')
+
+
+def older_archive(root):
+    """The first older coordination archive folder that still holds a file (`.gitkeep` and `.DS_Store` aside), else None.
+    `_Axis/Archive/` counts for its coordination family folders and year folders. An unreadable folder, and a linked
+    subfolder (never walked), count as holding."""
+    root = Path(root); places = [root / rel for rel in OLDER_ARCHIVES]
+    try:
+        with os.scandir(root / '_Axis/Archive') as entries:
+            places += [Path(e.path) for e in sorted(entries, key=lambda e: e.name)
+                       if e.name in ('Messages', 'Teams', 'Jobs', 'Schedules') or re.fullmatch(r'[0-9]{4}', e.name)]
+    except (FileNotFoundError, NotADirectoryError): pass
+    except OSError: return '_Axis/Archive'
+    for folder in places:
+        if not os.path.lexists(folder): continue
+        if _older_holds(folder): return folder.relative_to(root).as_posix()
+    return None
+
+
+def _older_holds(folder, name=None):
+    """Whether an older archive folder holds a file (name: that file), a linked subfolder, or cannot be read."""
+    if not folder.is_dir(): return True
+    failed = []
+    for top, dirs, names in os.walk(folder, onerror=failed.append):
+        if any(os.path.islink(os.path.join(top, d)) for d in dirs): return True
+        if name is None and any(n not in ('.gitkeep', '.DS_Store') for n in names) or name in names: return True
+    return bool(failed)
+
+
+def older_may_hold(root, family, ident):
+    """Whether an older archive layout may hold the record ident: it sits in `_Axis/{family}/Archive/`,
+    `_Axis/Archive/{family}/` or `_Axis/Archive/{year}/`, or one of them (or `_Axis/Archive/`) cannot be read now."""
+    root = Path(root)
+    try: os.listdir(root / '_Axis/Archive')
+    except (FileNotFoundError, NotADirectoryError): pass
+    except OSError: return True
+    for folder in (root / '_Axis' / family / 'Archive', root / '_Axis/Archive' / family, root / '_Axis/Archive' / ident[:4]):
+        if os.path.lexists(folder) and _older_holds(folder, ident + '.md'): return True
+    return False
+
+
+def _plain_folder(folder):
+    """Every part of an archive path is a real folder, never a link."""
+    current = Path(folder.anchor)
+    for part in folder.parts[1:]:
+        current /= part
+        need(not current.is_symlink() and current.is_dir(), 'unsafe-archive', current)
+
+
 def message_paths():
     spec = importlib.util.spec_from_file_location('axis_message_paths', Path(__file__).with_name('message-paths.py'))
     module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
+    module._ARCHIVE[:] = [archive_module()]
     module.folders, module.paths = _message_scans(module)
     return module
 
@@ -948,16 +1016,13 @@ def _message_scans(module):
     ID, directory = module.ID, module.directory
 
     def folders(root, team=None, archived=True):
-        base = Path(root) / '_Axis/Messages'
-        if not base.exists(): return
-        directory(base)
-        yield base  # legacy fallback, including unresolved records left by adoption
-        for prefix in [base] + ([base / 'Archive'] if archived else []):
-            if not prefix.exists(): continue
-            directory(prefix)
-            individual = prefix / 'Individual'
+        for base in module.bases(root, archived):
+            if not os.path.lexists(base): continue
+            directory(base)
+            yield base  # flat records: an older layout, and records left by adoption
+            individual = base / 'Individual'
             if individual.exists(): yield directory(individual)
-            teams = prefix / 'Teams'
+            teams = base / 'Teams'
             if teams.exists():
                 directory(teams)
                 for path in ([teams / team] if team else sorted(teams.iterdir())):
@@ -965,18 +1030,25 @@ def _message_scans(module):
                     if ID.fullmatch(path.name): yield directory(path)
                     elif team: raise ValueError('invalid Message Team directory')
                     elif not _placeholder(path): ignore(root, path)
-            if prefix != base: yield prefix  # previous flat family archive
 
     def paths(root, team=None, archived=True):
-        seen = set(); base = Path(root) / '_Axis/Messages'
-        layout = {base: {'Individual', 'Teams', 'Archive'}, base / 'Archive': {'Individual', 'Teams'}}
+        seen = set(); twins = module.mirror(root, archived)
+        layout = {base: {'Individual', 'Teams'} for base in module.bases(root, archived)}
         for folder in folders(root, team, archived):
             for path in sorted(folder.iterdir()):
                 name = path.name
                 if name.endswith('.md') and ID.fullmatch(name[:-3]):
                     info = path.lstat()
                     if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1: raise ValueError('unsafe Message record')
-                    if path not in seen: seen.add(path); yield path
+                    if path in seen: continue
+                    seen.add(path); twin = twins(path)
+                    # Cloud placeholders in the archive folder are made local explicitly, never hydrated by a queue read.
+                    if twin is not None and getattr(info, 'st_flags', 0) & getattr(stat, 'SF_DATALESS', 0x40000000): raise ValueError('history-unavailable')
+                    # A copy an interrupted move left in the archive folder is the same record, read once; a different file is a second record.
+                    if twin is not None and twin in seen:
+                        if not module.same_file(twin, path): raise ValueError('record-collision')
+                        continue
+                    yield path
                 elif path.is_dir() and not path.is_symlink() and (ID.fullmatch(name) or name in layout.get(folder, ())): continue
                 elif not _placeholder(path): ignore(root, path)
 
@@ -1714,6 +1786,7 @@ class Store:
                 # Verify the whole parent chain before an immutable founding record exists.
                 if family != 'Messages': delegation_module().Lineage(self, result)
             return render_record(result)
+        self._archive_guard()
         try:
             options = {}
             if family == 'Messages':
@@ -1742,59 +1815,93 @@ class Store:
             return {'status': 'updated', 'id': ident, 'path': name, 'record': record}
 
     def require_history(self):
-        """Unavailable history cannot be treated as proof that work never happened."""
-        archive, external = _START.archive_root(self.io)
-        folder = self.path(archive, missing=True, kind='directory') if archive else external
-        need(folder is not None and folder.is_dir(), 'history-unavailable')
-        current = Path(folder.anchor)
-        for part in folder.parts[1:]:
-            current /= part
-            need(not current.is_symlink() and current.is_dir(), 'unsafe-archive', current)
+        """Unreachable history is never proof that work did not happen: the action that needs it holds."""
+        older = older_archive(self.root)
+        if older is not None:
+            need(False, 'history-unavailable', older + '/ holds coordination records of an earlier archive layout; finish the archive migration first (archive-migrate.py run)')
+        return self._reachable_history()
+
+    def _reachable_history(self):
+        """The archive folder when it can be read now (None without the shared lookup); else history-unavailable. A
+        missing in-project folder means nothing is archived yet, unless Git HEAD tracks files under it."""
+        module = archive_module()
+        if module is None: return None  # without the shared lookup the project is the whole history
+        try: folder, why = module.archive_root(self.root)
+        except Exception as exc: folder, why = None, type(exc).__name__
+        need(folder is not None, 'history-unavailable', why)
+        if not os.path.lexists(folder):  # a folder inside the project is created on first use
+            import subprocess
+            try: inside = module.archive_inside(self.root)
+            except Exception: inside = None
+            if inside:
+                # Git's own spelling of the folder, in any letter case or Unicode form (head_tracks).
+                try: tracked = module.head_tracks(self.root, inside)
+                except subprocess.TimeoutExpired: tracked = inside  # Git could not say: never taken as absent
+                except OSError: tracked = None  # without Git nothing records an archive folder
+                need(tracked is None, 'history-unavailable', inside + '/ is missing on disk but Git HEAD tracks files under '
+                     + str(tracked) + '/')
+            return folder
+        _plain_folder(folder)
         # Opening and scanning fail rather than interpreting inaccessible storage as empty.
         with os.scandir(folder) as entries:
             next(entries, None)
         return folder
 
-    def _archive_paths(self, family):
-        """Only record directories: canonical families and flat legacy year folders."""
-        need(family in _START.FAMILIES, 'family', family)
-        try:
-            archive, external = _START.archive_root(self.io)
-        except (OSError, _START.Fault):
-            return
-        folder = self.path(archive, missing=True, kind='directory') if archive else external
-        if folder is None or not folder.exists(): return
-        self.require_history()
-        locations = [(self.root / '_Axis' / family / 'Archive', False), (folder / family, False)]
-        with os.scandir(folder) as entries:
-            locations.extend((Path(entry.path), True) for entry in entries if re.fullmatch(r'[0-9]{4}', entry.name))
-        for location, legacy in locations:
-            if not os.path.lexists(location): continue
-            info = location.lstat()
-            need(stat.S_ISDIR(info.st_mode) and not stat.S_ISLNK(info.st_mode), 'unsafe-archive', location)
-            with os.scandir(location) as entries:
-                for entry in entries:
-                    if not entry.name.endswith('.md') or not _START.ID.fullmatch(entry.name[:-3]): continue
-                    path = Path(entry.path)
-                    info = path.lstat()
-                    need(stat.S_ISREG(info.st_mode) and info.st_nlink == 1, 'unsafe-path', path)
-                    # macOS cloud placeholders must be made local explicitly, not hydrated by a queue read.
-                    need(not getattr(info, 'st_flags', 0) & getattr(stat, 'SF_DATALESS', 0x40000000), 'history-unavailable', path)
-                    yield path, legacy
+    def _archive_guard(self):
+        """Before a record claims an identity: a reachable archive folder is plain folders all the way; an unreachable one is passed."""
+        module = archive_module()
+        if module is None: return
+        try: folder, _ = module.archive_root(self.root)
+        except Exception: return
+        if folder is not None and os.path.lexists(folder): _plain_folder(folder)
 
-    def _archive_records(self, family, exclude=()):
+    def _archive_family(self, family):
+        """The family's folder at its path in the archive folder, checked; None when unreachable or absent."""
+        module = archive_module()
+        if module is None: return None
+        try: base, _ = module.archive_root(self.root)
+        except Exception: return None
+        if base is None or not os.path.lexists(base): return None
+        self._reachable_history()
+        folder = base
+        for part in ('_Axis', family):
+            folder = folder / part
+            if not os.path.lexists(folder): return None
+            info = folder.lstat()
+            need(stat.S_ISDIR(info.st_mode) and not stat.S_ISLNK(info.st_mode), 'unsafe-archive', folder)
+        return folder
+
+    def _archive_paths(self, family):
+        """Record files of a family at their path in the archive folder (Messages: in its Individual and Team folders)."""
+        need(family in _START.FAMILIES, 'family', family)
+        folder = self._archive_family(family)
+        if folder is None: return
+        if family == 'Messages':
+            local = self.root / '_Axis/Messages'
+            for path in self._message_paths():
+                if local not in path.parents: yield path, False
+            return
+        with os.scandir(folder) as entries:
+            for entry in sorted(entries, key=lambda e: e.name):
+                if not entry.name.endswith('.md') or not _START.ID.fullmatch(entry.name[:-3]): continue
+                path = Path(entry.path)
+                info = path.lstat()
+                need(stat.S_ISREG(info.st_mode) and info.st_nlink == 1, 'unsafe-path', path)
+                # macOS cloud placeholders must be made local explicitly, not hydrated by a queue read.
+                need(not getattr(info, 'st_flags', 0) & getattr(stat, 'SF_DATALESS', 0x40000000), 'history-unavailable', path)
+                yield path, False
+
+    def _archive_records(self, family):
+        """Records of a non-Message family in the archive folder. A copy that repeats the project's file byte for byte
+        (an interrupted move) is read once; a different file under the same name is a collision."""
         found = []
-        for path, legacy in self._archive_paths(family):
-            if path in exclude: continue
-            try:
-                record = read_record(path)
-            except CoordinationError as exc:
-                if exc.code == 'unsafe-path' or not legacy: raise
-                with path.open('rb') as source:
-                    raw = source.read(8192)
-                if b'axis.coordination/' in raw: raise
+        for path, _ in self._archive_paths(family):
+            local = self.root / '_Axis' / family / path.name
+            if os.path.lexists(local):
+                need(local.read_bytes() == path.read_bytes(), 'record-collision', path.name)
                 continue
-            need(record['id'] == path.stem and (legacy or record['family'] == family), 'record-identity', path)
+            record = read_record(path)
+            need(record['id'] == path.stem and record['family'] == family, 'record-identity', path)
             found.append(record)
         return found
 
@@ -1830,11 +1937,11 @@ class Store:
     def _read_records(self, family, team=None, archived=True):
         need(family in FAMILIES, 'family', family)
         folder = self.path('_Axis/' + family, missing=True, kind='directory')
+        archive_folder = self._archive_family(family) if archived else None
         result = []
         if folder.exists():
             candidates = self._message_paths(team,archived) if family == 'Messages' else sorted(folder.iterdir())
             for path in candidates:
-                if path.name == 'Archive' and path.is_dir(): continue
                 name = path.name
                 if not (name.endswith('.md') and _START.ID.fullmatch(name[:-3])
                         or family == 'Teams' and _START.ID.fullmatch(name) and path.is_dir()):
@@ -1842,7 +1949,11 @@ class Store:
                     continue
                 if path.is_dir() and family in {'Teams','Messages'}:
                     self.path(path.relative_to(self.root).as_posix(), kind='directory'); identity(path.name)
-                    need((folder/(path.name+'.md')).is_file(), 'support-owner-missing', path.name)
+                    # A support folder whose record was archived first waits for its own move. When its record may be in an
+                    # archive folder this computer cannot read now, the folder is ignored and reported, never refused.
+                    owner = self._support_owner(family, path.name, archive_folder)
+                    if owner is None: ignore(self.root, path)
+                    else: need(owner, 'support-owner-missing', path.name)
                     continue
                 identity(path.stem)
                 # A cooperating publisher owns its timestamp claim until the
@@ -1867,28 +1978,52 @@ class Store:
                         time.sleep(0.02)
                 need(record['family'] == family and record['id'] == path.stem and record['project'] == self.project_id(), 'record-identity', path)
                 result.append(record)
-        local_message_paths = set(self._message_paths(team,archived)) if family == 'Messages' else set()
-        for record in self._archive_records(family, exclude=local_message_paths):
-            if record['family'] == family and record['project'] == self.project_id():
-                result.append(record)
+        if archived and family != 'Messages':
+            for record in self._archive_records(family):
+                if record['project'] == self.project_id(): result.append(record)
         ids = [record['id'] for record in result]
         need(len(ids) == len(set(ids)), 'record-collision', family)
         return sorted(result, key=lambda r: r['id'])
 
+    def _support_owner(self, family, ident, archive_folder):
+        """True when the record owning a support folder is in the project or the archive folder, False when neither
+        holds it, None when an archive folder that cannot be read now, or an older layout waiting for the migration,
+        may hold it."""
+        if (self.root/'_Axis'/family/(ident+'.md')).is_file(): return True
+        if archive_folder is not None and (archive_folder/(ident+'.md')).is_file(): return True
+        if older_may_hold(self.root, family, ident): return None
+        module = archive_module()
+        if module is None: return False
+        try: base, _ = module.archive_root(self.root)
+        except Exception: return None
+        if base is None: return None
+        return archive_folder is None and os.path.isfile(base/'_Axis'/family/(ident+'.md'))
+
     def read(self, family, ident):
         identity(ident); need(family in FAMILIES, 'family')
-        # Inventory exact identity locations without replaying unrelated payloads.
+        # Inventory exact identity locations, in the project and then in the archive folder, without replaying unrelated payloads.
+        local = self.root / '_Axis' / family; archived = self._archive_family(family)
         if family == 'Messages':
             paths = [folder/(ident+'.md') for folder in message_paths().folders(self.root)]
         else:
-            paths = [self.root/'_Axis'/family/(ident+'.md'), self.root/'_Axis'/family/'Archive'/(ident+'.md')]
-        paths.extend(path for path,legacy in self._archive_paths(family) if path.stem == ident)
-        matches = []
+            paths = [local/(ident+'.md')] + ([archived/(ident+'.md')] if archived is not None else [])
+        matches = []; found = []
         for path in dict.fromkeys(paths):
             if not os.path.lexists(path): continue
+            if archived is not None and archived in path.parents:
+                info = path.lstat()
+                need(stat.S_ISREG(info.st_mode) and info.st_nlink == 1, 'unsafe-path', path)
+                need(not getattr(info, 'st_flags', 0) & getattr(stat, 'SF_DATALESS', 0x40000000), 'history-unavailable', path)
+                twin = local / path.relative_to(archived)
+                if os.path.lexists(twin):
+                    # A copy an interrupted move left behind is the same record; a different file is a second one.
+                    need(twin.read_bytes() == path.read_bytes(), 'record-collision', ident)
+                    continue
             record = read_record(path)
             if record.get('family') == family and record.get('project') == self.project_id():
-                need(record['id'] == ident, 'record-identity', path); matches.append(record)
+                need(record['id'] == ident, 'record-identity', path); matches.append(record); found.append(path)
+        # Unreachable history is reported as such, never as proof that the record does not exist.
+        if not matches: self.require_history()
         need(len(matches) == 1, 'record-collision' if len(matches)>1 else 'record-missing', ident)
         return matches[0]
 
@@ -1899,9 +2034,12 @@ class Store:
             family = Path(reference).parent.name
             need(Path(reference).parent.as_posix() == '_Axis/' + family and family in _START.FAMILIES, 'authority-missing', reference)
             self.require_history()
-            candidates = [p for p, _ in self._archive_paths(family) if p.name == Path(reference).name]
-            need(len(candidates) == 1, 'authority-missing-or-ambiguous', reference)
-            path = candidates[0]
+            module = archive_module()
+            found = module.resolve(self.root, reference) if module is not None else None
+            need(found is not None and found.path is not None, 'authority-missing-or-ambiguous', reference)
+            path = Path(found.path); info = path.lstat()
+            need(stat.S_ISREG(info.st_mode) and info.st_nlink == 1, 'unsafe-path', reference)
+            need(not getattr(info, 'st_flags', 0) & getattr(stat, 'SF_DATALESS', 0x40000000), 'history-unavailable', reference)
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
         try: return _START.read_fd(fd, reference, MAX_RECORD)
         finally: os.close(fd)
@@ -3484,7 +3622,7 @@ class Store:
             if self.read('Teams',team).get('resource_allocation'):result = allocation_module().settlement(self,team,integrated)
             else:result=self._message_archive_module().close_legacy(self,team,integrated)
         try: result['messages'] = self.archive_team_messages(team)
-        except (ValueError,CoordinationError) as exc: result['archive_hold'] = str(exc)
+        except (ValueError,CoordinationError,OSError) as exc: result['archive_hold'] = str(exc)
         return result
 
     @staticmethod
@@ -3493,12 +3631,15 @@ class Store:
         module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module);return module
 
     def archive_team_messages(self, team):
+        """Move a settled Team's Messages to the same paths in the archive folder."""
         identity(team);module=self._message_archive_module()
-        prepared=module.prepare(self,team)
-        with self.locked(team=team): result=module.archive(self,team,prepared)
-        if result['status']=='archived' and prepared['tree'] is not None:
-            need(module.tree(self.root/result['path'])==prepared['tree'],'archive-content-changed')
-        return result
+        with self.locked(team=team): return module.archive(self,team)
+
+    def archive_settled(self, level=None):
+        """Main's archiving round for coordination: closed Messages on closing, then each settled Team with its Jobs by age."""
+        messages = self.archive_closed_messages()
+        with self.locked(): records = self._message_archive_module().records(self, level)
+        return {'messages': messages, 'records': records}
 
     def archive_closed_messages(self):
         self.require_main();results=[];module=self._message_archive_module()
@@ -3569,8 +3710,10 @@ class Store:
             return family + '/' + ident + '.md'
         matches = []
         self.require_history()
-        for path, _legacy in self._archive_paths(family):
-            if path.stem != ident: continue
+        archived = self._archive_family(family)
+        if family == 'Messages': candidates = [path for path, _ in self._archive_paths(family) if path.stem == ident]
+        else: candidates = [archived / (ident + '.md')] if archived is not None and os.path.lexists(archived / (ident + '.md')) else []
+        for path in candidates:
             try:
                 record = read_record(path)
             except CoordinationError:
@@ -3624,7 +3767,7 @@ class Store:
                     lines.append(row); byte_count += size; shown += 1
                 lines.extend(['', 'shown-count: ' + str(shown), 'total-count: ' + str(len(rows))])
                 if shown < len(rows):
-                    lines.extend(['', 'Showing ' + str(shown) + ' of ' + str(len(rows)) + ' records. Complete details remain in ' + family + '/ and the configured Archive.'])
+                    lines.extend(['', 'Showing ' + str(shown) + ' of ' + str(len(rows)) + ' records. Complete details remain in ' + family + '/ and the archive folder.'])
                 if family == 'Messages':
                     lines.extend(['', 'Main obligations and uncertain classifications appear first; peer pending/history remains canonical. Counts are cached hints, never authority. Recorded does not mean approved.', ''])
                 text = '\n'.join(lines) + '\n'; name = '_Axis/' + index + '.md'; old = self.io.read(name, optional=True)
@@ -3639,6 +3782,7 @@ def main(argv=None):
     parser.add_argument('--session')
     sub = parser.add_subparsers(dest='command', required=True)
     for name in ('initialize', 'identity', 'check', 'indexes', 'pending', 'main-pending', 'placement-status', 'deactivate', 'archive-closed-messages'): sub.add_parser(name)
+    settled = sub.add_parser('archive-settled'); settled.add_argument('--level', choices=['Never', 'Default', 'Aggressive'])
     activation = sub.add_parser('activate')
     activation.add_argument('--single-writer', action='store_true')
     activation.add_argument('--previous-placement-inactive', action='store_true')
@@ -3657,6 +3801,7 @@ def main(argv=None):
         elif args.command == 'deactivate': result = store.deactivate()
         elif args.command == 'placement-status': result = store.placement_status()
         elif args.command == 'archive-closed-messages':result=store.archive_closed_messages()
+        elif args.command == 'archive-settled':result=store.archive_settled(args.level)
         elif args.command == 'identity': result = {'project': store.project_id()}
         elif args.command == 'check': result = store.check()
         elif args.command == 'indexes': result = store.rebuild_indexes()

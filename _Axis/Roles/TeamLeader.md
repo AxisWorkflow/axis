@@ -140,7 +140,7 @@ The Principles, the Rules that bind every agent, and the Directives whose bodies
 - Confirm with User before loading any file over 1 MB into context.
 - Shell recipes assume a POSIX shell; on Windows that means WSL or Git Bash.
 - All paths are relative to the project root (the entry-point files' folder).
-- Durable paths use `/`; local paths and bindings are not portable truth.
+- Durable paths use `/`; outside Settings, local paths are not portable truth.
 - Prioritize human readability; mimic existing formatting in Core Files.
 <!-- END GENERATED: _Axis/RULES.md > all-agents -->
 
@@ -154,5 +154,5 @@ The Principles, the Rules that bind every agent, and the Directives whose bodies
 - **Testing Calibration:** A verification test fails to pass.
 <!-- END GENERATED: _Axis/Resources/Default-Directives.md > triggers: Ask Questions|Verify Completion|Lazy-Load Context|Fault Tolerance|Maintain Valid Links|Accept the Decision Promised|Testing Calibration -->
 
-read-token: e785c469dfc050b1
+read-token: 258f20b7a1fcd9e3
 <!-- axis:role-text:end -->

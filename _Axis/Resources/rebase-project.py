@@ -115,7 +115,7 @@ def git_config(root):
     return tips
 
 
-def git_plan(root,cutoff,held_ids):
+def git_plan(root,cutoff,held_ids,archive=None):
     tips=git_config(root); need(tips,'unborn repository; use the manual Git inventory')
     threshold=graph.cutoff(cutoff);history={}
     for row in graph.git(root,'rev-list','--timestamp','--parents','--topo-order','--all').decode().splitlines():
@@ -133,7 +133,7 @@ def git_plan(root,cutoff,held_ids):
                 and p[:-len('_Axis/MANIFEST.md')]+'AGENTS.md' in listing]
         for p,(mode,typ,blob) in listing.items():
             if mode not in (b'100644',b'100755') or any(p.startswith(prefix) for prefix in nested):continue
-            if typ!=b'blob' or not records.safe_name(p):continue
+            if typ!=b'blob' or not records.safe_name(p) or records.in_folder(p,archive):continue
             if blob not in cache:cache[blob]=graph.git(root,'cat-file','blob',blob)
             if b'\0' not in cache[blob]:docs[p]=cache[blob]
         revisions[oid]=(listing,docs)
@@ -141,8 +141,6 @@ def git_plan(root,cutoff,held_ids):
         initial=set(persisted); plans={}
         for oid,(listing,docs) in revisions.items():
             holdpaths=[p for p in docs if records.identity(p) in persisted]
-            local_holds=json.loads(docs.get('_Axis/Archive-Holds.json',b'{"holds":[]}'))['holds']
-            holdpaths.extend(h['path'] for h in local_holds)
             edits,_=records.project(docs,cutoff,holdpaths)
             for p,data in docs.items():
                 if records.family(p) and records.identity(p) and p not in edits:persisted.add(records.identity(p))
@@ -186,16 +184,17 @@ def backup_scope(root, choice, files, git):
 
 def make_plan(root,cutoff,backup=None):
     records.date(cutoff)
-    files=records.read_files(root)
-    holds=json.loads(files.get('_Axis/Archive-Holds.json',b'{"schema":1,"holds":[]}'))
-    need(holds['schema']==1 and isinstance(holds['holds'],list),'invalid holds')
-    held=[h['path'] for h in holds['holds']]
-    need(all(isinstance(h,str) and records.safe_name(h) for h in held),'invalid hold path')
-    edits,reasons=records.project(files,cutoff,held)
+    older=records.older_layout(root)
+    need(not older,older)
+    # The archive folder is never read, selected or changed; one outside the project is never walked.
+    archive=records.archive_folder(root)
+    files=records.read_files(root,archive)
+    held=[]
+    edits,reasons=records.project(files,cutoff,held,archive)
     pinned={records.identity(p) for p in files if records.family(p) and p not in edits}
     gp=None
     if os.path.lexists(root/'.git'):
-        gp,pinned=git_plan(root,cutoff,pinned)
+        gp,pinned=git_plan(root,cutoff,pinned,archive)
         if gp['will_change']:
             # Resolve signatures, tag types, old-only tips and every per-commit tree before consent.
             with tempfile.TemporaryDirectory(prefix='axis-preview-git-') as directory:
@@ -208,7 +207,7 @@ def make_plan(root,cutoff,backup=None):
                 new_objects=set(graph.git(scratch/'verified.git','rev-list','--objects','--all','--no-object-names').split())
                 lost_objects=old_objects-new_objects
         held.extend(p for p in files if records.identity(p) in pinned and records.identity(p))
-        edits,reasons=records.project(files,cutoff,held)
+        edits,reasons=records.project(files,cutoff,held,archive)
         if gp['will_change']:
             for name,data in files.items():
                 retained=edits.get(name,data)
@@ -238,7 +237,7 @@ def make_plan(root,cutoff,backup=None):
     return {'schema':1,'counts_by_family':totals,'project':digest(ordinary(project,root).read_bytes()),'root':str(root),'cutoff':cutoff,'files':rows,
             'prior_receipt':existing(ordinary(root/RECEIPT,root,True)),
             'prior_receipt_mode':stat.S_IMODE((root/RECEIPT).stat().st_mode) if (root/RECEIPT).exists() else None,
-            'holds':reasons,'hold_state':digest(encode(holds)),'git':gp,
+            'holds':reasons,'archive':archive,'git':gp,
             'backup':backup_scope(root,backup,rows,gp)}
 
 

@@ -199,24 +199,73 @@ def inventory(root, journal=None, guard=lambda:None):
     return {'roots':present,'files':files,'directories':directories,'counts':counts,'residual':residual}
 
 
-def identity_available(root, value):
-    """Use the shipped full collision domain, including Agents and cold IDs.
+def installed(root, name):
+    """An installed Axis helper module, or None when it cannot load (the caller then works with the project alone)."""
+    try:
+        spec=importlib.util.spec_from_file_location('axis_adoption_'+name.replace('-','_'),root/'_Axis/Resources'/(name+'.py'))
+        module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module);return module
+    except Exception:
+        return None
 
-    This only inspects record names/catalog metadata. An unavailable archive or
-    malformed domain is uncertainty, never permission to reuse an identity.
+
+def identity_available(root, value):
+    """Use the shipped collision domain and the archive folder through the shared lookup.
+
+    This only inspects record names. Older archive layouts not yet moved by the archive
+    migration, an unreachable archive folder or a malformed domain are uncertainty, never
+    permission to reuse an identity.
     """
     startup=None
     try:
+        # A helper that cannot load leaves the older layouts or the archive folder unread: uncertainty, so no reuse.
+        migrate=installed(root,'archive-migrate');archive=installed(root,'archive')
+        if migrate is None or archive is None:return False
+        if migrate.older_copy(root,value+'.md'):return False
+        folder,_=archive.archive_root(root)
+        if folder is None or archive.resolve(root,'_Axis/Logs/'+value+'.md') is not None:return False
+        if folder.is_dir() and any(folder.glob('_Memos/'+value+' - *.md')):return False
         spec=importlib.util.spec_from_file_location('axis_adoption_identity',root/'_Axis/Resources/startup-state.py')
         module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
         startup=module.Startup(root)
-        relative,external=module.archive_root(startup)
-        if relative is None and external is None:return False
+        # The shipped start-up helper's own reading of the archive folder, as before this release.
+        reader=getattr(module,'archive_root',None)
+        if reader is not None and reader(startup)==(None,None):return False
         return not startup.collision(value)
     except Exception:
         return False
     finally:
         if startup is not None:startup.close()
+
+
+def team_record(root, team):
+    """The one Team record of TEAM, or None when there is none or more than one. Places: the project, the older
+    _Axis/Teams/Archive/ and _Axis/Archive/Teams/, and the archive folder when archive.py loads and reaches it."""
+    name=team+'.md';places=[root/'_Axis/Teams'/name,root/'_Axis/Teams/Archive'/name,root/'_Axis/Archive/Teams'/name]
+    archive=installed(root,'archive')
+    folder=archive.archive_root(root)[0] if archive is not None else None
+    if folder is not None:places.append(Path(folder)/'_Axis/Teams'/name)
+    found={}
+    for q in places:
+        if q.is_file() and not q.is_symlink():
+            info=q.stat();found.setdefault((info.st_dev,info.st_ino),q)
+    return next(iter(found.values())) if len(found)==1 else None
+
+
+WRITE_ONCE = {'Logs','Snapshots','CX','Audit','Reviews','Status','Supervision','Teams','Messages','Jobs'}
+
+
+def write_once(name, text):
+    """The commit check's write-once rule, read from the current text."""
+    parts=name.split('/')
+    if parts[0]!='_Axis' or len(parts)<3:return False
+    if parts[1]=='Archive' or 'Archive' in parts[2:-1]:return True
+    if parts[1] in WRITE_ONCE:return parts[1] not in ('Teams','Jobs') or len(parts)==3
+    if parts[1] in ('Tasks','Followups','Reminders') and len(parts)==3:
+        key='status' if parts[1]=='Tasks' else 'outcome'
+        found=re.search(r'^'+key+r':[ \t]*(.*)$',text,re.M)
+        value=found[1].strip().strip('*').strip() if found else ''
+        return value.casefold() in ('completed','cancelled') if parts[1]=='Tasks' else value not in ('','N/A')
+    return False
 
 
 def candidate_moves(root, scan):
@@ -226,10 +275,8 @@ def candidate_moves(root, scan):
         parts=name.split('/');p=Path(name)
         if info['links']!=1 or info['bytes']>MAX_TEXT:continue
         target=None
-        # A known old family archive has an unambiguous target convention.
-        if len(parts)==4 and parts[:2]==['_Axis','Archive'] and parts[2] in FAMILIES and valid_id(p.stem):
-            target='_Axis/'+parts[2]+'/Archive/'+parts[3]
-        message_location=parts[0]=='_Axis' and (parts[1]=='Messages' or len(parts)>3 and parts[1:3]==['Archive','Messages'])
+        # Older archive layouts are the archive migration's, at the first start; they are never repair inputs here.
+        message_location=parts[0]=='_Axis' and parts[1]=='Messages' and 'Archive' not in parts[2:-1]
         if message_location and p.suffix=='.md':
             try:
                 raw=(root/name).read_text()
@@ -249,13 +296,11 @@ def candidate_moves(root, scan):
                 team=value.get('team')
                 if team is not None:
                     if not valid_id(team):raise ValueError('team')
-                    team_owners=[root/'_Axis/Teams'/(team+'.md'),root/'_Axis/Teams/Archive'/(team+'.md'),root/'_Axis/Archive/Teams'/(team+'.md')]
-                    team_owners=[q for q in team_owners if q.is_file() and not q.is_symlink()]
-                    if len(team_owners)!=1:raise ValueError('Team ownership unavailable')
-                    _,owner=module.decode(team_owners[0].read_text())
+                    owner_path=team_record(root,team)
+                    if owner_path is None:raise ValueError('Team ownership unavailable')
+                    _,owner=module.decode(owner_path.read_text())
                     if owner.get('family')!='Teams' or owner.get('id')!=team or owner.get('project')!=value['project']:raise ValueError('Team ownership conflict')
-                archived='Archive/' if parts[1]=='Archive' or parts[2:3]==['Archive'] else ''
-                target='_Axis/Messages/'+archived+('Teams/'+team if team else 'Individual')+'/'+record_id+'.md'
+                target='_Axis/Messages/'+('Teams/'+team if team else 'Individual')+'/'+record_id+'.md'
                 owners.setdefault(record_id,[]).append((name,target))
             except (OSError,ValueError,StopIteration,TypeError,AttributeError):
                 if len(parts)==3 or parts[-2] in {'Individual','Messages'} or len(parts)>3 and parts[-3]=='Teams':residual.append({'path':name,'reason':'unrecognized Message identity/ownership; left in legacy location'})
@@ -364,7 +409,9 @@ def prepare(root, scan, journal, guard):
                 changed=text
                 if rewrite_links(name,text,moves)!=text:residual.append({'path':name,'reason':'sealed historical links retained; compatibility lookup supplies moved record identity'})
             else:
-                changed=rewrite_links(name,text,moves)
+                # A write-once record is never edited to fix a link: the link report and the lookup cover it.
+                changed=text if write_once(name,text) else rewrite_links(name,text,moves)
+                if changed==text and rewrite_links(name,text,moves)!=text:residual.append({'path':name,'reason':'write-once record keeps its links; the link report and the lookup cover them'})
                 path=Path(name)
                 if path.parent.as_posix()=='_Axis/Tasks' and valid_id(path.stem) and re.match(r'^# Task: [^\n]+\n',text) and re.search(r'^status: (Active|Blocked|Completed|Cancelled)$',text,re.M) and not re.search(r'^created:',text,re.M):
                     changed=changed.replace('\nstatus:', '\ncreated: '+path.stem+'\nstatus:',1)

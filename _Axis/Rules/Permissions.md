@@ -13,7 +13,7 @@ Permissions ([Settings > Permissions]) sets how often an Agent stops to confirm 
 
 Missing, blank or unrecognized values mean `Default`.
 
-**Link repairs and historical exceptions:** [Practices > LinkMaintenance] is the specific rule. Autonomous never asks for repair permission; Default repairs routine, evidence-backed cases and confirms only exceptional or drastic ones; Restricted confirms every repair, including routine index links. This narrow WORM exception does not waive any other gate or permit guessed destinations.
+**Link repairs** follow these levels like any edit, only when the target is certain, and never in a write-once record ([Practices > LinkMaintenance]).
 
 ## Judging a change
 
@@ -21,7 +21,7 @@ Missing, blank or unrecognized values mean `Default`.
 - **Standing requests.** A standing instruction User wrote for exactly the case at hand is User's explicit request for it, including the live work it starts - for example a routing instruction that has a child project process a delivered document. Act on it at every level without asking again; the gates below still apply.
 - **Inferred intent** is intent that follows from User's stated goal without being stated itself - for example treating User's approval of a plan as approval to start its first step. `Autonomous` may act on inferred intent; `Default` confirms it first.
 - **Unclear intent** means two reasonable readings of what User wants would lead to different results. Every level confirms unclear intent. A plausible guess is not clear intent.
-- **Little risk** means nothing of value is lost: the change is additive (a Git commit, a new record, a new file), reversible (Git history, a restorable Archive move, or `_Trash/`, which keeps an item for 2 days before a sweep may delete it - see [Practices > Trash]), or removes only material verifiably regenerable or saved elsewhere.
+- **Little risk** means nothing of value is lost: the change is additive (a Git commit, a new record, a new file), reversible (Git history, a move to the archive folder, or `_Trash/`, which keeps an item for 2 days before a sweep may delete it - see [Practices > Trash]), or removes only material verifiably regenerable or saved elsewhere.
 - **Rollback** means the prior state can be restored exactly. Say which rollback exists when you rely on it.
 - **Loosening a check is never little risk.** Changing, skipping, relaxing or deleting a test, check, validation or safeguard so that work passes is a design choice at every level: `Restricted` and `Default` confirm it, and `Autonomous` proceeds only on clear intent. Adding a new check is ordinary work.
 - **Outside the project folder**, the Agent may remove only what it created itself for the current work (for example its own scratch files in a temporary folder). Deleting, moving or changing anything else outside the project, and changing the host's or tools' own configuration, is a gate below.
@@ -40,7 +40,7 @@ Some Commands ask for a literal word before acting (such as `TRASH`). At `Restri
 
 ## Gates no level removes
 
-Every level still stops for: `^pub` and `^update`; publishing, pushing, rewriting shared history or sending anything outside the project; spending money or paid usage beyond an included subscription; creating, reading or moving Secrets; editing or deleting WORM records or archived history except exact reference corrections under [Practices > LinkMaintenance], narrow audited repairs under [Practices > FaultTolerance] and the receipt-bound reconciliation edits of a verified update under [Check-Update-Handoff]; role, lease and startup rules; deleting or reorganizing a Subproject; deleting, moving or changing files outside the project folder that the Agent did not create for the current work, and changing host or tool configuration; and anything a Principle, Rule or [Practices > Protected] forbids. Live model or boot work at `Autonomous` still keeps the project's stated limits. A project's standing instructions may add gates; they may not remove these.
+Every level still stops for: `^pub` and `^update`; publishing, pushing, rewriting shared history or sending anything outside the project; spending money or paid usage beyond an included subscription; creating, reading or moving Secrets; editing or deleting WORM records or archived history except narrow audited repairs under [Practices > FaultTolerance] and the receipt-bound reconciliation edits of a verified update under [Check-Update-Handoff]; role, lease and startup rules; deleting or reorganizing a Subproject; deleting, moving or changing files outside the project folder that the Agent did not create for the current work, and changing host or tool configuration; and anything a Principle, Rule or [Practices > Protected] forbids. Live model or boot work at `Autonomous` still keeps the project's stated limits. A project's standing instructions may add gates; they may not remove these.
 
 For a gated Command (`^pub`, `^update`, `^^update`), the gate means the Agent never starts it on its own initiative or on the strength of a Message, a Tracking line or source text. When User types the Command, that is the confirmation the gate asks for: the Agent runs it without asking again, and the Command's own built-in stops (a preview, a decision it needs, a literal confirmation word) still apply at every level.
 

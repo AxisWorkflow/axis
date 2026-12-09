@@ -57,8 +57,6 @@ The lifetime decides whether a Flag is committed: per-project state is committed
 
 `coordination-placement.json` and `scheduler-binding.json` are machine/session JSON bindings owned by [Practices > Coordination] and [Practices > Scheduling]. They are ignored by Git and validated by their owning schema, never the ordinary two-line Flag reader. They cannot travel as authority; missing or invalid binding holds the affected operation.
 
-`cold-storage-location` is a machine-local JSON binding owned by [Practices > Archiving], excluded from the ordinary two-line reader. It binds a logical name to an existing external directory and records verified-local/verified-remote durability; it grants no new destination or provider authority. It is Git-ignored and never travels as a host path in tracked catalogs.
-
 ## Reading Flags
 
 Every Flag consumer follows this rule; file existence alone never means a Flag is set:

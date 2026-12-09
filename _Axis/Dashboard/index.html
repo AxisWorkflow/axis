@@ -419,9 +419,9 @@ async function listDir(url){
 }
 const MEMOS = "../../_Memos/";
 function reviewKey(path){ const f = path.split("/").pop(); return /^\d{4}-\d\d-\d\d - /.test(f) ? f.slice(0,10).replace(/-/g, ".") + f.slice(10) : f; }
-async function listReviews(){                     // Review memos (2.08) live and archived, plus legacy Reviews/ and pre-2.01 Status/; newest first, as paths
+async function listReviews(){                     // live Review memos (2.08), plus legacy Reviews/ and pre-2.01 Status/; newest first, as paths
   const out = []; let ok = false, err = null;
-  for (const d of [MEMOS, MEMOS + "Archive/", DIRS.Reviews, "../Status/"]) {
+  for (const d of [MEMOS, DIRS.Reviews, "../Status/"]) {
     try { for (const f of await listDir(d)) if (!d.startsWith(MEMOS) || f.includes(" - Review - ")) out.push(d + f); ok = true; }
     catch(e){ if (!e || e.status !== 404) err = e; }
   }
@@ -559,7 +559,7 @@ function parseTasks(md){                           // shared by the Tasks card a
     const lines = chunk.split("\n");
     const get = f => (chunk.match(new RegExp("^"+f+":[ \\t]*(.+)$","m")) || [,""])[1].trim();
     const body = lines.slice(1).map(l => l.trim()).filter(l => l && !/^(label|status|created|updated|completed|cancelled|delivers|initiative):/.test(l) && !l.includes("[Details"));
-    const dm = chunk.match(/\[Details\.\.\.\]\(\.\.\/_Axis\/((?:Tasks|Archive\/Tasks)\/[^)]+)\)/);   // the index is in _Instructions/
+    const dm = chunk.match(/\[Details\.\.\.\]\(\.\.\/_Axis\/(Tasks\/[^)]+)\)/);   // the index is in _Instructions/
     return { name: lines[0].trim(), label: get("label"), status: get("status"), updated: get("updated"), delivers: get("delivers"), initiative: get("initiative"),
              desc: body[0] || "", details: dm ? "../" + dm[1] : null };
   }).filter(t => t.status && !t.status.includes("{{"));

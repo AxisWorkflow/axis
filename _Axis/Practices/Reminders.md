@@ -5,7 +5,7 @@ A Reminder says **when to surface** information. A Task is work Agent owns; a Fo
 
 ## Record Contract
 
-Open records live in `_Axis/Reminders/{created timestamp}.md`; terminal records normally archive into `_Axis/Reminders/Archive/{same timestamp}.md`. The creation timestamp is stable identity even when due time changes.
+Open records live in `_Axis/Reminders/{created timestamp}.md`; terminal records move to the archive folder at the same path ([Practices > Archiving]). The creation timestamp is stable identity even when due time changes.
 
 ```
 Reminder: Renew the domain registration
@@ -25,7 +25,7 @@ At or after the due time, remind User that the domain renewal is pending.
 - `created:` equals the filename stem. `updated:` is an exact UTC timestamp, initially equals `created:`, and advances on every material edit.
 - `due-at:` is an exact UTC Axis timestamp. `timezone:` is `UTC` or the IANA zone used for display and local-language interpretation.
 - `target:` is one existing project-root-relative path or `N/A`. A path uses forward slashes, is never absolute or home-relative, contains no `..` component, and never points inside `_Axis/Secrets/` or `_X/`; the target string is portable project metadata and may be committed.
-- `reopens:` is `N/A` or the exact ID of one archived Reminder.
+- `reopens:` is `N/A` or the exact ID of one terminal Reminder.
 - `outcome:` is `N/A` while open and exactly `acknowledged`, `completed`, or `cancelled` when terminal.
 - The short body is standalone: it tells a human what will be surfaced and why. It contains no scheduler, channel, host, credential, external binding, or command authorization.
 - Open records are mutable. Terminal records are archived and WORM.
@@ -40,16 +40,14 @@ Due state is the lexical comparison of valid UTC Axis timestamps after obtaining
 
 ## Lifecycle
 
-The archive destination is intentionally created on demand. Before the first terminal move, create `_Axis/Reminders/Archive/` if it is absent, then verify it is an ordinary directory inside `_Axis/Reminders/`. A symlink, non-directory collision, or destination collision is an unsafe-path failure: preserve the live Reminder and stop rather than guessing. At Archiving Never, retain terminal fields in the live location. New local archives do not depend on the legacy external root.
-
 - **Add:** deduplicate by target, meaning, and materially equal due time; mint the ID per [Practices > Timestamps]; write, read back, and Log.
 - **Reschedule/snooze:** keep identity; change `due-at`, advance `updated`, verify, and Log.
-- **Acknowledge:** set `outcome: acknowledged`, advance `updated`, archive unchanged after the final write, verify, and Log.
-- **Complete:** apply the substantive result to its target first; set `completed`, advance, archive, verify, and Log.
-- **Cancel:** add a short reason to the body; set `cancelled`, advance, archive, verify, and Log.
-- **Reopen:** mint a new Reminder whose `reopens:` points to the old archived ID. Never edit archived history.
+- **Acknowledge:** set `outcome: acknowledged`, advance `updated`, archive it unchanged with `python3 _Axis/Resources/archive.py --root . move --path {path}` after the final write, and Log.
+- **Complete:** apply the substantive result to its target first; set `completed`, advance, archive, and Log.
+- **Cancel:** add a short reason to the body; set `cancelled`, advance, archive, and Log.
+- **Reopen:** mint a new Reminder whose `reopens:` points to the old ID. Never edit a terminal Reminder.
 
-When an Axis operation deterministically completes or cancels an exact target, close every open Reminder pointing exactly to it in the same logical operation. `^fix refresh` may finish a crash-left closure. If a target moves to one uniquely identifiable archive path, retarget and surface it for review; if missing or ambiguous, keep the Reminder open and unhealthy rather than guessing.
+When an Axis operation deterministically completes or cancels an exact target, close every open Reminder pointing exactly to it in the same logical operation. `^fix refresh` may finish a crash-left closure. If a target is archived, find it by the lookup ([Practices > References] > Finding a file), retarget and surface it for review; if not found, keep the Reminder open and unhealthy rather than guessing.
 
 A Follow-Up date never auto-creates a Reminder. Create a paired Reminder only when User asks for exact-time surfacing; then its `target:` points to the Follow-Up, its local date agrees with the Follow-Up's `due:` or that field is `N/A`, and the body does not duplicate the ask.
 
@@ -69,4 +67,4 @@ Main Agent alone writes `_Axis/Flags/reminder-check`, which makes per-session de
 
 Auxiliary Agents may read due metadata and deduplicate in their conversation, but never create, clear, rewrite, or advance `reminder-check`, even when it names another session. Main Agent alone mutates Reminders. Subagents return candidates to Main; Auxiliary Agents use Messages.
 
-Storage policy: [Settings > Archiving] = Never suppresses archival moves, including overflow and terminal self-archiving. Preserve terminal fields and report pending placement; never reopen closed work. Otherwise new moves use this family’s local `Archive/`. Legacy Archive Location remains a lookup source only.
+At Archiving Never a terminal Reminder stays where it is; never reopen closed work.

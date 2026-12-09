@@ -29,13 +29,13 @@
 	- each draft: the file it replaces, its size before and after, what changed;
 	- what the drafts keep, and what they leave out;
 	- what adopting them does not decide: every point a draft had to settle that stays User's;
-	- what a restart must keep: the keep-list from the machinery digest and `_Axis/Archive-Holds.json`;
+	- what a restart must keep: the files the machinery digest says programs, tests, schedules or releases read;
 	- the ways to adopt, each with its work and risk, and the recommendation.
 
 8. Challenge. Agents that wrote none of the drafts review the drafts and the account against the digests and User's words: lost, stale, unusable, heavier than its job, wrong ([Practices > Renewal > One agent or a Team]). Where no second agent can start, run the challenge as a separate pass after re-reading the digests, and say in the account that it was not independent. Apply what holds up; record in the account each change applied and each not applied, with its reason; keep dissent.
 
 9. User's inspection. Write the Memo ([Practices > Maintenance > The report]): one decision on adopting the drafts, with the ways from the account and the recommendation; for restart, one on the rule by which old records leave; and one for each point that adopting does not decide. Point User to `drafts/` and `account.md`. Answer questions; revise a draft on request and say what changed.
 
-10. Install what User approved. Take the checkpoint ([Practices > Maintenance] rule 2). First secure what the keep-list says must stay byte for byte. Re-read each live file; if it changed after the digests were made, carry the change into its draft and show it. Replace each approved file; `GUIDANCE.md` only with its exact approved text. Close or re-point open Tasks the drafts drop, under [Practices > Tasks]. For restart, run `^archive` with the rule User approved. Run the project's own checks, if it has any.
+10. Install what User approved. Take the checkpoint ([Practices > Maintenance] rule 2). Leave in place, byte for byte, every file the machinery digest names. Re-read each live file; if it changed after the digests were made, carry the change into its draft and show it. Replace each approved file; `GUIDANCE.md` only with its exact approved text. Close or re-point open Tasks the drafts drop, under [Practices > Tasks]. For restart, run `^archive` with the rule User approved. Run the project's own checks, if it has any.
 
 11. Write the account's final section and report in one Log ([Practices > Maintenance > The report]): the depth, the files replaced, sizes before and after, what was kept, the decisions still open (also added to the Plan's list of what waits for User), the checkpoint that undoes the change, and the run folder. STOP.

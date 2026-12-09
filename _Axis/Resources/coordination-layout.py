@@ -7,7 +7,7 @@ FAMILIES=('Submissions','Messages','Teams','Jobs','Schedules')
 def empty_messages(folder):
     # Only the shipped structural skeleton is an empty family. Never ignore
     # unknown folders or records while constructing a zero-count index.
-    allowed={'Individual','Teams','Archive','Archive/Individual','Archive/Teams'}
+    allowed={'Individual','Teams'}
     for p in folder.rglob('*'):
         rel=p.relative_to(folder).as_posix()
         if p.is_symlink():return False

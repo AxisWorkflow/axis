@@ -442,6 +442,24 @@ def sync_directives():
     if dst.read_text()!=new:raise OSError('directive sync readback')
     return [n for n,_ in add]
 
+def archive_module():
+    """The shared lookup (archive.py), or None when it cannot load: the caller then uses the project alone."""
+    try:
+        import importlib.util as iu;spec=iu.spec_from_file_location('axis_archive',R/'archive.py')
+        module=iu.module_from_spec(spec);spec.loader.exec_module(module);return module
+    except Exception:return None
+
+def archive_migration_pending():
+    """True when archive-migrate.py exists and its pending(root) gives a reason: an older archive layout waits for the
+    migration. Stat checks only; any error means no item."""
+    helper=R/'archive-migrate.py'
+    if not helper.is_file():return False
+    try:
+        import importlib.util as iu;spec=iu.spec_from_file_location('axis_archive_migrate',helper)
+        module=iu.module_from_spec(spec);spec.loader.exec_module(module);reason=module.pending(root)
+    except Exception:return False
+    return isinstance(reason,str) and bool(reason.strip())
+
 def instructions_unsorted():
     """User text in the Guidance with no "For every agent" heading, and no sorting Follow-Up raised before."""
     f=root/'_Instructions/GUIDANCE.md'
@@ -458,14 +476,19 @@ def instructions_unsorted():
     head=next((h for h in ('\n## Your guidance','\n## Your instructions') if h in text),None)
     body=text.split(head,1)[1] if head else '\n'.join(text.split('\n')[2:])
     if not [x for x in body.split('\n')[1:] if x.strip() and not re.fullmatch(r'\*\(Empty[^\n]*\)\*',x.strip())]:return False
-    for folder in (root/'_Axis/Followups',root/'_Axis/Followups/Archive',root/'_Axis/Archive/Followups'):
-        for q in (folder.glob('*.md') if folder.is_dir() and not folder.is_symlink() else []):
-            try:
-                with open(q,encoding='utf-8',errors='replace') as h:
-                    # The subject before the Guidance had its name counts too.
-                    first=h.readline()
-                    if 'Sort your Guidance' in first or 'Sort your Instructions' in first:return False
-            except OSError:continue
+    # Live and archived Follow-Ups (the archive folder when reachable; the project alone otherwise).
+    module=archive_module();found=None
+    try:found=[Path(x.path) for x in module.iter_files(root,'_Axis/Followups','*.md',recursive=True)] if module else None
+    except Exception:found=None
+    if found is None:
+        folder=root/'_Axis/Followups';found=sorted(folder.glob('*.md')) if folder.is_dir() and not folder.is_symlink() else []
+    for q in found:
+        try:
+            with open(q,encoding='utf-8',errors='replace') as h:
+                # The subject before the Guidance had its name counts too.
+                first=h.readline()
+                if 'Sort your Guidance' in first or 'Sort your Instructions' in first:return False
+        except OSError:continue
     return True
 
 def move_wiki():
@@ -557,41 +580,45 @@ def memo_subject(text):
 
 def migrate_memos():
     # Memos (2.08): every project has a root _Memos/ folder, and a Review is a memo. The first startup on this version
-    # creates the folder and moves each live report from _Axis/Reviews/ (and the pre-2.01 _Axis/Status/) into
-    # _Memos/Archive/ as "YYYY-MM-DD - Review - {topic}.md", contents unchanged; the emptied folders are removed.
+    # creates the folder and moves each live report from _Axis/Reviews/ (and the pre-2.01 _Axis/Status/) into the
+    # archive folder at _Memos/ as "YYYY-MM-DD - Review - {topic}.md", contents unchanged; the emptied folders are
+    # removed. When the archive folder is not reachable, the reports wait in place for a later start.
     notes,done=[],[]
     names=os.listdir(root)
     if '_Memos' not in names:
         if any(n.casefold()=='_memos' for n in names):return ['The project root has a folder named like _Memos/ in different letter case, so Axis did not create _Memos/. Rename it to _Memos/ to use it for memos.'],None
         (root/'_Memos').mkdir();(root/'_Memos/.gitkeep').write_text('');done.append('created _Memos/')
     elif (root/'_Memos').is_symlink() or not (root/'_Memos').is_dir():return ['The project root has a _Memos entry that is not a plain folder, so Axis cannot keep memos there.'],None
-    zone=memo_zone();moved=0
+    zone=memo_zone();moved=0;waiting=0;module=None;where=None
     for fam in ('Reviews','Status'):
         d=root/'_Axis'/fam
         if d.is_symlink() or not d.is_dir():continue
         for f in sorted(d.iterdir()):
             m=re.fullmatch(r'(\d{4})\.(\d\d)\.(\d\d)\.(\d\d)\.(\d\d)\.(\d\d)\.\d{3}Z\.md',f.name)
             if not m or f.is_symlink() or not f.is_file():continue
+            if module is None:
+                module=archive_module()
+                if module is None:raise OSError('archive.py unavailable; reports left in place')
+                archive,why=module.ensure_archive(root);where=module.location(root)
+            if archive is None:waiting+=1;continue
             when=datetime.datetime(*map(int,m.groups()),tzinfo=datetime.timezone.utc).astimezone(zone)
             first=f.read_text(encoding='utf-8',errors='replace').split('\n',1)[0]
             topic=memo_subject(re.sub(r'^(?:#\s*)?(?:Review|Status)\s*:\s*','',first)) or 'Project status'
-            a=root/'_Memos/Archive';a.mkdir(exist_ok=True)
-            taken={n.casefold() for n in os.listdir(a)};base=f"{when:%Y-%m-%d} - Review - "+topic[:71].rstrip(' .');name=base+'.md';k=2
+            a=archive/'_Memos'
+            taken={n.casefold() for n in (os.listdir(a) if a.is_dir() else [])}|{n.casefold() for n in os.listdir(root/'_Memos')}
+            base=f"{when:%Y-%m-%d} - Review - "+topic[:71].rstrip(' .');name=base+'.md';k=2
             while name.casefold() in taken:name=f'{base} ({k}).md';k+=1
-            before=f.read_bytes()
-            code,_,_=call(R/'record-check.py','--root',root,'record-move','--session',sid,'--path',f.relative_to(root).as_posix(),'--to',(a/name).relative_to(root).as_posix(),'--reason','Review to memo migration',operation='memo migration receipt')
-            if code:raise OSError('reference move receipt unavailable; report left in place')
-            if f.read_bytes()!=before or (a/name).exists():raise OSError('memo migration changed before move')
-            replace_shared(f,a/name)
-            if (a/name).read_bytes()!=before:raise OSError('memo migration readback differs')
+            word=module.move_file(f,a/name)
+            if word!='moved':raise OSError('memo migration: '+word+'; report left in place')
             moved+=1
         rest=[x for x in os.listdir(d) if x!='.gitkeep']
         if not rest:
             if (d/'.gitkeep').exists():(d/'.gitkeep').unlink()
             d.rmdir()
-        else:notes.append(f'_Axis/{fam}/ still holds files Axis did not recognize as reports, so it was left in place.')
-    if moved:done.append(f'moved {moved} earlier Review(s) to _Memos/Archive/')
-    if done:notes.insert(0,'New in this version: Memos. Decisions, next steps, findings and Reviews for you now go into _Memos/ as dated, readable files'+(f'; your {moved} earlier Review(s) are in _Memos/Archive/.' if moved else '.'))
+        elif not waiting:notes.append(f'_Axis/{fam}/ still holds files Axis did not recognize as reports, so it was left in place.')
+    if waiting:notes.append(f'{waiting} earlier Review(s) stay in _Axis/Reviews/ or _Axis/Status/ until the archive folder ({where}) is reachable: {why}.')
+    if moved:done.append(f'moved {moved} earlier Review(s) to _Memos/ in the archive folder ({where})')
+    if done:notes.insert(0,'New in this version: Memos. Decisions, next steps, findings and Reviews for you now go into _Memos/ as dated, readable files'+(f'; your {moved} earlier Review(s) are in the archive folder ({where}), under _Memos/.' if moved else '.'))
     return notes,('record one Log Event "Memos folder set up": '+'; '.join(done) if done else None)
 
 def memo_replies():
@@ -644,36 +671,13 @@ def config_target(rel):
     """Where a path under _Config/ arrives: the same place in _Instructions/, INSTRUCTIONS.md arriving as GUIDANCE.md."""
     parts=rel.split('/')[1:]
     return '/'.join([CONFIG_HOME]+(['GUIDANCE.md'] if parts==['INSTRUCTIONS.md'] else parts))
-def config_receipts(root):
-    """Move receipts on record that lead into _Config/ or _Instructions/: (Log, source, target, sha256), oldest first in each folder."""
-    import json,os,re
-    found=[]
-    for folder in ('_Axis/Archive/Logs','_Axis/Logs/Archive','_Axis/Logs'):
-        try:names=sorted(os.listdir(os.path.join(str(root),folder)))
-        except OSError:continue
-        for n in names:
-            if not re.fullmatch(r'\d{4}(?:\.\d{2}){5}\.\d{3}Z\.md',n):continue
-            try:
-                with open(os.path.join(str(root),folder,n),'rb') as stream:
-                    if stream.read(15)!=b'Reference move\n':continue
-                    text=stream.read(16384).decode('utf-8','replace')
-            except OSError:continue
-            blocks=re.findall(r'^```axis-record-receipt\n(.*?)\n```\s*$',text,re.M|re.S)
-            if len(blocks)!=1:continue
-            try:value=json.loads(blocks[0])
-            except ValueError:continue
-            if not isinstance(value,dict) or value.get('kind')!='move':continue
-            source,target=value.get('source'),value.get('target')
-            if isinstance(source,str) and isinstance(target,str) and source.startswith(('_Config/','_Axis/')) and target.startswith((CONFIG_HOME+'/','_Config/')):
-                found.append((folder+'/'+n,source,target,value.get('sha256')))
-    return found
 
 def config_look(root):
     """Read-only look before the move of the project files into _Instructions/ from _Config/ or _Axis/: the state of
     each of the eight (absent, move, done, redundant, conflict) with where it comes from, every other file of _Config/,
     the entries the move leaves where they are (strays), every conflict with its path and what to do, and the sign of
     an unfinished move. It writes nothing."""
-    import hashlib,os,stat,subprocess
+    import os,stat,subprocess
     root=str(root);files={};places={};others=[];folders=[];strays=[];conflicts=[];different=[]
     def status(rel):
         try:return os.lstat(os.path.join(root,*rel.split('/')))
@@ -766,14 +770,9 @@ def config_look(root):
                     else:entry['state']='conflict';different.append((target,[path]))
                 others.append(entry)
         walk('_Config')
-    if different:
-        recorded={(target,digest) for _,_,target,digest in config_receipts(root)}
-        for newest,differ in different:
-            used=(newest,hashlib.sha256(data(newest)).hexdigest()) in recorded
-            for rel in differ:
-                advice=(f'`{newest}` is the copy in use and `{rel}` appeared later: merge what is needed from `{rel}` into `{newest}`, then remove `{rel}`' if used
-                        else f'`{rel}` and `{newest}` both exist and differ: keep one copy, and remove or rename the other')
-                conflicts.append({'kind':'different','path':rel,'other':newest,'in_use':used,'advice':advice})
+    for newest,differ in different:
+        for rel in differ:
+            conflicts.append({'kind':'different','path':rel,'other':newest,'advice':f'`{rel}` and `{newest}` both exist and differ: keep one copy, and remove or rename the other'})
     git='none'
     if os.path.lexists(os.path.join(root,'.git')):
         git='not-asked'
@@ -950,9 +949,75 @@ def config_trash(root,rel,taken):
     while os.path.lexists(root/dest) or dest in taken:dest=f'_Trash/{day}--{name}-{k}';k+=1
     return dest
 
-def config_step(root,receipt):
-    """Design of the move, points 0 to 6. receipt(source, target) records one move receipt and returns its Log.
-    Returns the data for the notice, or None when the look found nothing to do."""
+# The move receipt: one `Reference move` Log per file that moves, written before its move. The way back of
+# _Axis/Practices/GIT.md > Rollback puts the User's files back by these Logs.
+CONFIG_REASON='Project files to _Instructions'
+def config_receipts(root):
+    """Move receipts on record in _Axis/Logs/ that lead into _Config/ or _Instructions/: (Log, source, target, sha256), oldest first."""
+    found=[];folder=os.path.join(str(root),'_Axis','Logs')
+    try:names=sorted(os.listdir(folder))
+    except OSError:return found
+    for n in names:
+        if not re.fullmatch(r'\d{4}(?:\.\d{2}){5}\.\d{3}Z\.md',n):continue
+        try:
+            with open(os.path.join(folder,n),'rb') as stream:
+                if stream.read(15)!=b'Reference move\n':continue
+                text=stream.read(16384).decode('utf-8','replace')
+        except OSError:continue
+        blocks=re.findall(r'^```axis-record-receipt\n(.*?)\n```\s*$',text,re.M|re.S)
+        if len(blocks)!=1:continue
+        try:value=json.loads(blocks[0])
+        except ValueError:continue
+        if not isinstance(value,dict) or value.get('kind')!='move':continue
+        source,target=value.get('source'),value.get('target')
+        if isinstance(source,str) and isinstance(target,str) and source.startswith(('_Config/','_Axis/')) and target.startswith((CONFIG_HOME+'/','_Config/')):
+            found.append(('_Axis/Logs/'+n,source,target,value.get('sha256')))
+    return found
+
+def config_receipt(root,session,source,target):
+    """Record the move receipt of SOURCE to TARGET before the move: a `Reference move` Log with the SHA-256 of the bytes
+    that move (and the commit that holds them, when HEAD does), written by Main's SESSION through startup-state.py
+    record. Returns the Log's path."""
+    import stat
+    root=Path(root)
+    for rel in (source,target):
+        if not isinstance(rel,str) or not rel or rel.startswith('/') or '\\' in rel or any(p in ('','.','..','.git') for p in rel.split('/')):
+            raise ConfigMove(f'no move receipt for `{source}`: not a path inside the project')
+    path=root
+    for part in source.split('/'):
+        path=path/part
+        if path.is_symlink():raise ConfigMove(f'no move receipt for `{source}`: it is reached through a link')
+    if source==target or not stat.S_ISREG(os.lstat(path).st_mode) or os.path.lexists(root/target):
+        raise ConfigMove(f'no move receipt for `{source}`: it must be a plain file and `{target}` must be absent')
+    try:main=(root/'_Axis/Agents'/(session+'.md')).read_text(encoding='utf-8').split('\n',1)[0]=='Main: session'
+    except (OSError,UnicodeError,TypeError):main=False
+    if not main:raise ConfigMove('only Main records move receipts')
+    data=path.read_bytes()
+    value={'schema':1,'kind':'move','source':source,'target':target,'sha256':hashlib.sha256(data).hexdigest(),'reason':CONFIG_REASON}
+    def git(*args):
+        try:r=subprocess.run(['git','-C',str(root),*args],capture_output=True,timeout=30)
+        except (OSError,subprocess.TimeoutExpired):return None
+        return r.stdout if r.returncode==0 else None
+    top=git('rev-parse','--show-toplevel')
+    if top is not None and os.path.realpath(top.decode('utf-8','replace').strip())==os.path.realpath(root) and git('show','HEAD:'+source)==data:
+        commit=(git('rev-parse','HEAD') or b'').decode().strip()
+        if commit:value['source_commit']=commit
+    body='Reference move\n\nby: Main Agent\nsession: '+session+'\n\n```axis-record-receipt\n'+json.dumps(value,sort_keys=True,indent=2)+'\n```\n'
+    if len(body.encode())>8192:raise ConfigMove(f'the move receipt for `{source}` exceeds 8 KiB')
+    try:
+        r=subprocess.run([sys.executable,'-B',str(root/'_Axis/Resources/startup-state.py'),'--root',str(root),'record','--session',session,'--family','Logs'],
+                         input=body.encode(),capture_output=True,cwd=str(root))
+        out=json.loads((r.stdout.decode('utf-8','replace').strip().splitlines() or ['{}'])[-1])
+    except (OSError,ValueError) as e:r,out=None,{'code':type(e).__name__}
+    if r is None or r.returncode or not isinstance(out,dict) or out.get('status')!='created' or not isinstance(out.get('path'),str):
+        why=out.get('code') if isinstance(out,dict) else None
+        raise ConfigMove('the move receipt for '+source+' could not be recorded'+(' ('+str(why)[:200]+')' if why else ''))
+    return out['path']
+
+def config_step(root,session):
+    """Design of the move, points 0 to 6. Each file that moves gets its move receipt first (config_receipt, under
+    Main's SESSION); one already on record for the same source, target and bytes is used again. Returns the data for
+    the notice, or None when the look found nothing to do."""
     import posixpath,stat
     from urllib.parse import quote,unquote
     root=Path(root);state=config_look(root)
@@ -1032,7 +1097,7 @@ def config_step(root,receipt):
         data=src.read_bytes();after=rebased(target,data)
         if after!=data:
             config_sign(root,progress);config_put(src,after,data);data=after
-        log=recorded.get((source,target,digest(data))) or receipt(source,target)
+        log=recorded.get((source,target,digest(data))) or config_receipt(root,session,source,target)
         progress['moved'][target]={'from':source,'receipt':log,'sha256':digest(data)};config_sign(root,progress)
         # Without a hard link: a file with two names is refused by every reader.
         tmp=dst.with_name('.'+dst.name+CONFIG_TEMP)
@@ -1090,7 +1155,8 @@ def config_step(root,receipt):
             if isinstance(v,dict) and isinstance(v.get('from'),str) and v['from'] not in moved and not os.path.lexists(root/v['from']) and (root/target).is_file():moved[v['from']]=target
     def resolved(rel,core):
         """(old path of a moved file the destination leads to, where its fragment starts), or (None, 0). Read as the
-        commit check reads it: angle brackets are part of the name, so such a link is left and its old finding stays."""
+        commit check reads it: a destination in angle brackets is the path between them (cut counts from inside)."""
+        if len(core)>1 and core[0]=='<' and core[-1]=='>':core=core[1:-1]
         if core.startswith(('#','/','parent:')) or re.match(r'^[a-z][a-z0-9+.-]*:',core,re.I):return None,0
         cut=min([i for i in (core.find('#'),core.find('?')) if i>=0] or [len(core)]);value=unquote(core[:cut])
         local=posixpath.normpath(posixpath.join(posixpath.dirname(rel),value)) if value else ''
@@ -1106,7 +1172,9 @@ def config_step(root,receipt):
             for m in link.finditer(line):
                 local,cut=resolved(rel,m[1])
                 if local is None:continue
-                spans.append((m.start(1),m.end(1),quote(posixpath.relpath(moved[local],posixpath.dirname(rel)),safe="/!$&'*+,;=:@~-._")+m[1][cut:]))
+                angle=len(m[1])>1 and m[1][0]=='<' and m[1][-1]=='>';inner=m[1][1:-1] if angle else m[1]
+                new=quote(posixpath.relpath(moved[local],posixpath.dirname(rel)),safe="/!$&'*+,;=:@~-._")+inner[cut:]
+                spans.append((m.start(1),m.end(1),'<'+new+'>' if angle else new))
             for a,b,new in reversed(spans):line=line[:a]+new+line[b:]
             count+=len(spans);out.append(line)
         if count and not config_fixed(check,root,rel,data,text,has_git):plan.append((path,data,encode(''.join(out))));progress['repaired'][rel]=count
@@ -1141,9 +1209,6 @@ def config_step(root,receipt):
             inside=[m.span(1) for m in link.finditer(line)]
             mentions+=[{'file':target,'line':number,'text':m[0]} for m in CONFIG_MENTION.finditer(line) if not any(a<=m.start()<b for a,b in inside)]
             mentions+=[{'file':target,'line':number,'text':m[1]} for m in link.finditer(line) if resolved(target,m[1])[0]]
-    try:registry=(root/'_Axis/EXCEPTIONS.md').read_text(encoding='utf-8',errors='replace')
-    except OSError:registry=''
-    stale=sorted({m[1] for m in re.finditer(r'"path"\s*:\s*"([^"\n]+)"',registry) if m[1] in moved})
     corrected=[CONFIG_HOME+'/'+n for n in CONFIG_ORDER if n in CONFIG_CORRECTED]
     return {'moved':[{'file':t,**progress['moved'][t]} for t in order if t in progress['moved']],
             'rebased':sum(v.get('rebased',0) for v in progress['files'].values() if isinstance(v,dict)),
@@ -1151,7 +1216,7 @@ def config_step(root,receipt):
             'trashed':[{'file':r,'old_copy':progress['trashed'][r]} for r in sorted(progress['trashed'])],
             'repaired':[{'record':r,'links':progress['repaired'][r]} for r in sorted(progress['repaired'])],
             'fields':[{'record':r,**progress['fields'][r]} for r in sorted(progress['fields'])],
-            'left':left,'guidance_rebased':progress['files'].get(CONFIG_HOME+'/GUIDANCE.md',{}).get('rebased',0),'old_paths':mentions,'stale_exceptions':stale,'git':state['git'],
+            'left':left,'guidance_rebased':progress['files'].get(CONFIG_HOME+'/GUIDANCE.md',{}).get('rebased',0),'old_paths':mentions,'git':state['git'],
             'corrected':[{'file':t,'paths':progress['files'][t]['corrected']} for t in corrected if progress['files'].get(t,{}).get('corrected')],
             'strays':state['strays'],'config_left':left_over}
 
@@ -1171,7 +1236,6 @@ def config_notice(d):
     if d['in_code']:out.append('Link text inside code changed too, because the commit check reads it: '+some(d['in_code'],lambda x:f"{x['file']}:{x['line']} {x['destination']}")+'.')
     if d['left']:out.append('Left as written and now broken, in link forms Axis does not read: '+some(d['left'],lambda x:f"{x['file']}:{x['line']} {x['form']} {x['destination']}")+'.')
     if d['old_paths']:out.append(f"The moved files still name an earlier path in {len(d['old_paths'])} place(s), which Axis did not rewrite: "+some(d['old_paths'],lambda x:f"{x['file']}:{x['line']} {x['text']}")+'.')
-    if d['stale_exceptions']:out.append('Link exceptions that name a moved file went stale and need renewal under link maintenance: '+', '.join(d['stale_exceptions'])+'.')
     if d['strays']:out.append('Left where they are, not moved: '+some(d['strays'],lambda x:x['path']+' ('+x['why']+')')+'.')
     if d['config_left']:out.append('_Config/ stays because it still holds '+some(d['config_left'],str)+': move or remove what you need, then delete the folder.')
     out.append('A Dashboard server started before the update still serves the old paths: restart it.')
@@ -1182,12 +1246,7 @@ def config_notice(d):
 def move_config():
     """The step of the move, by Main under the startup admission: (notice, Log request, checkpoint request or None,
     data), or None when there was nothing to do."""
-    def receipt(source,target):
-        code,out,_=call(R/'record-check.py','--root',root,'record-move','--session',sid,'--path',source,'--to',target,'--reason','Project files to _Instructions',operation='project file move receipt')
-        line=(out.strip().splitlines() or [''])[-1]
-        if code or not line.startswith('RECORDED: '):raise ConfigMove('the move receipt for '+source+' could not be recorded'+(' ('+line[:200]+')' if line else ''))
-        return line[10:]
-    try:d=config_step(root,receipt)
+    try:d=config_step(root,sid)
     except StartupStall:raise
     except ConfigMove as e:interrupted('the move of the project files to _Instructions/ did not finish: '+str(e))
     except Exception as e:interrupted('the move of the project files to _Instructions/ did not finish ('+type(e).__name__+')')
@@ -1404,7 +1463,7 @@ else:
         sys.exit(5)
     if c.get('code') in ('unfinished_start_recovery','occupied_admission') and c.get('reason'):
         stop(c['reason'].rstrip('.'),'_Axis/Resources/Lock-File.md',claim=c)
-    if c.get('status')!='admitted':stop('session claim failed'+(': an earlier start did not finish and left its startup lock. When that start ran on a computer that received an Axis update in the middle of its own start, recover it once under _Axis/Resources/Lock-File.md > Quiescent Recovery; on every other computer, receive the update before starting Axis there' if c.get('code') in ('occupied_admission','unfinished_starting') else ''),claim=c)
+    if c.get('status')!='admitted':stop('session claim failed'+(': an earlier start did not finish and left its startup lock. When that start ran on a computer that received an Axis update in the middle of its own start, recover it once under _Axis/Resources/Lock-File.md > Quiescent Recovery; on every other computer, receive the update before starting Axis there' if c.get('code') in ('occupied_admission','unfinished_starting') else ': '+c['reason'] if c.get('code')=='unsafe_path' and c.get('path')=='Archive' and isinstance(c.get('reason'),str) else ''),claim=c)
     sid,owner=c['session'],c['owner']
     pending_ids=[m['session'] for m in c.get('pending_takeover',[])]
 def interrupted(why,**k):
@@ -1493,7 +1552,7 @@ try:
      notices.append(f'This folder looks cloud-synced ({why}), so agents here write one at a time. If it is really a local folder, say so and it will be corrected.')
      later.append(f'record one Log Event "Storage classified as cloud-synced" with the reason: {why}')
  if adopted:
-     pending.insert(0,'complete the post-update checkpoint under _Axis/Practices/GIT.md > Update checkpoints before ordinary work, including compaction, migration receipts and warning Logs; report checkpoint blocked with exact causes if unavailable')
+     pending.insert(0,'complete the post-update checkpoint under _Axis/Practices/GIT.md > Update checkpoints before ordinary work, including compaction and migration receipts; report checkpoint blocked with exact causes if unavailable')
      notices.append(f"Axis was updated from {adopted['from']} to {adopted['to']} and the update is now adopted.")
      if adopted['unrelated_changes']:notices.append('Project files changed after the update was applied (reported, not blocking): '+', '.join(adopted['unrelated_changes'][:5]))
      h=adopted.get('harmonization')
@@ -1502,6 +1561,7 @@ try:
      # With an adopted update the move enters the adoption checkpoint; without one the step asks for its own.
      notices.append(config[0]);later.append(config[1])
      if config[2] and not adopted:pending.insert(0,config[2])
+ if archive_migration_pending():pending.append(f'Archive migration: run python3 _Axis/Resources/archive-migrate.py --root . run --session {sid} and report its line.')
  if s.get('manifest_missing'):notices.append('Missing Workflow files: '+', '.join(s['manifest_missing']))
  if os.path.lexists(root/'_Axis/Flags/promote'):notices.append('An old promote Flag is still at _Axis/Flags/promote. In-session promotion was removed in 3.15, so it has no effect; it can be deleted.')
  env=s.get('environment') or {};bind=root/'_Axis/Flags/environment-binding'
@@ -1522,7 +1582,7 @@ try:
  if s.get('main_uncertain_messages'):pending.append('inspect uncertain Message routing/lifecycle before acting')
  if s.get('pending_messages') and 'main_pending_messages' not in s:pending.append('rebuild the unclassified MESSAGES.md view; global pending records are not a Main work count')
  if (s.get('legacy_requests') or {}).get('count'):pending.append('legacy Requests are held for the explicit Coordination migration or neighbor upgrade; do not adjudicate a second queue')
- # Open means a live record without an outcome; the family Archive and terminal records awaiting placement are history.
+ # Open means a live record without an outcome; terminal records waiting to be archived are history.
  fq=q.get('Followups') or {};fo=fq.get('open_count',fq.get('count'))
  if fo:notices.append(f"{fo} open Follow-Up{'' if fo==1 else 's'} (^followups lists them)")
  if fq.get('malformed_count'):notices.append(f"{fq['malformed_count']} Follow-Up file(s) could not be read as records; ^followups shows the queue problem")
@@ -1536,7 +1596,7 @@ try:
    if r['cls']!='session' or r['survey']!=kind:continue
    if kind=='count' and mk.get(r['survey_key']):notices.append(r['notice'].format(count=mk[r['survey_key']]))
    if kind=='list':notices+=[r['notice'].format(id=x) for x in (mk.get(r['survey_key']) or [])]
- if (s.get('notes') or {}).get('over_limit'):later.append('archive the oldest Notes over Max Notes under _Axis/Practices/Archiving.md > Automatic Note Overflow')
+ if (s.get('notes') or {}).get('over_limit'):later.append('archive the oldest Notes over Max Notes under _Axis/Practices/Archiving.md')
  t=s.get('trash') or {}
  if t.get('count'):later.append('sweep _Trash/ under _Axis/Practices/Trash.md')
  ix=s.get('indexes') or {}

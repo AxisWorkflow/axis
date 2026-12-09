@@ -40,7 +40,7 @@ Some settings accept a value as a "Relative Adjustment". Refer to the descriptio
 
 `Project Time Zone` is an Application Setting owned by [Practices > Reminders]. It is `Unknown`, `UTC`, or a valid IANA timezone. Never replace `Unknown` merely with the current host timezone; User confirmation or existing canonical project evidence is required.
 
-`Archiving` and `Cold Storage Location` are Application Settings owned by [Practices > Archiving]. `^archive [level]` saves an explicit valid level before running; dry-run never saves it. Preserve legacy Archive Location and Archive in Git for old payload and references until verified migration; they no longer redirect new local archive writes.
+`Archiving` and `Archive Location` are Application Settings owned by [Practices > Archiving]; Archive Location may name a folder on this computer.
 
 `Storage Policy` is an Application Setting owned by [Practices > Portability]. Its only valid values are `auto` and `single-writer`. Only `auto` can permit a separately verified `host-storage=atomic`; `single-writer`, a missing value, or a malformed value forces serialized behavior. It is deliberately one-way: no Setting can force an unverified filesystem to be atomic. When User changes it to `single-writer`, immediately rewrite `host-storage` to `serialized` and Log the correction. Changing it back to `auto` removes the ceiling but does not grant `atomic`; rerun the storage detection before raising the Flag.
 

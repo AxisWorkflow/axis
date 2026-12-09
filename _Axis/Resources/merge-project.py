@@ -3,6 +3,13 @@
 
 New transactions use schema 2. Old journals retain their original pinned engine.
 No network, imported-code execution, Git-history merge, or credential migration.
+
+Each project keeps its own archive folder ([Settings > Archive Location]); the destination's
+Setting stays the destination's decision. Plans name a file in a project's archive folder
+`_Archive/{its project path}`, wherever that folder is. The source's archived records go to
+the same path in the destination's archive folder, as does execution history (Snapshots,
+Teams, Messages, Jobs, Schedules), which stays inert there. Two projects never share one
+archive folder.
 """
 import datetime
 import argparse
@@ -51,6 +58,7 @@ RECORDS = {'Audit', 'CX', 'Followups', 'Ideas', 'Logs', 'Notes', 'Reminders',
            'Reviews', 'Snapshots', 'Status', 'Supervision', 'Tasks',
            'Teams', 'Messages', 'Jobs', 'Schedules'}
 HISTORY_ONLY = {'Snapshots', 'Teams', 'Messages', 'Jobs', 'Schedules'}
+ARCHIVE = '_Archive'  # plan name of a project's archive folder: ARCHIVE/X is X in that folder
 # Top-level names a merge may write and keeps as project-specific: under _Axis/, and the project files under _Instructions/.
 MUTABLE = {'NOTES.md', 'IDEAS.md', 'FOLLOWUPS.md', 'REMINDERS.md', 'SUPERVISION.md',
            'ENVIRONMENT.md', 'SNAPSHOTS.md'}
@@ -164,24 +172,64 @@ def load_state(root, session):
     return module, engine
 
 
+_LOOKUP = []
+_HOME = []  # --root of this run; its Resources serve a pinned engine run from _Temp/Merge-{ID}/
+
+
+def lookup():
+    """The shared archive lookup: archive.py beside this engine, else in the --root project; loaded once."""
+    if not _LOOKUP:
+        path = Path(__file__).with_name('archive.py')
+        if not path.is_file() and _HOME:
+            path = _HOME[0] / '_Axis/Resources/archive.py'
+        spec = importlib.util.spec_from_file_location('axis_archive', path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _LOOKUP.append(module)
+    return _LOOKUP[0]
+
+
 def archive_root(root):
-    """Resolve only this project's configured Archive; never create a missing mount."""
-    text = read(project_file(root, 'SETTINGS.md')).decode()
-    match = re.search(r'^### Archive Location\s*\n(?:(?!^### ).)*?^\*\*Value:\*\* ([^\n]+)$',
-                      text, re.M | re.S)
-    value = match[1].strip() if match else '_Axis/Archive/'
-    need('\\' not in value and '..' not in value.split('/'), 'invalid Archive location')
-    if value.rstrip('/') == '_Axis/Archive':
-        return plain(root / '_Axis/Archive', 'dir', missing=True)
-    path = Path(os.path.expanduser(value))
-    path = path if path.is_absolute() else root / path
-    return plain(path, 'dir', spelling=True)
+    """This project's archive folder. Held when it is outside the project and not reachable; never created there.
+
+    A folder inside the project may not exist yet: it is created on first use."""
+    try:
+        module = lookup()
+        base, why = module.archive_root(root)
+        inside = module.archive_inside(root)
+    except Exception as error:
+        raise Held('archive lookup unavailable: ' + type(error).__name__)
+    need(base is not None, why)
+    return plain(base, 'dir', missing=inside is not None, spelling=True)
+
+
+def archived(name):
+    return name == ARCHIVE or name.startswith(ARCHIVE + '/')
+
+
+def logical(name):
+    """The project path a plan name stands for: an archived file keeps its project path."""
+    return name[len(ARCHIVE) + 1:] if name.startswith(ARCHIVE + '/') else name
+
+
+def older_layout(root):
+    """A one-line reason while records still sit in the archive layout of an earlier release; else None."""
+    families = sorted(RECORDS | {'Tracking', 'Submissions'})
+    places = ['_Axis/' + name + '/Archive' for name in families] + ['_Memos/Archive', '_Axis/Archive', '_Axis/ColdStorage']
+    for rel in places:
+        folder = Path(root) / rel
+        if not folder.is_dir():
+            continue
+        for _, _, names in os.walk(folder):
+            if any(name not in ('.gitkeep', '.DS_Store') for name in names):
+                return rel + '/ holds records in the archive layout of an earlier release; finish its archive migration first (archive-migrate.py run)'
+    return None
 
 
 def destination_path(root, name):
     relative(name)
-    if name == '_Axis/Archive' or name.startswith('_Axis/Archive/'):
-        return archive_root(root) / Path(name).relative_to('_Axis/Archive')
+    if archived(name):
+        return archive_root(root) / logical(name) if name != ARCHIVE else archive_root(root)
     return root / name
 
 
@@ -206,7 +254,6 @@ def inventory(root, exclude_child=None, source=False):
     count = 0
     total = 0
     archive = archive_root(root)
-    default_archive = root / '_Axis/Archive'
 
     def walk(folder, prefix):
         nonlocal count, total
@@ -220,7 +267,7 @@ def inventory(root, exclude_child=None, source=False):
             if credential_name(path.name):
                 omissions['credentials'] = True
                 continue
-            if path == root / '_Dev':
+            if name in ('_Dev', ARCHIVE + '/_Dev'):
                 omissions['developer'] = True
                 continue
             if path == root / '.git':
@@ -235,11 +282,10 @@ def inventory(root, exclude_child=None, source=False):
                 continue
             if name in ('_Axis/Flags', '_Axis/Agents'):
                 continue
-            if archive != default_archive and path == archive:
-                continue
-            if name == '_Axis/Archive' and archive != default_archive:
-                # The local placeholder is not a second Archive.
-                continue
+            if path == archive:
+                continue  # read below as ARCHIVE/, for the source only
+            need(name != ARCHIVE, 'the project holds ' + ARCHIVE + '/ but its archive folder is elsewhere; '
+                 'move its files there (archive.py setup) or rename it first')
             need(not path.name.endswith('.lock'), 'lock residue requires quiescent recovery before merging')
             count += 1
             need(count <= LIMIT_FILES, 'inventory file limit')
@@ -261,21 +307,21 @@ def inventory(root, exclude_child=None, source=False):
                 need(total <= LIMIT_BYTES, 'inventory byte limit')
                 files[name] = {'sha256': digest(data), 'bytes': len(data), 'mode': stat.S_IMODE(info.st_mode)}
     walk(root, '')
-    if archive != default_archive:
-        walk(archive, '_Axis/Archive/')
+    if source and archive.is_dir():
+        walk(archive, ARCHIVE + '/')
     return {'files': files, 'directories': directories, 'nested_projects': nested,
             'omissions': omissions, 'bytes': total, 'digest': digest(encode(files)),
             'archive': os.path.relpath(archive, root)}
 
 
 def source_path(root, inv, name, quarantine=None):
-    if name.startswith('_Axis/Archive/'):
+    if archived(name):
         archive = Path(os.path.abspath(root / inv['archive']))
         if quarantine is not None and archive.is_relative_to(root):
             rel = archive.relative_to(root)
             if rel.parts and os.path.lexists(quarantine / rel.parts[0]):
                 archive = quarantine / rel
-        return plain(archive, 'dir', missing=True) / Path(name).relative_to('_Axis/Archive')
+        return plain(archive, 'dir', missing=True) / logical(name)
     top = name.split('/')[0]
     if quarantine is not None and os.path.lexists(quarantine / top):
         return quarantine / name
@@ -303,19 +349,25 @@ def preview(dest, source, own=None, folder=None):
     content = source.relative_to(dest).as_posix() if child else (folder or source.name)
     relative(content)
     need(child or '/' not in content, 'imported folder must be directly under continuation root')
-    need(not any(p.startswith('.') or p in ('_Axis', '_Instructions', '_Config', '_Memos', '_Wiki', '_Temp', '_Trash', '_Dev')
+    need(not any(p.startswith('.') or p in ('_Axis', '_Instructions', '_Config', '_Memos', '_Wiki', '_Temp', '_Trash', '_Dev', ARCHIVE)
                  or protected(p) for p in content.split('/')),
          'ordinary imported folder required')
     target = plain(dest / content, 'dir', missing=True, spelling=True)
     blockers = []
-    if any((source/'_Axis/ColdStorage').glob('*.md')):
-        blockers.append('source has cold-storage catalogs; reconcile destination binding and original identities before absorption; never treat locators as opaque source evidence')
+    for root, label in ((source, 'source'), (dest, 'destination')):
+        older = older_layout(root)
+        if older:
+            blockers.append(label + ': ' + older)
+    # Each project keeps its own archive folder; an unreachable one holds the merge.
+    a, b = (Path(os.path.abspath(archive_root(root))) for root in (source, dest))
+    if a == b or a in b.parents or b in a.parents:
+        blockers.append('source and destination use the same archive folder; give each project its own before merging')
+    if not child and source in b.parents:
+        blockers.append('the destination archive folder is inside the source project, which the merge retires')
     if not child and os.path.lexists(target):
         blockers.append('imported folder name already exists; select a distinct folder in the plan')
     src = inventory(source, source=True)
     dst = inventory(dest, exclude_child=source if child else None)
-    if archive_root(source) == archive_root(dest):
-        blockers.append('source and destination share an Archive; resolve ownership before absorption')
     if dver != sver or dver < (3, 4):
         blockers.append('align both projects on the same merge-capable release first')
     if markers(source):
@@ -358,8 +410,10 @@ def preview(dest, source, own=None, folder=None):
 
 
 def occupied_ids(root, exclude_child=None):
+    """Identities in use, live or archived: names under _Axis/ and _Memos/ in the project and in its archive folder."""
     result = set()
-    bases = [root / '_Axis', root / '_Memos', archive_root(root)]
+    archive = archive_root(root)
+    bases = [root / '_Axis', root / '_Memos', archive / '_Axis', archive / '_Memos']
     seen = set()
     for base in bases:
         if base in seen or not base.exists():
@@ -370,10 +424,6 @@ def occupied_ids(root, exclude_child=None):
                        and (exclude_child is None or Path(parent) / d != exclude_child)]
             for name in dirs + names:
                 result.update(ID.findall(name))
-    if (root/'_Axis/ColdStorage').exists():
-        spec=importlib.util.spec_from_file_location('merge_cold_ids',Path(__file__).with_name('archive-storage.py'));archive=importlib.util.module_from_spec(spec);spec.loader.exec_module(archive)
-        for _,record in archive.locators(root):
-            result.update(item['record_id'] for item in record['files'] if item['record_id'])
     claims = root / '_Temp'
     if claims.exists():
         result.update(p.name[:-8] for p in claims.iterdir() if p.name.endswith('.tsclaim') and ID.fullmatch(p.name[:-8]))
@@ -409,6 +459,10 @@ def remap_ids(value, mapping):
 
 def kind(name):
     parts = name.split('/')
+    if parts[0] == ARCHIVE:
+        # The archive folder: records and Memos stay history; anything else is kept as merge evidence.
+        inner = kind('/'.join(parts[1:])) if len(parts) > 1 else 'evidence'
+        return inner if inner in ('record', 'memo') else 'evidence'
     if parts[0] in DISCARD_DIRS or (len(parts) == 1 and parts[0].casefold() in ENTRY | {'license'}):
         return 'discard'
     if len(parts) == 1 and parts[0].casefold() == 'readme.md':
@@ -418,15 +472,11 @@ def kind(name):
     if parts[0] in ('_Instructions', '_Config'):
         return 'index' if parts[0] == '_Instructions' and len(parts) == 2 and parts[1] in INDEXES_CONFIG else 'evidence'
     if parts[0] == '_Axis':
-        tail = parts[2:] if len(parts) > 1 and parts[1] == 'Archive' else parts[1:]
+        tail = parts[1:]
         if tail and tail[0]=='Messages':
             nested=tail[1:]
-            if nested and nested[0]=='Archive':nested=nested[1:]
             if (len(nested)==2 and nested[0]=='Individual' or len(nested)==3 and nested[0]=='Teams' and ID.fullmatch(nested[1])) and ID.fullmatch(Path(nested[-1]).stem) and nested[-1].endswith('.md'):
                 return 'record'
-        if len(tail)==3 and tail[1]=='Archive' and tail[0] in RECORDS:tail=[tail[0],tail[2]]
-        if len(tail) == 4 and tail[0] == 'Imports' and ID.fullmatch(tail[1]) and tail[2] in HISTORY_ONLY:
-            tail = tail[2:]
         if len(tail) == 2 and tail[0] in RECORDS and ID.fullmatch(Path(tail[1]).stem) and tail[1].endswith('.md'):
             return 'record'
         if len(parts) == 2 and parts[1] in INDEXES:
@@ -483,7 +533,7 @@ def layout(root, view, txid, ids, readmes=None):
     top_dirs = {p for p in view['source_inventory']['directories'] if '/' not in p}
     ordinary = {p.casefold() for p in source_tops if not p.startswith(('_', '.'))}
     for top in sorted(source_tops):
-        if top in top_dirs and top.startswith('_') and top not in {'_Axis', '_Instructions', '_Config', '_Memos', '_Wiki'} | DISCARD_DIRS:
+        if top in top_dirs and top.startswith('_') and top not in {'_Axis', '_Instructions', '_Config', '_Memos', '_Wiki', ARCHIVE} | DISCARD_DIRS:
             base = top.lstrip('_') or 'Imported-content'
             value = base
             n = 1
@@ -503,14 +553,9 @@ def layout(root, view, txid, ids, readmes=None):
             target = (unique_path(root, folder + '/Project-background.md', used) if readme_content(original, readmes.get(name))
                       else '_Axis/Merges/' + txid + '/source/' + renamed + '.source')
         elif category == 'record':
-            local_archive = len(parts)==4 and parts[2]=='Archive'
-            archived = parts[1] == 'Archive'
-            family = 'Messages' if parts[:2]==['_Axis','Messages'] else parts[1] if local_archive else parts[-2]
-            filename = remap_ids(parts[-1], ids)
-            if family in HISTORY_ONLY:
-                target = '_Axis/Archive/Imports/' + txid + '/' + family + '/' + filename
-            else:
-                target = '_Axis/' + ('Archive/' if archived else '') + family + ('/Archive/' if local_archive else '/') + filename
+            # Archived records, and execution history that must stay inert, go to the destination's archive folder.
+            inner = logical(renamed)
+            target = ARCHIVE + '/' + inner if archived(name) or inner.split('/')[1] in HISTORY_ONLY else inner
         elif category == 'memo':
             target = renamed
             # Current timestamp names have already been globally allocated; legacy names remain meaningful.
@@ -538,7 +583,7 @@ def layout(root, view, txid, ids, readmes=None):
     directories = {folder}
     for name in view['source_inventory']['directories']:
         parts = name.split('/')
-        if parts[0] not in {'_Axis', '_Instructions', '_Config', '_Memos', '_Wiki'} | DISCARD_DIRS and parts[0] not in HOST_DIRS:
+        if parts[0] not in {'_Axis', '_Instructions', '_Config', '_Memos', '_Wiki', ARCHIVE} | DISCARD_DIRS and parts[0] not in HOST_DIRS:
             directories.add(folder + '/' + '/'.join([top_map.get(parts[0], parts[0]), *parts[1:]]))
     for target in mappings.values():
         if '/objects/' not in target:
@@ -559,12 +604,14 @@ def rewrite(data, source_name, target_name, source, root, view, mappings, ids, r
         text = data.decode('utf-8')
     except UnicodeError:
         return data
+    # Links are read and written at project paths: an archived file keeps its project path, and the lookup
+    # ([Practices > References]) finds a target in the project or in the archive folder. A live file wins.
     lookups = {}
-    for old, new in mappings.items():
+    for old, new in sorted(mappings.items(), key=lambda item: archived(item[0]), reverse=True):
         lookups[os.path.abspath(source_path(source, view['source_inventory'], old))] = new
-        lookups[os.path.abspath(source / old)] = new
-    old_file = source_path(source, view['source_inventory'], source_name)
-    new_file = destination_path(root, target_name)
+        lookups[os.path.abspath(source / logical(old))] = new
+    old_file = source / logical(source_name)
+    new_file = root / logical(target_name)
 
     def link(value):
         angle = value.startswith('<') and value.endswith('>')
@@ -576,11 +623,7 @@ def rewrite(data, source_name, target_name, source, root, view, mappings, ids, r
         absolute = os.path.abspath(old_file.parent / path)
         mapped = mappings.get(path.lstrip('/')) if path.startswith('/') else None
         mapped = mapped or lookups.get(absolute)
-        if mapped is None:
-            # Axis Archive links use a logical path even with an external Archive.
-            logical = os.path.abspath((source / source_name).parent / path)
-            mapped = lookups.get(logical)
-        target = destination_path(root, mapped) if mapped else Path(absolute)
+        target = root / logical(mapped) if mapped else Path(absolute)
         if not mapped and not target.exists():
             return value
         result = os.path.relpath(target, new_file.parent).replace(os.sep, '/')
@@ -616,7 +659,7 @@ def rewrite(data, source_name, target_name, source, root, view, mappings, ids, r
     # Exact path tokens and quoted file paths, including ordinary source references.
     for old in sorted(mappings, key=len, reverse=True):
         new = mappings[old]
-        replacement = os.path.relpath(destination_path(root, new), new_file.parent).replace(os.sep, '/')
+        replacement = os.path.relpath(root / logical(new), new_file.parent).replace(os.sep, '/')
         text = re.sub(r'(?P<q>[`\x22\x27])' + re.escape(old) + r'(?P=q)',
                       lambda m: m['q'] + replacement + m['q'], text)
     # Record references are links; date/status metadata remains historical information.
@@ -628,7 +671,7 @@ def rewrite(data, source_name, target_name, source, root, view, mappings, ids, r
         if old not in refs:
             return match[0]
         new_id = ids.get(old, old)
-        path = os.path.relpath(destination_path(root, refs[old]), new_file.parent).replace(os.sep, '/')
+        path = os.path.relpath(root / logical(refs[old]), new_file.parent).replace(os.sep, '/')
         return '[' + match[1] + ' ' + new_id + '](' + quote(path, safe='/@:+~.-_') + ')'
     references = re.compile(r'\b(' + labels + r') (' + ID.pattern + r')(?![\w])')
     # Existing link labels may name records; update their identity without nesting a link.
@@ -756,16 +799,16 @@ def allowed(name, txid=None):
     parts = name.split('/')
     need(not any(protected(p) for p in parts), 'protected destination')
     need('.git' not in parts and not any(p.casefold() in ENTRY for p in parts), 'entry files or Git metadata are protected')
-    if parts[0] == '_Axis':
+    if parts[0] == ARCHIVE:
+        need(kind(name) in ('record', 'memo'), 'new archived record required')
+        parts = parts[1:]
+    elif parts[0] == '_Axis':
         if len(parts) == 2:
             need(parts[1] in MUTABLE, 'protected Axis path')
         elif parts[1] == 'Wiki':
             need(len(parts) == 3 and parts[2] in WIKI_ADMIN, 'unsupported Wiki administration path')
-        elif parts[1] == 'Archive':
-            need(len(parts) >= 4 and parts[-1].endswith('.md') and ID.fullmatch(Path(parts[-1]).stem),
-                 'new archived record required')
         else:
-            need((len(parts) == 3 or len(parts)==4 and parts[2]=='Archive') and parts[1] in RECORDS - HISTORY_ONLY
+            need(len(parts) == 3 and parts[1] in RECORDS - HISTORY_ONLY
                  and parts[-1].endswith('.md') and ID.fullmatch(Path(parts[-1]).stem), 'protected Axis path')
     elif parts[0] == '_Instructions':
         need(len(parts) == 2 and parts[1] in MUTABLE_CONFIG, 'protected project file')
@@ -778,11 +821,12 @@ def allowed(name, txid=None):
 def target_hash(root, name, source=None):
     allowed(name)
     path = destination_path(root, name)
-    need(not path.is_relative_to(archive_root(root)) or name.startswith('_Axis/Archive/'),
-         'configured Archive requires its logical immutable-record path')
+    archive = archive_root(root)
+    need(not path.is_relative_to(archive) or archived(name),
+         'the archive folder is written only through its ' + ARCHIVE + '/ plan name')
     plain(path, missing=True, spelling=True)
     for parent in path.parents:
-        if parent in (root, archive_root(root)):
+        if parent in (root, archive):
             break
         if parent == source:
             continue
@@ -870,7 +914,7 @@ def check_plan(root, source, plan, base):
         before = target_hash(root, name, source)
         need(before == op['before'], 'destination changed')
         need(before != op['after'], 'no-op operation')
-        if name.startswith(('_Memos/', '_Axis/Archive/')) or re.fullmatch(r'_Axis/[^/]+/' + ID.pattern + r'\.md', name):
+        if name.startswith(('_Memos/', ARCHIVE + '/')) or re.fullmatch(r'_Axis/[^/]+/' + ID.pattern + r'\.md', name):
             need(before is None, 'never overwrite destination records or Memos')
         if name.startswith('_Wiki/_Inbox/'):
             need(before is None, 'existing raw Wiki input is immutable')
@@ -880,8 +924,9 @@ def check_plan(root, source, plan, base):
         if name in ('_Axis/Wiki/Library-Activity.md', '_Axis/Wiki/Library-Status.md') and before:
             need(data.startswith(read(destination_path(root, name))), 'Wiki history is append-only')
         # No operation crosses another active project, or writes source infrastructure.
+        archive = archive_root(root)
         for parent in destination_path(root, name).parents:
-            if parent == root or parent == archive_root(root):
+            if parent == root or parent == archive:
                 break
             if parent == source and view['mode'] == 'absorb-child':
                 continue
@@ -908,9 +953,10 @@ def check_plan(root, source, plan, base):
         if category not in ('wiki', 'index'):
             need(after == expected_data, 'source content or full record text was lost: ' + name)
         if category == 'index':
-            # Main may reconcile index structure; every copied detail must remain reachable.
+            # Main may reconcile index structure; every copied live detail must remain reachable.
+            # An archived record needs no index row.
             for old, new in mappings.items():
-                if kind(old) == 'record' and old.split('/')[-2] == name.split('/')[-1][:-3].capitalize():
+                if kind(old) == 'record' and not archived(new) and old.split('/')[-2] == name.split('/')[-1][:-3].capitalize():
                     need(Path(new).stem.encode() in after, 'imported record missing from index')
     need(sum(map(len, objects.values())) <= LIMIT_BYTES * 2, 'preservation byte limit')
     need(isinstance(plan['directories'], list) and len(plan['directories']) <= LIMIT_FILES, 'directory bound')
@@ -918,7 +964,7 @@ def check_plan(root, source, plan, base):
         relative(name)
         need(not any(protected(p) or p in ('.git',) for p in name.split('/')), 'unsafe directory')
         need(name == view['content_root'] or name.startswith(view['content_root'] + '/')
-             or name in ('_Axis', '_Axis/Archive', '_Memos', '_Wiki')
+             or name in ('_Axis', ARCHIVE, '_Memos', '_Wiki')
              or any(p.startswith(name + '/') for p in mappings.values() if '/objects/' not in p),
              'unrelated directory')
     return list(by_path.values()), objects
@@ -953,11 +999,9 @@ def validate_startup(root,session,txid):
         publish_terminal(root,tx,txid,'retired.json' if (tx/'retired.json').exists() else 'aborted.json')
         if (tx/'retired.json').exists():
             final_content(root,tx,start)
-            # Names and all imported record links, including ignored/local-only outputs, must validate again.
-            scopes=[str(destination_path(root,op['path'])) for op in start['operations'] if op['path'].endswith('.md')]
-            for args in (['names'],['links',*sum((['--scope',p] for p in scopes),[])]):
-                q=subprocess.run([sys.executable,'-B',str(root/'_Axis/Resources/record-check.py'),'--root',str(root),*args],capture_output=True,timeout=120)
-                need(q.returncode==0,'first combined startup record validation failed')
+            # Record names must validate again. Links are reported by the commit check and never hold.
+            q=subprocess.run([sys.executable,'-B',str(root/'_Axis/Resources/record-check.py'),'--root',str(root),'names'],capture_output=True,timeout=120)
+            need(q.returncode==0,'first combined startup record validation failed')
         engine.guard()
         once(receipt,encode({'schema':1,'transaction':txid,'session':session,'plan_sha256':start['plan_sha256'],'engine_sha256':start['engine_sha256'],'source_id':start['preview']['source_id'],'destination_id':start['preview']['destination_id'],'validated':True,'trash':'_Trash/'+datetime.datetime.now(datetime.timezone.utc).date().isoformat()+'--Merge-'+txid}))
     value=json.loads(read(receipt,4096))
@@ -1099,11 +1143,11 @@ def source_guard(root, start, source, ephemeral=None):
     need(set(baseline) <= set(current) <= set(allowed), 'source contains missing or unplanned paths')
     need(all(item in allowed[name] for name, item in current.items()),
          'source changed outside exact before/after state')
-    # A configured external Archive is not moved or deleted with the source folder.
+    # An archive folder outside the source is never moved or deleted with the source folder.
     for name, item in view['source_inventory']['files'].items():
         p = source_path(source, view['source_inventory'], name, q)
         if not p.is_relative_to(source) and not p.is_relative_to(q):
-            need(digest(read(p)) == item['sha256'], 'source Archive changed')
+            need(digest(read(p)) == item['sha256'], 'source archive folder changed')
     for name, before in start['removals'].items():
         a, b = source / name, q / name
         need(os.path.lexists(a) != os.path.lexists(b), 'ambiguous source infrastructure location')
@@ -1174,7 +1218,7 @@ def replace(root, engine, tx, op, reverse=False):
         guard()
         need(read(lock / 'OWNER') == token.encode() and current_hash() == expected, 'write ownership or bytes changed')
         if not reverse and expected is None:
-            match = ID.match(Path(name).name) if name.startswith(('_Axis/', '_Memos/')) else None
+            match = ID.match(Path(name).name) if name.startswith(('_Axis/', '_Memos/', ARCHIVE + '/')) else None
             if match:
                 value = match[0]
                 claim_name = '_Temp/' + value + '.tsclaim'
@@ -1309,12 +1353,11 @@ def finish(root, session, txid, checkpoint=None):
     merge_guard(root, engine, tx)
     need((tx / 'applied.json').exists() and not (tx / 'aborted.json').exists(), 'transaction not applied')
     final_content(root, tx, start)
+    # Record names must validate. Links are reported by the commit check and never hold the merge.
     checker = root / '_Axis/Resources/record-check.py'
-    scopes = [str(destination_path(root, op['path'])) for op in start['operations'] if op['path'].endswith('.md')]
-    for args in (['names'], ['links', *sum((['--scope', p] for p in scopes), [])]):
-        result = subprocess.run([sys.executable, '-B', str(checker), '--root', str(root), *args],
-                                capture_output=True, text=True, timeout=120)
-        need(result.returncode == 0, 'record validation held; inspect record-check diagnostics')
+    result = subprocess.run([sys.executable, '-B', str(checker), '--root', str(root), 'names'],
+                            capture_output=True, text=True, timeout=120)
+    need(result.returncode == 0, 'record validation held; inspect record-check diagnostics')
     local_only = []
     if (root / '.git').exists():
         outputs = {op['path']: (op['after'], op['mode']) for op in start['operations']}
@@ -1521,6 +1564,7 @@ def main():
     args = parser.parse_args()
     try:
         root = plain(args.root, 'dir')
+        _HOME.append(root)
         if args.command == 'status':
             value = status(root)
         elif args.command == 'preview':

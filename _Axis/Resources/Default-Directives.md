@@ -35,15 +35,15 @@ Make download approval informed by explaining the expected file and the effects 
 ## Maintain Valid Links
 
 #### Keywords
-links, references, malformed, missing, moved, historical quotations
+links, references, malformed, missing, moved, broken
 #### Description
-Repair genuine reference defects and acknowledge exact intentional quotations at the current Permissions level.
+Report broken links; repair one only when its target is certain.
 #### Triggers
 - A malformed, missing, moved or broken reference is discovered.
 #### Behavior
-- Load [Practices > LinkMaintenance]. Respect read-only operations and role boundaries.
-- Check exact historical exceptions before repair; never rewrite a quoted mistake or suppress an identifier globally.
-- Autonomous repairs without repair confirmation; Default repairs routine cases and confirms only exceptional or drastic ones; Restricted confirms every repair. Verify, Log and report the outcome.
+- Load [Practices > LinkMaintenance]. Report the link; a link never stops a commit, an update or a publication.
+- Repair it only in a file you may edit, when the lookup or the records make its target certain; read-only work only reports.
+- Never edit a write-once record to fix a link.
 
 ## Ask Questions
 

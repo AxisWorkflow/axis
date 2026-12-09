@@ -87,11 +87,25 @@ class CheckedSession:
         need(self.io.lease[2], 'main-required')
 
     def local_history(self):
-        # Reject external Archive settings before archive_root can stat them.
-        archive = (self.io.setting('Archive Location') or '_Axis/Archive/').strip().rstrip('/')
-        relative(archive)
-        need(not archive.startswith('~'), 'external-history')
-        self.io.path(archive, kind='directory')
+        # The replay reads inside the project only: an archive folder outside it is refused before anything stats it.
+        try:
+            archive = load_module('archive')
+        except Exception:
+            return  # without the shared lookup the project is the whole history
+        inside = archive.archive_inside(self.root)
+        need(inside is not None, 'external-history')
+        self.io.path(relative(inside), missing=True, kind='directory')
+        # A missing folder means nothing is archived yet, unless Git HEAD tracks files under it, in any letter case or
+        # Unicode form (head_tracks): then archived history is gone from disk and cannot be read now.
+        if not os.path.lexists(self.root / inside):
+            import subprocess
+            try:
+                tracked = archive.head_tracks(self.root, inside) is not None
+            except subprocess.TimeoutExpired:
+                tracked = True  # Git could not say: history that may exist is never taken as absent
+            except OSError:
+                tracked = False  # without Git nothing records an archive folder
+            need(not tracked, 'history-unavailable')
 
     def read_file(self, path):
         relative(path)

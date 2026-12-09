@@ -1,7 +1,7 @@
 # Rebase
 > **Purpose:** Apply and recover a User-approved local record and Git history cutoff.
 
-The [command](../Commands/rebase.md) describes the interaction. A successful rebase leaves a usable current project, its history from the first retained day onward, and any older evidence that retained work still needs. The date authorizes no changes until the User approves the preview. The operation affects the local project and its local Git repository. It provides no guarantee of erasure from backups, remotes or other clones.
+The [command](../Commands/rebase.md) describes the interaction. A successful rebase leaves a usable current project, its history from the first retained day onward, and any older evidence that retained work still needs. The date authorizes no changes until the User approves the preview. The operation affects the local project and its local Git repository. It never reads, moves or deletes anything in the archive folder ([Settings > Archive Location]), inside or outside the project. It provides no guarantee of erasure from the archive folder, backups, remotes or other clones.
 
 ## Running the transaction
 
@@ -19,7 +19,7 @@ Build one deterministic plan. For every candidate, include family, identity, lif
 
 ## Which records qualify
 
-Inventory the live family directories, family-local archives, in-project legacy archives, and family-owned support directories. Match files by identity and schema across placements. The same basename can also identify a session's Marker and Tracking, or a Team and its work folder. Carry the family and ownership in every decision.
+Inventory the live family directories and family-owned support directories; leave out the archive folder. While the archive migration still has records to move (`python3 _Axis/Resources/archive-migrate.py --root . status`), hold the preview. In Git history, a record in the archive layout of an earlier release counts as its family's record. Match files by identity and schema across placements. The same basename can also identify a session's Marker and Tracking, or a Team and its work folder. Carry the family and ownership in every decision.
 
 | Family or content | Effective time and decision |
 | --- | --- |
@@ -30,17 +30,17 @@ Inventory the live family directories, family-local archives, in-project legacy 
 | Tracking | For a retired session, drop its file when all lines precede the cutoff. For a mixed file, remove eligible old lines and retain later lines in order, with any older INTENT, ASK, opening or version line their readers require. A live or resumable session keeps its required telemetry. An old filename alone proves nothing about its last line. |
 | Follow-Ups, Reminders, Ideas, Notes and Memos | Apply each family's documented terminal or superseded state and date. Keep unresolved obligations, standing guidance, current notes, and files whose retirement cannot be established. Keep recurring Schedule definitions and active occurrences. Evaluate settled occurrences by closure. |
 | Audit, CX, status, review and supervision history | Select dated finished evidence and its owned support. Retain evidence used by current acceptance, risk decisions or parent/child coordination. Extend coverage to another recognized historical family only with an explicit selection rule and a test. |
-| Cold cards, catalogs, receipts and maintenance material | Remove obsolete local lookup rows and cards only when their ownership and retention obligations are resolved. Keep mixed bundles discoverable for retained members. Archive folders outside the project, cold payloads and backups are outside deletion scope. Report excluded bytes separately. |
+| The archive folder and backups | Outside deletion scope, in the project and in Git history. Report the archive folder's location with the preview. |
 
-Always honor the archive keep-list and active holds. Preserve current Plans, Instructions, product files, required directory structure, live Markers, active schedules, and update/merge/recovery journals with the evidence they validate. Protected paths, Secrets, external storage and independent Subprojects keep their existing boundaries. Handle nested repository links as opaque entries. Unknown dates, duplicate identities, conflicting lifecycle metadata and uncertain ownership produce a named hold. Never select a whole directory by its oldest timestamp.
+Always honor the preview's holds. Preserve current Plans, Instructions, product files, required directory structure, live Markers, active schedules, and update/merge/recovery journals with the evidence they validate. Protected paths, Secrets, external storage and independent Subprojects keep their existing boundaries. Handle nested repository links as opaque entries. Unknown dates, duplicate identities, conflicting lifecycle metadata and uncertain ownership produce a named hold. Never select a whole directory by its oldest timestamp.
 
 ## Removing references without breaking retained work
 
-Start from all eligible records, then examine incoming references from surviving content. Resolve Markdown links relative to their owner, reference definitions, indexed IDs, raw paths, bare timestamps, and schema-defined fields in Tasks, Plans, Initiatives, coordination events, catalogs, receipts, scripts, tests and configured readers. Use typed parsers where available. A quoted date in prose has no target merely because it resembles an identifier.
+Start from all eligible records, then examine incoming references from surviving content. Resolve Markdown links relative to their owner, reference definitions, indexed IDs, raw paths, bare timestamps, and schema-defined fields in Tasks, Plans, Initiatives, coordination events, update and merge journals, scripts, tests and configured readers. Content of the archive folder is not a reader. Use typed parsers where available. A quoted date in prose has no target merely because it resembles an identifier.
 
 1. Remove obsolete membership entries. Update both sides of index/detail pairs and rebuild derived indexes from retained authoritative events. In a Plan or Initiative, remove a historical list item when it has no continuing meaning. Keep live deliverables and their coverage.
 2. Where a retained source needs only a factual outcome, preserve that outcome and remove its obsolete citation if the owning schema permits it. Repoint a link only when a real surviving target supplies the same information.
-3. A required parent, open request, protected reader, hash-pinned receipt or immutable passage with no authorized exact repair keeps its target and the dependencies of that target. Repeat until the deletion and edit sets stop changing. Report these older survivors with their reader and reason. For example, a retained Snapshot linking an approval Log from before the cutoff keeps the Log if that approval has no other authoritative home.
+3. A required parent, open request, protected reader, hash-pinned record or immutable passage with no authorized exact repair keeps its target and the dependencies of that target. Repeat until the deletion and edit sets stop changing. Report these older survivors with their reader and reason. For example, a retained Snapshot linking an approval Log from before the cutoff keeps the Log if that approval has no other authoritative home.
 4. Run the installed link, index, lifecycle, staged-record and project-health checks before and after. Compare findings by identity. Every planned removal must have zero unresolved retained dependencies. Every repair must have the reviewed preimage. Existing unrelated defects belong in the account. Never satisfy a check by suppressing a class of links or creating placeholders for deleted records.
 
 ## What happens to Git

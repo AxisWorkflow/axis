@@ -47,7 +47,7 @@
 - Check Flags before a gated feature; if blocked, degrade, Log it, tell User.
 - Spawning any agent, even a host helper? Prepend the two Subagent tokens first.
 - All paths are relative to the project root (the entry-point files' folder).
-- Durable paths use `/`; local paths and bindings are not portable truth.
+- Durable paths use `/`; outside Settings, local paths are not portable truth.
 - Work in the **Working Language** set in [Settings] (default English).
 - Prioritize human readability; mimic existing formatting in Core Files.
 - Report outcomes in User's terms; keep Workflow plumbing out of the answer.

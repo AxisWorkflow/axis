@@ -12,7 +12,7 @@ For cross-project requests, use [Axel messaging and threads](../Resources/Axel.m
 
 ## What needs me
 
-User asks in any words ("what needs me?", "anything for me?") or with `^brief me`. From the live folders only, never `Archive/`, give one list in this order:
+User asks in any words ("what needs me?", "anything for me?") or with `^brief me`. From the live folders only, never the archive folder, give one list in this order:
 
 1. open Follow-Ups in `_Axis/Followups/` (`resolved: N/A`) whose `due:` date is before today, earliest first, then oldest `raised:`;
 2. open Reminders in `_Axis/Reminders/` (`outcome: N/A`) whose `due-at` has passed, earliest first; one whose `target:` is a listed Follow-Up adds "reminder due" to that line instead;
@@ -24,7 +24,7 @@ Open with the count and the time of reading; give each line the record's Subject
 ## Daily brief
 
 1. **Needs you:** the list above; five lines on a terminal, three on a chat.
-2. **Since {the previous brief}:** from `_Instructions/TASKS.md`, Tasks completed (`completed:`), Blocked and updated (`updated:`; the index has no blocked-since time) and created (`created:`) since then; new Memos not already listed, except brief Memos; then the newest Log Subjects in `_Axis/Logs/` except the machine Subjects `Session Starting`, `Session Started`, `Shutdown by User`, `Reference move`, `Reference warnings`, `Main retired by User (axis retire)`, `Auxiliary Team member allocation`, `Auxiliary Team native launch prepared`, `Main displacement prepared` and `Capability downgrade: ...`. Three lines, then the number left.
+2. **Since {the previous brief}:** from `_Instructions/TASKS.md`, Tasks completed (`completed:`), Blocked and updated (`updated:`; the index has no blocked-since time) and created (`created:`) since then; new Memos not already listed, except brief Memos; then the newest Log Subjects in `_Axis/Logs/` except the machine Subjects `Session Starting`, `Session Started`, `Shutdown by User`, `Main retired by User (axis retire)`, `Auxiliary Team member allocation`, `Auxiliary Team native launch prepared`, `Main displacement prepared` and `Capability downgrade: ...`. Three lines, then the number left.
 3. **Coming up:** open Reminders due within seven days that are not attached to a listed Follow-Up; two lines.
 4. **Work:** Active and Blocked Task counts, and the Blocked Task with the oldest `updated:` and its age; `updated: Unknown` is counted, not aged.
 5. **Not checked:** each unreadable source or malformed record, an untrusted clock, a malformed Setting; left out when empty.
