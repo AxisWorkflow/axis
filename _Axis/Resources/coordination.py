@@ -3703,7 +3703,7 @@ class Store:
 
     def record_link(self, family, ident):
         if family == 'Messages':
-            try: return quote(os.path.relpath(message_paths().resolve(self.root,ident),self.root/'_Axis').replace(os.sep,'/'),safe='/')
+            try: return self._index_link(message_paths().resolve(self.root,ident))
             except ValueError: pass
         local = self.path('_Axis/' + family + '/' + ident + '.md', missing=True)
         if local.exists():
@@ -3721,7 +3721,20 @@ class Store:
             if record['family'] == family and record['id'] == ident and record['project'] == self.project_id():
                 matches.append(path)
         need(len(matches) == 1, 'index-record-location', ident)
-        return quote(os.path.relpath(matches[0], self.root / '_Axis').replace(os.sep, '/'), safe='/')
+        return self._index_link(matches[0])
+
+    def _index_link(self, path):
+        """An index link, from `_Axis/`, to a record file. A file the shared lookup found outside the project is linked at
+        its project-relative path, which the lookup resolves (References > Finding a file): an index never links outside
+        the project, so it reads the same on every computer."""
+        module = archive_module()
+        if module is not None and module.in_project(self.root, path) is None:
+            rel = None
+            for where, base in module.places(self.root):
+                if where == 'archive': rel = os.path.relpath(os.path.abspath(path), os.path.abspath(base))
+            need(rel is not None and not os.path.isabs(rel) and rel != os.pardir and not rel.startswith(os.pardir + os.sep), 'index-record-location', path)
+            path = self.root / rel
+        return quote(os.path.relpath(path, self.root / '_Axis').replace(os.sep, '/'), safe='/')
 
     def rebuild_indexes(self):
         with self.locked():

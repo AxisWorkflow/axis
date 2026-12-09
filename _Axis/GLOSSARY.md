@@ -74,7 +74,10 @@
 - **Marker** - An ephemeral file tracking live Agents (Main, Auxiliary, and Subagent sessions) - in `_Axis/Agents/`.
 - **Max Concurrent Sessions** - The Setting that limits how many Agent sessions (Main, Auxiliary, Subagent) may be live on a project at once; default 10 (see [Rules > MarkersFlagsAndLocks > Concurrent Sessions]).
 - **Permissions** - The Setting (`Restricted`, `Default`, `Autonomous`) that decides when an Agent confirms a change before making it; it never grants new authority (see [Rules > Permissions]).
-- **Tracking** - Append-only per-agent activity channel in `_Axis/Tracking/` - INTENT, STATUS, ASK, REPLY and DONE lines that let every Agent see what others are doing; telemetry, not evidence (see [Practices > Tracking]).
+- **Tracking** - Append-only per-agent activity channel in `_Axis/Tracking/` - INTENT, STATUS, ASK, REPLY and DONE lines that let every Agent see what others are doing; telemetry, not evidence. Each line a seat writes through the Tracking helper renews that seat's own Marker, at most once a minute (see [Practices > Tracking]).
+- **Monitoring** - How a spawner knows from files which seats it started are running, what each is doing and what waits for it, and what it does about a quiet or silent one: a status question, a stop request, then a tombstone. It is a Practice that every spawner follows at every Team size, with an optional board and monitor program; Axis installs no daemon. See [Practices > Monitoring].
+- **Sign of life** - A new line in a seat's own Tracking file, or a changed file under the paths its Marker names as its work. A Marker's age or renewal, a host notice, a message's text and the spawner's own activity are not signs of life.
+- **Quiet limit** - How long a seat may show no sign of life before it counts as quiet: 30 minutes unless its Marker says otherwise (`quiet-minutes:`). A quiet seat gets a status question; it counts as silent only after that question stays unanswered for 15 minutes.
 - **Auxiliary Agent** - The third Agent role: a restricted always-on agent (read-only, append-only, and Write-new classes) serving beside Main; it never becomes Main - see [Practices > Agents > Auxiliary Agent]. Named External before 3.15.
 - **Assistant** - A declared session role presented as Axel: the User's own agent on the channels assigned to it. On a **private channel** it serves only the User; on a **shared channel** it serves the User and named participants within its read scope, and every message there gets the participant rights. It never becomes Main (see `_Axis/Roles/Assistant.md`). A declaration or channel-table row that says Group Agent means an Assistant on a shared channel.
 - **Observer** - A declared session role that reads within its read scope and writes nothing, not even a Marker (see `_Axis/Roles/Observer.md`).
@@ -83,7 +86,7 @@
 - **Declaration** - One line in a host's standing configuration, `Axis role: {Role}; surface: {name}`, that gives a channel a declared session role.
 - **Channel table** - `_Axis/SURFACES.md`, the User's list of channels with the one role and the read scope each may run: for an Assistant, `project` makes the channel private and a list of folders makes it shared. Main changes it only on the User's direct instruction.
 - **Read scope** - The Project Subfolders a role that serves other people may read, named in its channel-table row.
-- **Tombstone** - `_Axis/Agents/{ID}.kill` - the kill signal that revokes an Agent's Marker lease (see [Practices > Markers > The Lease]).
+- **Tombstone** - `_Axis/Agents/{ID}.kill` - the kill signal that revokes an Agent's Marker lease. A spawner may write one for its own seat only (see [Practices > Markers > The Lease]).
 - **^retire** - The owner's Command to end a Main from another eligible session or a verified private Assistant channel. Check the preview and reply in a separate message with `RETIRE` and its single-use code.
 - **axis retire** - Short form, after `^install axis`, of `python3 _Axis/Resources/axis-roles.py retire`: the User's terminal command that ends a project's live Main after the typed word `RETIRE`; no session changes its own role. An agent may run it only on a direct child project, with a record of the owner's instruction.
 - **Protected Content** - Name-suffix access control: `_U` = User-controlled, read-only for Agents; `_X` = excluded, invisible to Agents (see [Practices > Protected]).
@@ -160,15 +163,20 @@
 
 ### Coordination and Jobs
 
-- **Team** - An Axis Team of Agents working toward a shared objective under a Charter - see [Practices > Coordination].
+- **Team** - An Axis Team of Agents: a coordinated group of agents started by one spawner for one purpose. A Team may have a single seat. Every delegation starts one - see [Practices > Teams]; a recorded Team works under a Charter - see [Practices > Coordination].
+- **Team of one** - The common Axis Team of Agents: one spawner, one seat, one return. It writes only what a helper writes: the spawn Log, a Marker, the seat's Tracking file, the saved contract copy and the deliverable. Lookup, Cross Examiner, Wiki and Local helpers are always a Team of one, with no peers and no growth.
+- **Light Team** - An Axis Team of Agents with several seats on one purpose, started by the spawner like any helper and bound by one saved contract. It records no charter, Jobs or Messages.
+- **Recorded Team** - An Axis Team of Agents that keeps a Charter, Jobs, Messages and workspaces under [Practices > Coordination]; used only when the work needs a money or runtime ceiling, a scheduled Job, an Auxiliary's proposal Team, recorded positions and checkpoints, survival of its leader, or seats started as separate programs.
+- **Seat** - One agent of a Team, identified by its Session ID and its slot (a short name). Its spawner is the agent that started it; its peers are the other seats with the same Team ID.
+- **Growth grant** - A spawner's written permission for one seat to have children started on its behalf: a number of starts for the whole subtree, a depth of at most 3, the roles allowed (Worker, Lookup, Cross Examiner), a write scope inside the seat's own and a runtime share. No seat has one by default. The seat decides and writes the children's contracts and returns; the spawner checks them against the grant and starts them (hand-over). A seat never starts agents itself.
 - **Team Infrastructure** - Common identity, authority, lifecycle, communication, workspace and recovery mechanisms used by Teams.
-- **Collaboration Pattern** - A reusable starting method for how members work together. It grants no permissions.
+- **Collaboration Pattern** - A reusable starting method for how seats work together, listed in [Practices > Teams]. It grants no permissions.
 - **Collaboration Plan** - A specific versioned method with assignments, exchanges, participation, synthesis and acceptance.
 - **Team Setup** - Turning an objective and constraints into a feasible charter and collaboration plan.
 - **Participation Period** - When a member must remain available for its assigned work and exchanges.
 - **Team Artifact** - An attributable, immutable revision of a member's work, distinct from a release Artifact.
 
-- **Charter** - A Team's founding record defining its purpose, members, scope, outputs, limits and completion checks.
+- **Charter** - A recorded Team's founding record defining its purpose, members, scope, outputs, limits and completion checks. The charter of a light Team or a Team of one is its saved contract copy.
 - **Job** - A bounded unit of work with an agreed objective, scope, limits and completion checks. Tasks track project commitments; Jobs organize execution.
 - **Mandate** - The objective, authority, scope, limits and completion conditions agreed when a Job is admitted.
 - **Admission** - Main's approval to start a Job within its stated scope and limits.

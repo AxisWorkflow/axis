@@ -1,7 +1,7 @@
 # Nested Teams
-> **Purpose:** Commission a child Team, review its work and account for its use within an explicit delegation grant.
+> **Purpose:** Commission a recorded child Team under a charter's delegation grant, review its work and account for its use.
 
-Load this Practice when Main issues a delegation grant, a member's contract names them as a sponsor, or a sponsor needs to operate or supervise a child Team. [Practices > Coordination] supplies the record and lock rules.
+Load this Practice when Main issues a charter delegation grant, a member's contract names them as a sponsor, or a sponsor needs to operate or supervise a recorded child Team. [Practices > Coordination] supplies the record and lock rules. Any other seat grows its Team by hand-over under [Practices > Teams > Growth]; use a recorded child Team only when the child needs its own enforced share of a money or runtime ceiling.
 
 ## Grant and authority
 
@@ -13,7 +13,7 @@ The current live session bound to a named slot acts as sponsor. A grant or seat 
 
 Use `python3 _Axis/Resources/nested-team.py --root . --session SID OPERATION` with one JSON object on standard input. If the helper or qualified direct storage is unavailable, use [Resources > Coordination-Manual > Nested Teams without the helper]. Scope and resource checks apply on both paths.
 
-1. `team`: supply `parent`, a stable `operation_key` and `charter` with subject, objective, validator, slot-only `members` including `leader`, and `limits.concurrency`. Under a monetary ceiling, state the child's share as `limits.budget.money.ceiling_minor`. A zero share permits only costs that fit zero. Supply narrower actions/paths if needed. An embedded collaboration plan names `sponsor` as acceptance owner.
+1. `team`: supply `parent`, a stable `operation_key` and `charter` with subject, objective, validator, slot-only `members` including `leader`, and `limits.concurrency`; count the child's share on top of what the parent's own plan needs at the same time. Under a monetary ceiling, state the child's share as `limits.budget.money.ceiling_minor`. A zero share permits only costs that fit zero. Supply narrower actions/paths if needed. An embedded collaboration plan names `sponsor` as acceptance owner.
 2. `member`: supply `team`, `slot` and a stable `operation_key`. The operation admits and binds a Marker. Start that member only with a separate TeamMember or TeamLeader envelope on an authorized Host route. If the Host cannot start another session, give the prepared contract to Main or User to arrange it.
 3. Use `event` to start the Team, `job` with the mandate and its stable key, then `event` to dispatch the Job to a bound slot with the charge basis, route and evidence. Read the result before invoking a member. A held admission or dispatch grants no start.
 4. Use `message`, `inbox`, `checkpoint` and `artifact-check` for review. Members return to `sponsor`. Record the result, validation, success and completion as distinct events supported by their evidence. This is local acceptance. Main decides shared project integration.

@@ -76,7 +76,7 @@ A rule made for a passing situation ends with one line: `Review when: {condition
 
 ## One agent or a Team
 
-Size the run under [Practices > Maintenance]. `^fix clean` needs one agent; for many files, Subagents may each clean one file against this practice, and Main checks each draft against its rule check before showing it. `^fix validate`, and the digests and challenge of `^renew`, take an Axis Team of Agents at the size [Practices > Maintenance] names or when User asks. Set it up under [Practices > Teams] and [Practices > Collaboration]: independent assessment for the opening notes, then challenge and stress test. The author of the drafts never sits on their challenge. Each seat owns one question:
+Size the run under [Practices > Maintenance]. `^fix clean` needs one agent; for many files, Subagents may each clean one file against this practice, and Main checks each draft against its rule check before showing it. `^fix validate`, and the digests and challenge of `^renew`, take an Axis Team of Agents at the size [Practices > Maintenance] names or when User asks. Set it up under [Practices > Teams]: independent assessment for the opening notes, then challenge and stress test. The author of the drafts never sits on their challenge. Each seat owns one question:
 
 | Seat | Used by | Question it owns |
 | --- | --- | --- |

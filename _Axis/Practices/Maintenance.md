@@ -26,7 +26,7 @@
 
 ## Sizing a run
 
-Measure first. One agent runs the whole treatment for a small project. Use Subagents ([Practices > Delegation]) or an Axis Team of Agents ([Practices > Teams]) only when the size warrants it or User asks; as a rough line, Instructions over about 100 KB or more than about 50 open Tasks. The treatment plan says which was chosen and why. User's approval of the plan covers the helpers it names; live model work stays within [Settings > Model Access] and the project's own limits.
+Measure first. One agent runs the whole treatment for a small project. Use an Axis Team of Agents ([Practices > Teams]) only when the size warrants it or User asks; as a rough line, Instructions over about 100 KB or more than about 50 open Tasks. The treatment plan says which was chosen and why. User's approval of the plan covers the helpers it names; live model work stays within [Settings > Model Access] and the project's own limits.
 
 Give each step its effort in minutes or hours of agent work and its risk:
 

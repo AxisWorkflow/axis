@@ -1,7 +1,7 @@
 # Changelog
 > **Purpose:** Record Axis release identity and the structural migrations needed to update an existing project safely.
 
-current-version: 3.32
+current-version: 3.33
 changelog-format: 1
 self-update-baseline: 26.08.19
 
@@ -39,6 +39,41 @@ update-impact: automatic
 ### Verification
 
 - None.
+
+## 3.33
+
+released: 2026-12-09
+
+update-impact: automatic
+
+### Structural Changes
+
+- Add [Practices > Monitoring]: a spawner knows from files which seats it started are running, what each is doing and what waits for it. At spawn it writes register lines after the seat's Marker lines (`spawned-by:`, `label:`, `team:`, `work:`, `forecast-until:`, `bound:`, `quiet-minutes:`, `tracking:` and, on a re-issue, `continues:`) and a `STATUS [spawn]` line in its own Tracking file, and a `STATUS [return]` line when it closes the seat. A seat is `working` while it shows a sign of life (a new line in its own Tracking file or a changed file under its `work:` paths), `quiet` after 30 minutes without one (`quiet-minutes:` overrides it per seat), `silent` only after a status question stays unanswered for 15 minutes, and is stopped by a stop request that waits 10 minutes, then a tombstone. A seat that declares `STATUS [{scope}] waiting until {time} {what}` is not called quiet before then. A detected sleep gives 10 minutes of grace; a new seat is `starting` for 10 minutes. No new Setting. Monitoring was observed only in part on Claude Code on one Mac, where its programs have not yet run against live seats; on every other host it is designed, not observed.
+- Add `_Axis/Resources/agent-monitor.py` (optional): one plain line per new event for one spawner's seats, every open item reported at its start, one cursor file in `_Temp/Monitor/`; `--once` and `--exit-on-event` exit 3 when something needs the spawner. `agent-board.py` stays read-only and gains `--spawner`, `--team` and `--tree`, the states and flags of the Practice, the last sign of life with its evidence and each open question with its age. `turn.py` prints up to six `Handle before answering:` lines for a session that has seats, and one more when its monitor has stopped making passes; nothing for a session that has none.
+- Add `_Axis/Resources/seat-lease.py`: every line a seat writes to its own Tracking file through the Tracking helper renews that seat's own Marker, at most once a minute, through one shared function that `startup-state.py`, `checked-session.py` and `team-delegation.py` call; it replaces the 30-minute renewal rule of Team members. The Tracking helper also accepts a seat's own Marker that is over an hour old when it is present and has no tombstone. Another session's line never renews a Marker, and nothing renews a missing or tombstoned one. `startup-state.py track --wait-minutes N` writes the `waiting until` line.
+- A spawner may stop its own seat: `startup-state.py stop --session {spawner} --target {seat} --reason {text}` writes a tombstone with `killed-by: {spawner}` after checking the seat's `spawned-by:` line. A spawner never stops another spawner's seat; the User's and a held Main's rights are unchanged. The guardrails allow the read-only board and `agent-monitor.py --once` to helpers and refuse them `envelope.py launch` and `reissue`.
+- `envelope.py` carries the Monitoring habits in the TRACKING block and a time limit for long commands in AWARENESS. It adds the `--route contract-file` prompt (boundary lines, VALIDATE, AUTHORITY, one line pinning the saved contract copy by SHA-256 and the closing check; at most 3,500 bytes; Cross Examiner and Lookup keep the embedded route), the optional `TEAM:` contract part (Team ID, slot, peers, leader, growth grant), `launch` (Session IDs, Markers with the register lines, spawn lines, checked prompts and contract copies, all or nothing per seat; `--parent` adds the growth checks) and `reissue` (a new Session ID and Marker with `continues:`).
+- One form of delegation: every delegation is an Axis Team of Agents. A Team of one (the default, one helper) writes only what a helper writes; a light Team has several seats on one purpose; a recorded Team (charter, Jobs, Messages) is used only for a money or runtime ceiling across launches, a scheduled Job, an Auxiliary's proposal Team, recorded positions and checkpoints, survival of the leader, or seats started as separate programs. Lookup, Cross Examiner, Wiki and Local helpers are always a Team of one with no peers and no growth. Peers are the seats with the same `team:` line; they read each other's Tracking files and Markers and ask each other `ASK [to:{peer Session ID}]`. A seat grows only by hand-over under a growth grant (starts for the whole subtree, depth at most 3, roles Worker, Lookup or Cross Examiner, a write scope inside its own, a runtime share); no seat has one by default and a seat never starts agents itself. No hold of the recorded layer applies to a Team of one or a light Team.
+- [Practices > Teams] is the one Practice for handing work to agents. [Practices > Coordination] holds the rules of recorded Teams, including the plan contract, positions and checkpoints. [Practices > Agents], [Practices > Tracking], [Practices > Markers], `Start-Subagent.md`, `^track`, `^kill`, the Delegating kit and the Subagents Rule describe the one form and Monitoring.
+- Add `_Axis/Roles/SeatDuties.md`: the project layer, peer, seat-habit, leading and growing duties of Worker, Team Member and Team Leader, compiled into each role text from one source. The three role rows stay.
+- The Glossary defines Monitoring, sign of life, quiet limit, Team of one, light Team, recorded Team, seat and growth grant, and says an Axis Team of Agents may have one seat. The User Manual gains "Main tells you when a helper is stuck" and a paragraph on one form of delegation; the Specification gains "One form of delegation", "Monitoring delegated agents" and their evidence; the Help Index has entries for both.
+- No record is rewritten by the update: each earlier spawn counts as a Team of one whose Team ID is its spawn Log, and a Marker without register lines is counted as Main's and flagged `register-missing`.
+- A project Customization that names either retired Practice no longer fits; after the update it gets its own yes or no.
+
+### Project-State Migrations
+
+- None.
+
+### Retired Paths
+
+- `_Axis/Practices/Delegation.md` - replaced by `_Axis/Practices/Teams.md` (route choice, validation, staging, acceptance, retry and fallback).
+- `_Axis/Practices/Collaboration.md` - replaced by `_Axis/Practices/Teams.md` (the table of working methods) and `_Axis/Practices/Coordination.md` (plan contract, positions, checkpoints and plan amendment of recorded Teams).
+
+### Verification
+
+- On a disposable project updated from 3.32: `_Axis/Practices/Delegation.md` and `_Axis/Practices/Collaboration.md` are gone, no file of the project cites `[Practices > Delegation]` or `[Practices > Collaboration]`, and `_Axis/Practices/Monitoring.md`, `_Axis/Resources/agent-monitor.py`, `_Axis/Resources/seat-lease.py` and `_Axis/Roles/SeatDuties.md` are present and listed in the Manifest.
+- A Team of one writes the same files as a direct spawn (no Charter, Job or Message) and sends the same prompt; a spawner's stop writes a tombstone only for a seat whose `spawned-by:` names it; a seat's own Tracking line renews its own Marker and another session's line, a missing Marker and a tombstoned Marker renew nothing; a seat whose latest line says `waiting until` a time 80 minutes ahead is not `quiet` before 90 minutes; with the clock moved 12 hours no seat is `silent`; `launch --parent` refuses a child outside the grant; the short prompt stays under 3,500 bytes and a changed byte of the contract copy fails its pin.
+- The Help Index, the three generated topic indexes and the Manifest agree with the files.
 
 ## 3.32
 

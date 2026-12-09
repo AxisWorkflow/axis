@@ -7,7 +7,8 @@ and no new record with a malformed name. Links and record names inside a file ar
 (the delegated role rows of the generated role table), also: writes only inside that role's folders, and no tool may touch `_Axis/Secrets/`.
 For every helper, Axis type or not: no write to a governing file, no Agent, Task or other tool that starts or schedules
 agent work (helpers start no agents), and no shell call, Monitor or PowerShell command included, to a state-changing
-`_Axis/Resources/*.py` helper (Tracking, envelope checks and read-only record checks pass).
+`_Axis/Resources/*.py` helper (Tracking, a spawner's stop of its own seat, envelope checks, the agent board, one monitor
+pass and read-only record checks pass).
 For an OpenClaw agent listed under a guarded session role, the `axis-guardrails` plugin calls `--external {tool} {path}` or
 `--role {name} {tool} {path}`: no `_Axis/Secrets/`, no change to an existing file, and new files only where the role's row
 allows (today Project Subfolders, `_Axis/Submissions/` and `_Temp/`). The Claude Code hook reads JSON from stdin; both exit 2 with a reason to refuse, and 0 otherwise.
@@ -118,7 +119,10 @@ GOVERNING=('_Axis/PRINCIPLES.md','_Axis/RULES.md','_Axis/Rules/','_Axis/PRACTICE
            '_Axis/SETTINGS.md','_Axis/SURFACES.md','AGENTS.md','CLAUDE.md','GEMINI.md')
 SPAWN_TOOLS=('Agent','Task')
 # Shell calls a helper may make to Axis's own scripts: script -> subcommands that change no shared state.
-HELPER_SCRIPTS={'startup-state.py':('track',),'envelope.py':('new','check','assemble','instructions','governance'),'guardrails.py':('--check',),'record-check.py':('names','links','write-once')}
+# startup-state.py stop passes as a command form only: the program stops a seat only when its spawned-by: names the caller.
+HELPER_SCRIPTS={'startup-state.py':('track','stop'),'envelope.py':('new','check','assemble','instructions','governance'),'guardrails.py':('--check',),'record-check.py':('names','links','write-once')}
+# Read-only Axis programs without subcommands a helper may run: script -> options every such call must carry.
+HELPER_READERS={'agent-board.py':(),'agent-monitor.py':('--once',)}
 # A run of an Axis helper: an interpreter (or ./) followed by a path ending in _Axis/Resources/{script}.py, outside a
 # development copy (_Dev/...), then its arguments up to the next shell separator.
 SCRIPT_CALL=re.compile(r'(?:\bpython3?|\bsh|\bbash|(?:^|[\s;&|(])\.)(?:\s+-[A-Za-z]+)*\s*(\S*?)_Axis/Resources/([A-Za-z0-9_.-]+\.py)([^;&|\n]*)')
@@ -264,7 +268,13 @@ def helper_command(command):
     for m in SCRIPT_CALL.finditer(command):
         if '_Dev/' in m[1]:continue  # a development copy, not this project's helpers
         allowed=HELPER_SCRIPTS.get(m[2]);words=[w for w in m[3].split() if w]
+        if m[2] in HELPER_READERS:
+            if '$(' in m[3] or '`' in m[3] or not all(w in words for w in HELPER_READERS[m[2]]):
+                return f'helpers run {m[2]} only in its read-only form'+(f' ({" ".join(HELPER_READERS[m[2]])})' if HELPER_READERS[m[2]] else '')
+            continue
         sub=subcommand(words,('--root','--candidate-root','--controller-root'))
+        if m[2]=='envelope.py' and sub in ('launch','reissue'):
+            return 'helpers never run envelope.py launch and reissue: the spawner starts and re-issues seats'
         if allowed is None or sub not in allowed or '$(' in m[3] or '`' in m[3] or (m[2]=='envelope.py' and '--write' in words):
             return f'helpers never run state-changing Axis helpers ({m[2]})'
     return None

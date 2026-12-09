@@ -12,7 +12,7 @@
 - Entry protocol fixes Main or Auxiliary role once.
 - A validated prompt envelope fixes Subagent role.
 - Never re-judge a live role.
-- Load [Practices > Delegation] before routing or accepting delegated work.
+- Load [Practices > Teams] before routing or accepting delegated work.
 - Load [Practices > Agents] before coordinating roles or spawns.
 - Index-Detail records are named `{yyyy.mm.dd.hh.mm.ss.xxxZ}.md` - never described.
 - The 3-digit milliseconds and the `Z` are NOT optional - see [Rules > Timestamps].

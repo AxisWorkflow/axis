@@ -270,6 +270,7 @@ class CheckedTeamSession(CheckedSession):
         # A selected closing contract is Main-owned; a child Team has none. Refuse it rather than work without it.
         need(self.closing_contract is None or not self.store.read('Teams', team).get('delegated_only'), 'delegated-closing-unsupported')
         self.closing = load_module('team-closing') if self.closing_contract is not None else None
+        self.seat_lease = load_module('seat-lease'); self.seat_lease.bind(self.start)
         self.guard()
 
     def guard(self, name=None, arguments=None):
@@ -283,11 +284,12 @@ class CheckedTeamSession(CheckedSession):
             participating = own.get('done') is None
             if not participating and name is not None:
                 need(name == 'closing_status' or (name == 'closing_step' and arguments.get('action') == 'done'), 'closing-participation-ended')
-        # Activity renews only this existing, validated lease. Direct authority,
-        # budgets, expiry and closing participation must all pass first. renew
-        # rechecks identity/readback and refuses missing, replaced or stale leases.
-        if participating and self.start.time.time() - self.io.path(self.io.marker_name).stat().st_mtime >= 1800:
-            self.io.renew(self.io.marker_name, self.io.marker_body())
+        # Activity renews only this member's own existing, validated lease, at most once a minute (seat-lease.py).
+        # Direct authority, budgets, expiry and closing participation must all pass first; a missing, tombstoned
+        # or unrenewable lease refuses.
+        if participating:
+            renewal = self.seat_lease.renew_own(self.root, self.io.sid, io=self.io)
+            need(renewal in ('renewed', 'fresh'), 'lease_' + renewal)
         return state
 
     def call(self, name, arguments):

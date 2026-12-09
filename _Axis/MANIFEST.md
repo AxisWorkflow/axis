@@ -10,7 +10,7 @@
 - **`_Instructions/`** - The Instructions: the project's own files, read together (Project, Plan, Initiatives, Task index, Guidance, Settings, Mindset and Directives), and any other file the project keeps there.
 - **`_Inbox/`** - Drop folder for new material; Main Agent files each item into its home.
 - **`_Memos/`** - Memos to User: decisions, next steps, findings and Reviews; finished ones move to the archive folder.
-- **`_Temp/`** - Scratch space for regenerable files and protected recovery. Preserve active recovery, including verified context-hook preimages in `_Temp/Context/hook-rollback/`, until its operation and any rollback are verified.
+- **`_Temp/`** - Scratch space for regenerable files and protected recovery. Preserve active recovery, including verified context-hook preimages in `_Temp/Context/hook-rollback/`, until its operation and any rollback are verified. `_Temp/Monitor/` holds one cursor file per monitoring spawner and is safe to delete.
 - **`_Trash/`** - Deletion staging - each item is kept at least 2 days, then an automatic sweep deletes it.
 - **`_Wiki/`** - Knowledge base for project.
 
@@ -122,7 +122,6 @@
 - `_Axis/Practices/Customizations.md`
 - `_Axis/Practices/Dashboard.md`
 - `_Axis/Practices/Context.md`
-- `_Axis/Practices/Delegation.md`
 - `_Axis/Practices/Directives.md`
 - `_Axis/Practices/Flags.md`
 - `_Axis/Practices/Folders.md`
@@ -146,10 +145,10 @@
 - `_Axis/Practices/Submissions.md`
 - `_Axis/Practices/Messages.md`
 - `_Axis/Practices/Coordination.md`
-- `_Axis/Practices/Teams.md`
+- `_Axis/Practices/Teams.md` - the one Practice for handing work to agents: every delegation is an Axis Team of Agents (a Team of one, a light Team or a recorded Team).
+- `_Axis/Practices/Monitoring.md` - how a spawner knows which seats it started are running, what each is doing and what waits for it, and how it stops a quiet or silent one.
 - `_Axis/Practices/AuxiliaryTeams.md`
 - `_Axis/Practices/NestedTeams.md`
-- `_Axis/Practices/Collaboration.md`
 - `_Axis/Practices/Scheduling.md`
 - `_Axis/Practices/Reminders.md`
 - `_Axis/Practices/Settings.md`
@@ -276,22 +275,24 @@
 - `_Axis/Resources/Rebase.md` - transaction, dependency and Git procedures for an explicitly approved history cutoff
 - `_Axis/Resources/Load-Starting-Context.md`
 - `_Axis/Resources/Startup-Records-Manual.md` - complete manual startup record fallback, loaded only when selected.
-- `_Axis/Resources/startup-state.py` - optional local startup record accelerator and `record` command for any Index-Detail record; manual startup and minting remain available.
+- `_Axis/Resources/startup-state.py` - optional local startup record accelerator and `record` command for any Index-Detail record; its `track` command renews the writing seat's own Marker, and its `stop` command writes a spawner's tombstone for its own seat; manual startup, minting and the by-hand steps remain available.
 - `_Axis/Resources/record-check.py` - optional `^save` checks of record names and write-once files before a commit; the manual checks remain available.
-- `_Axis/Resources/envelope.py` - optional send-side Subagent envelope check (carried blocks, Role Text, Task Contract labels), nonce generator, prompt assembler, governance list and Guidance extractor; it writes only a governance list file on request, and Main's reading check remains available.
+- `_Axis/Resources/envelope.py` - optional send-side Subagent envelope check (carried blocks, Role Text, Task Contract labels), nonce generator, prompt assembler, governance list and Guidance extractor; it writes a governance list file on request, and `launch` and `reissue` (a spawner's, never a helper's) write a seat's Marker, spawn line, saved contract copy and prompt, and the Team's launch ledger, all under `_Temp/Envelopes/` except the Marker and the spawn line, with a short contract-file prompt; Main's reading check and the by-hand spawn remain available.
 - `_Axis/Resources/status.py` - optional `^status` and `^brief` helper; its only writes are under `_Temp/status/`; the Agent can compose the same by hand.
 - `_Axis/Resources/plugins.py` - optional Plugins and Customizations helper: `list`, `check` and `state()` read and hash only; `scan`, `enable-record`, `disable` and `remove` change only the two lists (and move a removed item to `_Trash/`), for a live Main session with a Main Log of the project owner's yes; `activate` runs usable Plugins' start steps after start-up and `run` runs one usable tool, each with a stripped environment, its time limit and capped output. boot.py calls it for one start-up line and to launch the start steps; turn.py reports their result. Without Python the Agent makes the same checks by hand.
 - `_Axis/Resources/project-health.py` - optional read-only measure of a project's weight and upkeep for `^fix` and `^audit`; the same measures can be taken by hand.
 - `_Axis/Resources/startup-survey.py` - optional one-call startup survey; the numbered Start-Session steps remain available.
 - `_Axis/Resources/boot.py` - one-command Main startup used by the entry files.
-- `_Axis/Resources/turn.py` - per-turn lease check and renewal used by the entry files.
+- `_Axis/Resources/turn.py` - per-turn lease check and renewal used by the entry files; it also lists what a session's seats need (`Handle before answering:`).
 - `_Axis/Resources/host-context.py` - Optional compaction hook command (`^install context hooks`): marks a compaction, gives a resumed or compacted session its Session ID, role and role guidance, a Codex compaction the startup core, and each Claude Code prompt the per-turn command; `bind`, `whoami`, `install`, `uninstall` and read-only `audit`. Plugin replacement/removal accepts only exact known bytes at listed paths and retains verified rollback bytes.
 - `_Axis/Resources/Host-Channels.md` - dated register of each host's persistent channel, compaction event, hook injection and trust model, and the `^install context hooks` route it allows; read by that route, never at startup.
 - `_Axis/Resources/context-check.py` - optional content check loaded by `turn.py`: proves Axis guidance is still in context and orders a reload when it is not; ships off in 3.17, where a compaction mark orders a periodic reload instead.
 - `_Axis/Resources/Boot-Manual.md` - shell-only startup when `boot.py` cannot run.
 - `_Axis/Resources/Entry-Protocol.md` - the complete startup and per-turn protocol; the path for a pending update.
 - `_Axis/Resources/Move-Project-Files.md` - manual move of the Instructions into `_Instructions/` from the place an earlier release kept them; loaded only while one is still there.
-- `_Axis/Resources/agent-board.py` - optional read-only tracking view for `^track` and the awareness pass; reading the files directly remains available.
+- `_Axis/Resources/agent-board.py` - optional read-only tracking view for `^track`, the awareness pass and Monitoring (states, flags, open questions per spawner or Team); reading the files directly remains available.
+- `_Axis/Resources/agent-monitor.py` - optional Monitoring program: prints one line per new event for one spawner's seats and keeps one cursor file in `_Temp/Monitor/`; the board and the per-turn check give the same states without it.
+- `_Axis/Resources/seat-lease.py` - the shared lease functions: renewal of a seat's own Marker after its own activity (a Tracking line through the helper, a checked Team tool call, a child-Team sponsor call), and a tombstone for a seat the issuer started or, for a child-Team sponsor, its own member; the functions live in `startup-state.py` (its `track` and `stop`), and this module loads them for `checked-session.py` and `team-delegation.py`.
 - `_Axis/Resources/Claim-Session.md`
 - `_Axis/Resources/Default-Directives.md` - the shipped default Directives; startup adds any missing from the project's `DIRECTIVES.md`.
 - `_Axis/Resources/merge-project.py` - optional local merge preview, preservation, approved apply/abort and durable retirement support.
@@ -383,6 +384,7 @@
 - `_Axis/Roles/Assistant.md`, `_Axis/Roles/Observer.md` - declared session role rows with their guidance; `Assistant.md` holds both Assistant profiles, private and shared channel.
 - `_Axis/Roles/CX.md`, `_Axis/Roles/Wiki.md`, `_Axis/Roles/Local.md`, `_Axis/Roles/Lookup.md`, `_Axis/Roles/Worker.md`, `_Axis/Roles/TeamMember.md`, `_Axis/Roles/TeamLeader.md` - delegated role rows; all but Wiki and Local carry Role Text.
 - `_Axis/Roles/Common.md` - shared conduct compiled into every delegated Role Text.
+- `_Axis/Roles/SeatDuties.md` - the seat duties of Worker, Team Member and Team Leader (project layer, peers, seat habits, leading and growing), compiled into those three Role Texts.
 - `_Axis/Roles/Delegating.md` - the delegating kit: role selection, carriers, the Task Contract and acceptance.
 - `_Axis/Resources/axis-folders.svg` - README illustration of an Axis project folder.
 

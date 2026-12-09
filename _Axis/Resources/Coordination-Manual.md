@@ -19,7 +19,7 @@
 
 ## Configurable methods and capacity
 
-Use [Practices > Teams] and [Practices > Collaboration] to select and record a method, exact revisions and evidence of required reviews. The helper is optional: manual setup checks roles, simultaneous availability, participation, synthesis and Main acceptance. Counts show coverage, never substance. Preserve plan history and name the in-flight disposition when changing method.
+Use [Practices > Teams] and [Practices > Coordination] to select and record a method, exact revisions and evidence of required reviews. The helper is optional: manual setup checks roles, simultaneous availability, participation, synthesis and Main acceptance. Counts show coverage, never substance. Preserve plan history and name the in-flight disposition when changing method.
 
 For capacity, distinguish the current Job/Team policy, project session ceiling, actual route availability and each active, reserved or uncertain attempt. An unrelated paused Job with no holder does not impose its local concurrency on new work. A cancellation alone never proves a process stopped. A missing route observation remains unknown; explain which specific condition prevents dispatch.
 

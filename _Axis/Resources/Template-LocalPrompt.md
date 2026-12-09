@@ -1,5 +1,5 @@
 # Template - Local Prompt
-> **Purpose:** Provide the fill-in skeleton for every Local Subagent spawn prompt after [Practices > Delegation] has selected the task and validator. Copy the template, replace the `{{...}}` placeholders, and delete unused constraint slots. The send / validate / retry procedure lives in [Start-Subagent > How to Start a Local Subagent].
+> **Purpose:** Provide the fill-in skeleton for every Local Subagent spawn prompt after [Practices > Teams] has selected the task and validator. Copy the template, replace the `{{...}}` placeholders, and delete unused constraint slots. The send / validate / retry procedure lives in [Start-Subagent > How to Start a Local Subagent].
 
 Rules for filling the template:
 

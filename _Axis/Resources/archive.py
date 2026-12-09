@@ -535,7 +535,10 @@ def to_archive(root, rel):
     base, why = ensure_archive(root)
     if base is None:
         return 'failed: ' + why
-    return move_file(root / rel, base / rel)
+    word = move_file(root / rel, base / rel)
+    if word in ('moved', 'tidied'):
+        _prune(root, rel)
+    return word
 
 
 def from_archive(root, rel):
@@ -547,7 +550,44 @@ def from_archive(root, rel):
     base, why = archive_root(root)
     if base is None:
         return 'failed: ' + why
-    return move_file(base / rel, root / rel)
+    word = move_file(base / rel, root / rel)
+    if word in ('moved', 'tidied') and archive_inside(root):
+        _prune(base, rel)
+    return word
+
+
+def _prune(top, rel):
+    """After rel left top: remove each folder above it that now holds no file (only empty folders), deepest first, up
+    to but never including its family folder (_Axis/{Family}, _Memos; for Messages its Teams and Individual folders).
+    A folder that holds any file, .DS_Store included, or a link stays, and so do all above it. Never raises."""
+    parts = rel.split('/')[:-1]
+    f = [_fold(p) for p in parts]
+    if f[:1] == [_fold('_Memos')]:
+        keep = 1
+    elif len(f) >= 2 and f[0] == _fold('_Axis') and f[1] in [_fold(x) for x in FAMILIES]:
+        keep = 3 if f[1] == _fold('Messages') and len(f) >= 3 and f[2] in (_fold('Teams'), _fold('Individual')) else 2
+    else:
+        return
+    for depth in range(len(parts), keep, -1):
+        folder = os.path.join(top, *parts[:depth])
+        try:
+            if not os.path.lexists(folder):
+                continue
+            if os.path.islink(folder) or not os.path.isdir(folder):
+                return
+            empty = []
+            for path, dirs, files in os.walk(folder, onerror=_raise):
+                if files or any(os.path.islink(os.path.join(path, d)) for d in dirs):
+                    return
+                empty.append(path)
+            for path in reversed(empty):
+                os.rmdir(path)
+        except OSError:
+            return
+
+
+def _raise(error):
+    raise error
 
 
 # ---- Ages and holds ([Practices > Archiving]) -------------------------------------------------
@@ -1515,6 +1555,8 @@ def retrieve(root, path):
                        data[:65536].decode('utf-8', 'replace')]
     word = move_file(hit.path, root / dest)
     lines = [word + ': ' + dest + ' (from ' + hit.where + ': ' + hit.rel + ')']
+    if word in ('moved', 'tidied') and hit.where == 'archive' and archive_inside(root):
+        _prune(archive_root(root)[0], hit.rel)
     if word == 'moved':
         try:
             index = _add_index_row(root, dest)

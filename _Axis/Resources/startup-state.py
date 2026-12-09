@@ -7,6 +7,8 @@ Any Index-Detail record, under the caller's own live Marker (body on stdin or --
   python3 _Axis/Resources/startup-state.py --root . record --session {Session ID} --family Logs
 Clear an abandoned, unpublished start at the user's request:
   python3 _Axis/Resources/startup-state.py --root . clear-start --session {held Main's Session ID}
+Stop a seat this session spawned (its Marker's `spawned-by:` names the caller):
+  python3 _Axis/Resources/startup-state.py --root . stop --session {Session ID} --target {seat} --reason TEXT
 """
 from __future__ import annotations
 import argparse
@@ -1659,7 +1661,7 @@ class Session(Startup):
     admission claim. Minting, claim, collision scan, exclusive create, read-back and Marker renewal are record()'s."""
     def __init__(self, root, session):
         super().__init__(root);parse_stamp(session)
-        self.state={'session':session,'phase':'session'};self.lease=None
+        self.state={'session':session,'phase':'session'};self.lease=None;self.own_stale=False
 
     def marker_body(self):return self.lease[0]
 
@@ -1684,35 +1686,79 @@ class Session(Startup):
             need(declared is None or row is declared or (row is not None and row['created_by']=='spawner'),'declared_role_mismatch',self.marker_name)
             self.lease=(text,identity(info),main)
         need(text==self.lease[0] and identity(info)==self.lease[1],'marker_mismatch',self.marker_name)
-        need(time.time()-info.st_mtime<3600,'lease_stale',self.marker_name)
+        # The Tracking helper accepts a spawned seat's own stale Marker while it is present and untombstoned (checked above).
+        if not (self.own_stale and not self.lease[2] and text.startswith(SPAWNED_PREFIXES)):
+            need(time.time()-info.st_mtime<3600,'lease_stale',self.marker_name)
         if self.lease[2]:need(not self.foreign_mains(),'foreign_main','_Axis/Agents')
 
-    def track(self, kind, scope, text):
-        """Append one current-time line to this session's telemetry, including its first line."""
+    def track(self, kind, scope, text, wait_minutes=None):
+        """Append one current-time line to this session's telemetry, including its first line. With wait_minutes the line
+        is `STATUS [{scope}] waiting until {time} {text}`; without a scope it takes the open INTENT's. A spawned seat's own
+        line renews its own Marker at most once a minute, and its own stale Marker is accepted while present and untombstoned;
+        a seat whose ID a present `continues:` Marker names is refused (retired_identity)."""
         need(kind in ('INTENT','STATUS','ASK','REPLY','DONE'),'tracking_type')
-        need(isinstance(scope,str) and 0<len(scope)<=1024 and not any(c in scope for c in '\r\n[]'),'tracking_scope')
+        need(wait_minutes is None or (kind=='STATUS' and type(wait_minutes) is int and 1<=wait_minutes<=1440),'tracking_wait')
         need(isinstance(text,str) and bool(text.strip()) and len(text.encode())<=4096 and not any(ord(c)<32 for c in text),'tracking_text')
-        if kind=='REPLY':
-            pair=re.fullmatch(r're:(\S+) (\S+)',scope);need(pair is not None and scope.isascii(),'tracking_reply_scope')
-            for part in pair.groups():
-                try:parse_stamp(part)
-                except Fault:raise Fault('tracking_reply_scope') from None
-        self.guard();relative='_Axis/Tracking/'+self.sid+'.md'
-        if kind=='DONE' and self.lease[0].startswith(SPAWNED_PREFIXES):
-            pending=self.unanswered_asks();need(not pending,'tracking_unanswered_ask',' | '.join(pending))
-        path=self.path(relative,missing=True)
-        fd=os.open(path,os.O_RDWR|os.O_APPEND|os.O_CREAT|os.O_NOFOLLOW,0o644)
+        self.own_stale=True
         try:
-            info=os.fstat(fd);regular(info,relative)
-            if info.st_size:
-                os.lseek(fd,-1,os.SEEK_END);need(os.read(fd,1)==b'\n','tracking_partial_line',relative)
-            self.guard();now=stamp();line=f'{now} - {self.sid} - {kind} [{scope}] {text}\n';raw=line.encode()
-            write_fd(fd,raw);os.fsync(fd)
-            need(identity(path.stat())==identity(info),'tracking_replaced',relative)
-            os.lseek(fd,-len(raw),os.SEEK_END);need(os.read(fd,len(raw))==raw,'tracking_readback',relative)
-            self.guard()
-            return {'status':'appended','path':relative,'timestamp':now,'type':kind}
-        finally:os.close(fd)
+            if scope is None and wait_minutes is not None:
+                self.guard();scope=self.open_intent();need(scope is not None,'tracking_no_intent')
+            need(isinstance(scope,str) and 0<len(scope)<=1024 and not any(c in scope for c in '\r\n[]'),'tracking_scope')
+            if kind=='REPLY':
+                pair=re.fullmatch(r're:(\S+) (\S+)',scope);need(pair is not None and scope.isascii(),'tracking_reply_scope')
+                for part in pair.groups():
+                    try:parse_stamp(part)
+                    except Fault:raise Fault('tracking_reply_scope') from None
+            self.guard();relative='_Axis/Tracking/'+self.sid+'.md';seat=self.lease[0].startswith(SPAWNED_PREFIXES)
+            # A re-issued seat's old ID is never revived: a present Marker that `continues:` it retires it.
+            heir=self.successor() if seat else None
+            need(heir is None,'retired_identity','_Axis/Agents/'+str(heir)+'.md')
+            if kind=='DONE' and seat:
+                pending=self.unanswered_asks();need(not pending,'tracking_unanswered_ask',' | '.join(pending))
+            path=self.path(relative,missing=True)
+            fd=os.open(path,os.O_RDWR|os.O_APPEND|os.O_CREAT|os.O_NOFOLLOW,0o644)
+            try:
+                info=os.fstat(fd);regular(info,relative)
+                if info.st_size:
+                    os.lseek(fd,-1,os.SEEK_END);need(os.read(fd,1)==b'\n','tracking_partial_line',relative)
+                self.guard();moment=dt.datetime.now(dt.timezone.utc);now=stamp(moment)
+                if wait_minutes is not None:
+                    text=f'waiting until {stamp(moment+dt.timedelta(minutes=wait_minutes))} {text}';need(len(text.encode())<=4096,'tracking_text')
+                line=f'{now} - {self.sid} - {kind} [{scope}] {text}\n';raw=line.encode()
+                write_fd(fd,raw);os.fsync(fd)
+                need(identity(path.stat())==identity(info),'tracking_replaced',relative)
+                os.lseek(fd,-len(raw),os.SEEK_END);need(os.read(fd,len(raw))==raw,'tracking_readback',relative)
+                # Only this seat's own line renews only its own Marker; a missing or tombstoned one fails the guard below.
+                lease=renew_own(self.root,self.sid,io=self) if seat else None
+                self.guard()
+                result={'status':'appended','path':relative,'timestamp':now,'type':kind}
+                if lease is not None:result['lease']=lease
+                return result
+            finally:os.close(fd)
+        finally:self.own_stale=False
+
+    def successor(self):
+        """The Session ID of a present Marker whose `continues:` line names this session, else None. A successor is
+        minted after its seat, so only later IDs are read, 8 KB each, without following links."""
+        folder=self.path('_Axis/Agents',kind='directory');line=re.compile(r'^continues: '+re.escape(self.sid)+r'[ \t]*\r?$',re.M)
+        for entry in sorted(os.scandir(folder),key=lambda e:e.name):
+            sid=entry.name[:-3]
+            if not entry.name.endswith('.md') or not ID.fullmatch(sid) or sid<=self.sid or not entry.is_file(follow_symlinks=False):continue
+            try:fd=os.open(entry.path,os.O_RDONLY|os.O_NOFOLLOW)
+            except OSError:continue
+            try:head=os.read(fd,8192).decode('utf-8','replace')
+            finally:os.close(fd)
+            if line.search(head):return sid
+        return None
+
+    def open_intent(self):
+        """Scope of this session's latest INTENT that no later DONE of the same scope closed, or None."""
+        mine=self.read('_Axis/Tracking/'+self.sid+'.md',optional=True,limit=16777216) or ''
+        open_scopes={}
+        for kind,scope in re.findall(r'^\S+ - '+re.escape(self.sid)+r' - (INTENT|DONE) \[([^\]\r\n]*)\]',mine,re.M):
+            open_scopes.pop(scope,None)
+            if kind=='INTENT':open_scopes[scope]=True
+        return list(open_scopes)[-1] if open_scopes else None
 
     def unanswered_asks(self):
         """IDs of ASK lines addressed to this session by a live sender with no REPLY in this session's own file."""
@@ -1755,6 +1801,67 @@ class Session(Startup):
         if isinstance(families,tuple) and not spawn:need(family in families,'role_record',family)
         final,name=self.record(family,lambda _:content)
         return {'status':'created','id':final,'path':name}
+
+# A seat's own lease and its spawner's stop. seat-lease.py exposes these two to checked-session.py and team-delegation.py;
+# they live here because this helper imports no other file.
+def renew_own(root, session_id, now=None, min_interval=60, *, io=None):
+    """Renew a spawned seat's own Marker through the checked renewal (Session.renew: lease guard, read-back, same file,
+    tombstone before and after) once it is min_interval seconds old by the clock `now` (default the host clock). io is the
+    caller's own validated Session; without it a new one is opened, whose guard refuses a Marker an hour old. Never creates
+    a Marker or renews a tombstoned one; Main and the other session roles keep their own lease rules and are refused.
+    Returns 'renewed', 'fresh', 'missing', 'killed' or 'refused'."""
+    if not (isinstance(session_id,str) and ID.fullmatch(session_id)) or type(min_interval) not in (int,float) or min_interval<0:return 'refused'
+    marker='_Axis/Agents/'+session_id+'.md';kill='_Axis/Agents/'+session_id+'.kill'
+    try:
+        files=ProjectFiles(root);files.merge_access()
+        if files.exists(kill):return 'killed'
+        text=files.read(marker,optional=True)
+        if text is None:return 'missing'
+        if not text.startswith(SPAWNED_PREFIXES):return 'refused'
+        clock=time.time() if now is None else float(now)
+        if clock-files.path(marker).stat().st_mtime<min_interval:return 'fresh'
+        session=io if io is not None else Session(root,session_id)
+        if session.sid!=session_id:return 'refused'
+        session.renew(session.marker_name,text)
+        return 'killed' if files.exists(kill) else 'renewed'
+    except FileNotFoundError:return 'missing'
+    except Exception as error:
+        code=getattr(error,'code',None)
+        if code=='lease_killed':return 'killed'
+        if code=='lease_missing' or (code=='missing_path' and getattr(error,'path',None)==marker):return 'missing'
+        return 'refused'
+
+MEMBER_SUBJECT_TAIL='Delegated Team member'  # team-delegation.py mints `{spawned prefix}Delegated Team member` Markers
+
+def stop_seat(root, issuer, target, reason, now=None, *, member_of=None):
+    """Write `_Axis/Agents/{target}.kill` (`killed-by: {issuer}`, the time, the reason) exclusively, only when the target's
+    spawned-seat Marker names the issuer in its one `spawned-by:` line. With member_of the caller is the sponsor of that
+    child Team and has proved it under the Team's lock; the target must be a member Marker minted for exactly that Team.
+    The Marker stays. Returns 'stopped', 'already', 'missing', 'not-yours' or 'refused'."""
+    if not all(isinstance(v,str) and ID.fullmatch(v) for v in (issuer,target)) or issuer==target:return 'refused'
+    if member_of is not None and not (isinstance(member_of,str) and ID.fullmatch(member_of)):return 'refused'
+    if not (isinstance(reason,str) and reason.strip() and len(reason.encode('utf-8'))<=2048
+            and all(line.strip() and not any(ord(c)<32 or ord(c)==127 for c in line) and not line.startswith('killed-by:') for line in reason.split('\n'))):return 'refused'
+    marker='_Axis/Agents/'+target+'.md';kill='_Axis/Agents/'+target+'.kill'
+    try:
+        files=ProjectFiles(root)
+        if files.exists(kill):return 'already'
+        text=files.read(marker,optional=True)
+        if text is None:return 'missing'
+        lines=text.splitlines()
+        if not text.startswith(SPAWNED_PREFIXES):return 'not-yours'
+        if member_of is not None:
+            mine=lines[0].split(': ',1)[-1]==MEMBER_SUBJECT_TAIL and [l for l in lines if l.startswith('delegated-team:')]==['delegated-team: '+member_of]
+        else:mine=[l for l in lines if l.startswith('spawned-by:')]==['spawned-by: '+issuer]
+        if not mine:return 'not-yours'
+        when=stamp(None if now is None else dt.datetime.fromtimestamp(float(now),dt.timezone.utc))
+        body=('killed-by: '+issuer+'\n'+when+'\n'+reason+'\n').encode('utf-8')
+        try:fd=os.open(files.path(kill,missing=True),os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o644)
+        except FileExistsError:return 'already'
+        try:write_fd(fd,body)
+        finally:os.close(fd)
+        return 'stopped' if files.read(kill).encode('utf-8')==body else 'refused'
+    except Exception:return 'refused'
 
 class Admission(Startup):
     """3.16 declared-role admission. The helper checks the declaration against the User's surface table and writes the
@@ -1869,7 +1976,8 @@ def main():
             if name=='record-capabilities':command.add_argument('--observations',required=True)
         record=sub.add_parser('record');record.add_argument('--session',required=True);record.add_argument('--family',required=True);record.add_argument('--body-file')
         memo=sub.add_parser('memo');memo.add_argument('--session',required=True);memo.add_argument('--subject',required=True);memo.add_argument('--body-file')
-        track=sub.add_parser('track');track.add_argument('--session',required=True);track.add_argument('--type',choices=('INTENT','STATUS','ASK','REPLY','DONE'),required=True);track.add_argument('--scope',required=True);track.add_argument('--text',required=True)
+        track=sub.add_parser('track');track.add_argument('--session',required=True);track.add_argument('--type',choices=('INTENT','STATUS','ASK','REPLY','DONE'));track.add_argument('--scope');track.add_argument('--text',required=True);track.add_argument('--wait-minutes')
+        stop=sub.add_parser('stop');stop.add_argument('--session',required=True);stop.add_argument('--target',required=True);stop.add_argument('--reason',required=True)
         args=parser.parse_args()
         if args.operation=='clear-start':
             result=clear_start(args.root,args.session)
@@ -1911,7 +2019,19 @@ def main():
             if view and view.clearance:result.update(view.clearance)
             print(json.dumps(result));return 3
         if args.operation=='track':
-            engine=Session(args.root,args.session);print(json.dumps(engine.track(args.type,args.scope,args.text),sort_keys=True));return 0
+            wait=None
+            if args.wait_minutes is None:need(args.type is not None and args.scope is not None,'arguments')
+            else:
+                need(re.fullmatch(r'[0-9]{1,4}',args.wait_minutes) is not None and args.type in (None,'STATUS'),'tracking_wait')
+                wait=int(args.wait_minutes)
+            engine=Session(args.root,args.session);print(json.dumps(engine.track(args.type or 'STATUS',args.scope,args.text,wait),sort_keys=True));return 0
+        if args.operation=='stop':
+            # The issuer's own lease must hold; stop_seat checks that the target's spawned-by: names the issuer.
+            engine=Session(args.root,args.session);engine.guard()
+            status=stop_seat(engine.root,args.session,args.target,args.reason)
+            result={'status':status,'issuer':args.session,'target':args.target}
+            if status in ('stopped','already'):result['path']='_Axis/Agents/'+args.target+'.kill'
+            print(json.dumps(result,sort_keys=True));return 0 if status in ('stopped','already') else 2
         if args.operation=='memo':
             content=body_input(args.body_file);engine=Session(args.root,args.session)
             print(json.dumps(engine.memo(args.subject,content),sort_keys=True));return 0

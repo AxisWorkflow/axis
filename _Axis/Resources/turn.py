@@ -563,6 +563,72 @@ if role['version_bound']:
             if n.is_file() and not n.is_symlink() and n.stat().st_mtime>since:changed.append(n.relative_to(root).as_posix())
         if changed:items.append('guidance changed since your last turn ('+', '.join(changed[:4])+(f', +{len(changed)-4} more' if len(changed)>4 else '')+'): re-read it before relying on it')
     except (OSError,ValueError):pass
+def seat_items():
+    """Practices/Monitoring.md: at most six items for the seats this session spawned (questions to it, then silent, past-bound,
+    quiet, finishing and ended seats), and one when its monitor stopped.
+    Without seats it adds one directory read and prints nothing; states come from agent-board.py's monitor()."""
+    try:names=os.listdir(agents)
+    except OSError:return []
+    owned=re.compile(r'^spawned-by: '+re.escape(o.session)+r'[ \t]*\r?$',re.M);seats=False
+    for n in names:
+        if n==marker.name or not n.endswith('.md') or not STAMP.fullmatch(n[:-3]) or not safe_file(agents/n):continue
+        try:
+            with open(agents/n,encoding='utf-8',errors='replace') as f:seats=bool(owned.search(f.read(4096)))
+        except OSError:continue
+        if seats:break
+    if not seats:
+        own=root/'_Axis/Tracking'/f'{o.session}.md'
+        try:
+            with open(own,encoding='utf-8',errors='replace') as f:text=f.read(1_000_000) if safe_file(own) else ''
+        except OSError:text=''
+        if ' - STATUS [spawn] ' in text:
+            tag=' - '+o.session+' - STATUS ['
+            spawned={m[1] for m in re.finditer(r'^\S+'+re.escape(tag)+r'spawn\] ('+STAMP.pattern+r') ',text,re.M)}
+            spawned-={m[1] for m in re.finditer(r'^\S+'+re.escape(tag)+r'return\] ('+STAMP.pattern+r') ',text,re.M)}
+            seats=bool(spawned)
+    if not seats:return []
+    def show(v,n=100):
+        v=' '.join(''.join(c if c.isprintable() else ' ' for c in str(v or '')).split());return v if len(v)<=n else v[:n-3]+'...'
+    try:
+        helper=root/'_Axis/Resources/agent-board.py'
+        if not safe_file(helper):raise ValueError('unsafe board')
+        spec=importlib.util.spec_from_file_location('axis_turn_board',helper);board=importlib.util.module_from_spec(spec);spec.loader.exec_module(board)
+        r=board.monitor(root,spawner=o.session)
+    except (Exception,SystemExit):return ["your seats' states are unavailable: read their Markers and Tracking files under _Axis/Practices/Monitoring.md"]
+    words={o.session.lower(),'any',str(role.get('reference_word') or role['name']).lower()}
+    seat=lambda d:f"seat {show(d.get('label') or '-',40)} ({d.get('id')})"
+    listed=set();delegates=[d for d in r.get('delegates') or [] if isinstance(d,dict)];by={d.get('id'):d for d in delegates}
+    # The spawner's own open status question to a seat: a quiet seat that has one is not asked again.
+    asked={}
+    for a in r.get('open_asks') or []:
+        if isinstance(a,dict) and a.get('from')==o.session and str(a.get('text','')).lower().startswith('status') and isinstance(a.get('age_minutes'),int):
+            asked[a.get('to')]=min(asked.get(a.get('to'),a['age_minutes']),a['age_minutes'])
+    def quiet(d):
+        if d.get('id') in asked:return f"{seat(d)} is quiet ({show(d.get('evidence'),80)}) - status asked {asked[d.get('id')]} minutes ago; wait for its REPLY (silent after 15 minutes without one)"
+        return f"{seat(d)} is quiet ({show(d.get('evidence'),80)}) - ask for status: ASK [to:{d.get('id')}] status: what are you doing, what is next, when will you next write?"
+    out=[f"question from {seat(by[a['from']]) if a.get('from') in by else show(a.get('from'))}, {a.get('age_minutes','?')} minutes old: \"{show(a.get('text'))}\" - answer once with REPLY [re:{a.get('time')} {a.get('from')}]"
+         for a in r.get('open_asks') or [] if isinstance(a,dict) and a.get('from')!=o.session and str(a.get('to','')).strip().lower() in words]
+    for test,say in ((lambda d:d.get('state')=='silent',lambda d:f"{seat(d)} is silent: your status request is unanswered - follow the stop steps of _Axis/Practices/Monitoring.md"),
+                     (lambda d:'past-bound' in (d.get('flags') or []),lambda d:f"{seat(d)} is past its bound - ask it to stop and return what it has (_Axis/Practices/Monitoring.md)"),
+                     (lambda d:d.get('state')=='quiet',quiet),
+                     (lambda d:d.get('state')=='finishing',lambda d:f"{seat(d)} wrote DONE - accept its return from disk, then write STATUS [return] {d.get('id')} accepted or rejected"),
+                     (lambda d:d.get('state')=='ended',lambda d:f"{seat(d)} ended without DONE - salvage its work (_Axis/Practices/Monitoring.md), or record the missing DONE when its return is in hand")):
+        for d in delegates:
+            if d.get('id') not in listed and test(d):listed.add(d.get('id'));out.append(say(d))
+    if len(out)>6:out=out[:5]+[f'{len(out)-5} more seat items: ^track shows them all']
+    cursor=root/'_Temp/Monitor'/f'{o.session}.json'
+    if os.path.lexists(cursor) and safe_file(cursor):
+        last,interval=None,60
+        try:
+            last=cursor.stat().st_mtime;value=json.loads(cursor.read_text(encoding='utf-8')[:65536])
+            if isinstance(value.get('last_pass'),(int,float)):last=float(value['last_pass'])
+            if isinstance(value.get('interval'),int) and 0<value['interval']<=3600:interval=value['interval']
+        except (OSError,ValueError,AttributeError):pass
+        gap=time.time()-last if last is not None else 0
+        if last is not None and gap>3*interval:
+            out.append('the monitor made no pass for '+(f'{int(gap//60)} minutes' if gap>=60 else f'{int(gap)} seconds')+f'; restart it in the background if you rely on it: python3 _Axis/Resources/agent-monitor.py --root . --spawner {o.session}')
+    return out
+items+=seat_items()
 def digest(path):
     try:return (path.stat().st_size,hashlib.sha256(path.read_bytes()).hexdigest()[:8]) if safe_file(path) else None
     except OSError:return None

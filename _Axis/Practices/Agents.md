@@ -9,13 +9,13 @@ Use the model name and effort reported at startup to decide Main admission under
 
 - Main Agent starts, monitors, and controls project subagents. An Auxiliary Agent may also own a scoped proposal Team under [Practices > AuxiliaryTeams]; its members return proposals through that Auxiliary owner to Main.
 
-- Before deciding whether or where to delegate, and before accepting a Subagent result, Main Agent follows [Practices > Delegation]. After selecting the route, follow [Start-Subagent] for the operational spawn procedure.
+- Before deciding whether or where to delegate, and before accepting a Subagent result, Main Agent follows [Practices > Teams]. After selecting the route, follow [Start-Subagent] for the operational spawn procedure.
 
 - Main Agent must always assign a subagent a specific role in the initial prompt.
 
 - Main Agent must wrap EVERY spawn in the nonce-bound Prompt Envelope - including a host's own convenience agents (explore/plan/review helpers) when used for project work; never spawn an agent without it (see [Start-Subagent]).
 
-- Main Agent should track subagents using its own, internal functionality - and/or the API exposed by the underlying host harness (handles, IDs, callbacks, etc.).
+- Main Agent monitors its delegates under [Practices > Monitoring]; host notices only wake it, and it acts on the records.
 
 - Specific subagent roles are defined below; Main Agent, however, can also invent temporary subagent roles that it assigns to a Worker, as needed.
 
@@ -23,7 +23,7 @@ Use the model name and effort reported at startup to decide Main admission under
 
 A Subagent is a subsidiary agent that is spawned to handle a specific task. Follow `_Axis/Resources/Start-Subagent.md` to spawn a Subagent. `Start-Subagent.md` contains specific instructions on how to draft an appropriate prompt for Subagents when using the Axis Workflow.
 
-A Worker assigned to an Axis Team of Agents may communicate directly with every teammate under its finite participation mandate, write its own Team workspace and read peer workspaces. It cannot edit peers or shared project files. Main reviews and integrates proposals; the leader coordinates discussion. Follow [Practices > Coordination > Direct collaboration] and carry these exact rights in the envelope.
+Every delegation is an Axis Team of Agents under [Practices > Teams]; one helper is a Team of one. Lookup, Cross Examiner, Wiki and Local helpers always run as a Team of one: they have no peers and never add seats. A member of a recorded Team may communicate with every teammate under its finite participation mandate, write its own Team workspace and read peer workspaces, but cannot edit peers or shared project files; Main reviews and integrates proposals and the leader coordinates discussion. Follow [Practices > Coordination > Direct collaboration] and carry these exact rights in the envelope.
 
 #### Types of Subagents
 

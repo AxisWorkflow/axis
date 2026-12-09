@@ -15,7 +15,9 @@ No provider is called and no process is started here. No lock is held across mod
 """
 import contextlib
 import copy
+import importlib.util
 import os
+from pathlib import Path
 import time
 
 C = None  # live view of the coordination module that loaded this file
@@ -32,7 +34,6 @@ GRANT_KEYS = {'version', 'depth', 'sponsors', 'actions', 'scope', 'purpose'}
 FENCE_KEYS = {'team', 'through', 'changes', 'drained', 'expired_holders'}
 DRAIN_WAIT = 2            # seconds to wait for one Team's lock when a change is fenced in the same call
 FENCE_WAIT_CEILING = 15   # bounded wait per Team; elapsed time never proves that its writer stopped
-LEASE_RENEW_AFTER = 1800  # seconds; the same threshold checked member tools use
 
 
 class _Core:
@@ -667,18 +668,28 @@ def _census(store, team=None):
     return live, minted
 
 
-def _tombstone(store, session, reason):
-    """Stop one lease with an exclusive kill tombstone, inside the caller's Team lock. The Marker stays as the
-    record of who minted it."""
+_LEASE = []
+
+
+def _lease():
+    """The shared seat lease and stop functions (seat-lease.py beside this file), loaded once."""
+    if not _LEASE:
+        spec = importlib.util.spec_from_file_location('axis_delegation_seat_lease', Path(__file__).with_name('seat-lease.py'))
+        module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
+        module.bind(C._START); _LEASE.append(module)
+    return _LEASE[0]
+
+
+def _tombstone(store, session, team, reason):
+    """Stop one member lease of the caller's own child Team with an exclusive kill tombstone, inside that Team's
+    lock (seat-lease.py stop_seat, the sponsor's right). The Marker stays as the record of who minted it."""
     path = store.path('_Axis/Agents/' + session + '.kill', missing=True)
     if path.exists(): return False
-    body = 'killed-by: ' + store.session + '\n' + time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()) + '\n' + reason + '\n'
     store._check_lock()
-    try: fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
-    except FileExistsError: return False
-    try:
-        C._START.write_fd(fd, body.encode()); os.fsync(fd)
-    finally: os.close(fd)
+    result = _lease().stop_seat(store.root, store.session, session, reason, member_of=team)
+    if result in ('already', 'missing'): return False  # a missing Marker already means stop
+    C.need(result != 'not-yours', 'delegated-member-origin')
+    C.need(result == 'stopped', 'delegated-stop-refused')
     return True
 
 
@@ -758,7 +769,7 @@ def _admit(store, team, slot, operation_key, request):
     usable = [s for s in spare if minted[s]['fresh'] and minted[s]['admission'] == operation_key]
     keep = usable[0] if usable else None
     for session in spare:
-        if session != keep: _tombstone(store, session, 'unbound member Marker retired by its sponsor; never launched')
+        if session != keep: _tombstone(store, session, team, 'unbound member Marker retired by its sponsor; never launched')
     if keep is not None: return keep, '_Axis/Agents/' + keep + '.md', 'adopted'
     configured = store.io.setting('Max Concurrent Sessions')
     cap = int(configured) if isinstance(configured, str) and configured.isascii() and configured.isdigit() and 1 <= int(configured) <= 100 else 10
@@ -773,7 +784,7 @@ def _admit(store, team, slot, operation_key, request):
     # admission counts again after minting and withdraws its own Marker, before it is bound, if the count is
     # over. The last admission to count sees every Marker that stays, so the Markers that stay fit the cap.
     if len(_census(store)[0]) > cap:
-        _tombstone(store, session, 'member Marker withdrawn at admission; project concurrency cap reached')
+        _tombstone(store, session, team, 'member Marker withdrawn at admission; project concurrency cap reached')
         raise C.CoordinationError('project-concurrency')
     return session, path, 'created'
 
@@ -867,7 +878,7 @@ def replace(store, team, slot, operation_key, checkpoint=None):
                 if tombstone is not None and reason in tombstone.splitlines():
                     pins = [line for line in tombstone.splitlines() if line.startswith('admission-request: ')]
                     C.need(pins == ['admission-request: ' + request] or (not pins and slot != 'leader'), 'delegated-operation-conflict')
-                _tombstone(store, previous, reason + '\nadmission-request: ' + request)
+                _tombstone(store, previous, team, reason + '\nadmission-request: ' + request)
             session, path, status = _admit(store, team, slot, operation_key, request)
         if slot == 'leader': result = _bind(store, team, slot, session, status, operation_key, 'replace_leader', {'session': session, 'previous': previous, 'checkpoint': checkpoint}, expected=view['head'], request=request)
         else: result = _bind(store, team, slot, session, status, operation_key, expected=view['head'], request=request)
@@ -884,7 +895,7 @@ def retire(store, team, session):
         with store.locked(team=team):
             minted = _census(store, team)[1]
             C.need(session in minted, 'delegated-member-origin')
-            done = _tombstone(store, session, 'member Marker retired by its sponsor; Team ' + team)
+            done = _tombstone(store, session, team, 'member Marker retired by its sponsor; Team ' + team)
         return {'status': 'retired' if done else 'already-retired', 'session': session, 'team': team, 'slot': minted[session]['slot'],
                 'outstanding_attempts': _outstanding(store, team, session),
                 'note': 'a tombstone is not proof of process exit; record a boundary or reconcile each outstanding attempt'}
@@ -901,12 +912,10 @@ def renew(store, team):
 
 
 def _keep_lease(store):
-    """Activity under live authority renews only the caller's own existing, validated lease."""
-    try:
-        if time.time() - store.io.path(store.io.marker_name).stat().st_mtime >= LEASE_RENEW_AFTER:
-            store.io.renew(store.io.marker_name, store.io.marker_body())
-    except (C._START.Fault, OSError):
-        pass  # The operation already completed; a lease that cannot be renewed is refused at its next use.
+    """Activity under live authority renews only the caller's own existing, validated lease, at most once a minute.
+    The operation already completed; a lease that cannot be renewed is refused at its next use."""
+    try: _lease().renew_own(store.root, store.session, io=store.io)
+    except OSError: pass
 
 
 def job(store, mandate, operation_key):

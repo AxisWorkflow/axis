@@ -69,7 +69,7 @@ The complete prompt must carry the ordinary envelope and explicitly require:
 - write only its own parent-project Tracking file when the carried Tracking directive permits it;
 - return per child: exact path, Project Name, Agent picture, last activity, progress, blockers, queued-request summary, source paths, and uncertainty.
 
-Main validates every source path and material conclusion before writing or relaying the report. First use [Practices > Delegation] to decide whether the scope benefits from isolation or parallel collection; a small serial inspection is not a downgrade. When an eligible planned spawn cannot run because `host-spawn` is absent, invalid, refused, or an envelope cannot be built safely, Main performs the same read serially. The requested report still completes; only the selected isolation or parallelism is lost, and that material downgrade is logged under [Practices > Logs > Capability Downgrades].
+Main validates every source path and material conclusion before writing or relaying the report. First use [Practices > Teams] to decide whether the scope benefits from isolation or parallel collection; a small serial inspection is not a downgrade. When an eligible planned spawn cannot run because `host-spawn` is absent, invalid, refused, or an envelope cannot be built safely, Main performs the same read serially. The requested report still completes; only the selected isolation or parallelism is lost, and that material downgrade is logged under [Practices > Logs > Capability Downgrades].
 
 ## Supervision Records and Active Window
 

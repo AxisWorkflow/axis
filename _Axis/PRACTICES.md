@@ -32,8 +32,8 @@ Read before the matching action.
 - [Practices > Plugins], [Practices > Customizations] - A project's own programs and changes.
   *Load for either or its Command; read an enabled Customization before the text it replaces.*
 
-- [Practices > Delegation] - Choose if, where, how to delegate, validate, accept work.
-  *Load before delegating work or accepting a Subagent result.*
+- [Practices > Teams], [Practices > Monitoring] - Hand work to agents; monitor them.
+  *Load before delegating or accepting delegated work, and while a delegate runs.*
 
 - [Practices > Agents], [Practices > Channels] - Agent detail, Host Harness, declared roles.
   *Load as a Subagent or Auxiliary Agent, or before coordinating roles, channels, spawns or parallel work.*
@@ -92,9 +92,7 @@ Read before the matching action.
 - [Practices > Messages]
   *Load for recording or disposition.*
 
-- [Practices > Teams], [Practices > Collaboration] - Team setup and methods.
 - [Practices > NestedTeams] - load for a delegation grant, sponsor operations or supervision of child Teams.
-  *Load for setup or method changes.*
 
 - [Practices > Notes] - Writing, renewing, and archiving Notes.
   *Load for `^note`, `^notes`, renewing, retiring, restoring, or selecting a Note to archive.*
