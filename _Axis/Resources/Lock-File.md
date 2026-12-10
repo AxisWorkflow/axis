@@ -3,7 +3,7 @@
 
 ## Prerequisites
 
-Read `Storage Policy` and `host-storage` under [Practices > Flags > Reading Flags]. Only exact policy `auto` together with valid `atomic` permits this protocol. `single-writer`, missing/malformed policy, `serialized`, `unknown`, cloud-sync replicas, and independently writable clones GOTO Degraded Mode. A local probe is not distributed consensus.
+Read `Storage Policy` and `host-storage` under [Practices > Flags > Reading Flags]. Only exact policy `auto` together with valid `atomic` permits this protocol. `single-writer`, missing/malformed policy, `serialized`, `unknown`, cloud-sync replicas, and independently writable clones GOTO Degraded Mode.
 
 ## Degraded Mode
 
@@ -34,9 +34,9 @@ Verify the retained `OWNER` token and your lease immediately before writing. Pre
 
 ## Shared Network Folders
 
-A project on a LAN share (SMB, CIFS, NFS) runs in Degraded Mode: startup classifies it as `serialized`, so one writer works at a time. Folder locks are not proven safe on network folders: until a specific server is qualified, writers serialize. Behaviours to expect even with one writer:
+A project on a LAN share (SMB, CIFS, NFS) runs in Degraded Mode: startup classifies it as `serialized`, so one writer works at a time. Behaviours to expect even with one writer:
 
-- **Busy rename or open.** Replacing a file another computer is reading can fail for about a second with "resource busy" or "permission denied". Retry the same step for up to 10 seconds, then stop and report. The installed Python helpers already do this.
+- **Busy rename or open.** Replacing a file another computer is reading can fail for about a second with "resource busy" or "permission denied". Retry the same step for up to 10 seconds, then stop and report.
 - **Briefly missing or stale.** During or just after another computer's change, a reader can see an old copy or no file. Recheck after a short pause before acting on "not found" or on a value that looks outdated.
 - **Open files and deletes.** A deleted file stays "delete pending" while open, so a folder holding it cannot be removed yet: close a file before removing its folder.
 - **Locks and outages.** On macOS shares, a held `flock` reports "permission denied" rather than "would block", and `lockf` is not supported. An unreachable server makes writes wait rather than fail.
@@ -46,7 +46,7 @@ A project on a LAN share (SMB, CIFS, NFS) runs in Degraded Mode: startup classif
 Stale cleanup is permitted only during **quiescent recovery:** User or trusted host controls establish that all other writer processes have stopped, no delayed holder can resume, and new sessions, schedules, and spawns are suspended for the whole recovery. The recovering Main holds no ordinary locks. Marker age, a tombstone, and an `mtime` recheck alone do not establish these conditions.
 
 **Unfinished start-up locks (`_Axis/Flags/starting.lock/`).** Two bounded paths clear an unfinished start without a full manual sweep:
-- **Abandoned stopped start:** after retiring a session whose start did not finish (`^retire` or `axis retire`), when its `.kill` stop record exists, its session Marker is absent and its lock is free, the next ordinary start clears `_Axis/Flags/starting` and `_Axis/Flags/starting.lock/`, logs `Unfinished start cleared`, and continues admission (if the lock folder removal fails, the lock owner is preserved for a retry, and if the file system still refuses removal, manual quiescent recovery of the lock is still needed).
+- **Abandoned stopped start:** after retiring a session whose start did not finish (`^retire` or `axis retire`), when its `.kill` stop record exists, its session Marker is absent and its lock is free, the next ordinary start clears `_Axis/Flags/starting` and `_Axis/Flags/starting.lock/`, logs `Unfinished start cleared`, and continues admission.
 - **Held Main clearing an unpublished takeover:** when a starter has been stuck over 150 seconds while the existing Main still holds `session-id`, the held Main follows [Displaced-Session > Clearing an unfinished takeover (held Main)] with owner approval (`startup-state.py clear-start`, or its manual steps).
 
 For every other stale lock, or when automatic recovery of `starting.lock/` cannot clear an unstopped, mismatched or refusal-blocked start:
@@ -55,11 +55,9 @@ For every other stale lock, or when automatic recovery of `starting.lock/` canno
 2. During the window, re-read the exact selected directory and its ownership, then remove that abandoned lock only. For `_Axis/Flags/starting.lock/`, inspect `starting.lock/OWNER`, `_Axis/Flags/starting` and the starter's `_Axis/Agents/{ID}.md` (and `.kill`) together: verify the starter is stopped (writing its `.kill` or retiring it if its Marker still exists, and removing its Marker), clear `_Axis/Flags/starting` (delete or write `cleared`), then remove `starting.lock/OWNER` and `rmdir _Axis/Flags/starting.lock`. Never modify another target file as part of lock cleanup. Apply [Rules > HostAndMeta > Deletion Fallback] if needed while the window remains exclusive.
 3. Verify removal before ending the window (including absence or `cleared` on `_Axis/Flags/starting`, and absence of `starting.lock/`). Release the maintenance exclusion, then reacquire normally for any target write. STOP.
 
-Renaming a stale path is not an ownership check: a fresh replacement may arrive between the age read and rename. No automatic rename-then-delete recovery runs beside possible writers.
-
 ## Stale-Lock Sweep
 
-Session Start and `^fix refresh` inventory directories ending exactly in `.lock/`, excluding their own startup admission directory. Re-read ownership and `mtime`, report stale or malformed candidates, and leave them untouched. Never directly delete or rename a live lock name. A requested cleanup follows Quiescent Recovery only after the quiescent recovery conditions above hold. The same restriction applies to abandoned timestamp claims; age is diagnostic, never authority to reclaim them.
+Session Start and `^fix refresh` inventory directories ending exactly in `.lock/`, excluding their own startup admission directory. Re-read ownership and `mtime`, report stale or malformed candidates, and leave them untouched. Never directly delete or rename a live lock name. A requested cleanup follows Quiescent Recovery. The same restriction applies to abandoned timestamp claims; age is diagnostic, never authority to reclaim them.
 
 ## Batch
 

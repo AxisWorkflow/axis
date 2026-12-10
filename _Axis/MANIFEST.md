@@ -283,6 +283,7 @@
 - `_Axis/Resources/project-health.py` - optional read-only measure of a project's weight and upkeep for `^fix` and `^audit`; the same measures can be taken by hand.
 - `_Axis/Resources/startup-survey.py` - optional one-call startup survey; the numbered Start-Session steps remain available.
 - `_Axis/Resources/boot.py` - one-command Main startup used by the entry files.
+- `_Axis/Resources/host-effort.py` - read-only host-side effort source used by `boot.py`: the reasoning effort that Codex's configuration files or its visible command line set for this session; an observed effort below medium refuses the start as a reported one does; a missing or unreadable source changes nothing.
 - `_Axis/Resources/turn.py` - per-turn lease check and renewal used by the entry files; it also lists what a session's seats need (`Handle before answering:`).
 - `_Axis/Resources/host-context.py` - Optional compaction hook command (`^install context hooks`): marks a compaction, gives a resumed or compacted session its Session ID, role and role guidance, a Codex compaction the startup core, and each Claude Code prompt the per-turn command; `bind`, `whoami`, `install`, `uninstall` and read-only `audit`. Plugin replacement/removal accepts only exact known bytes at listed paths and retains verified rollback bytes.
 - `_Axis/Resources/Host-Channels.md` - dated register of each host's persistent channel, compaction event, hook injection and trust model, and the `^install context hooks` route it allows; read by that route, never at startup.
@@ -363,6 +364,7 @@
 - `_Axis/Resources/archive.py` - the shared lookup every program uses when a file is not where expected, and the archive program behind `^archive` and `^retrieve`: state, setup, plan and move by age, search, bringing back, Note retirement and recovery protection. A program that cannot load it works with the project alone.
 - `_Axis/Resources/archive-migrate.py` - moves records from older archive layouts into the archive folder at the first start after an update; never stops the update or the start.
 - `_Axis/Resources/update-transaction.py`
+- `_Axis/Resources/manifest-absent.json` - the standing list of Manifest paths a release does not ship, each with its accepted Manifest sentence; `update-transaction.py manifest` reads it.
 - `_Axis/Resources/Load-Project-Overlay.md`
 - `_Axis/Resources/Lifecycle-Presentation.md`
 - `_Axis/Resources/overlay-identity.py`

@@ -31,7 +31,7 @@ Before delegating, read User preferences, [Settings > Budget], [Rules > Capabili
 A Team of one or a light Team needs only a host that can start an agent: any storage, no Python. Seats run at once only where [Start-Subagent > Restrictions & Fallback] allows.
 
 - **A light-Team seat keeps its contract's write scope**, shared files edited in place included; workspace rules and size limits bind recorded Teams only.
-- **No recorded-layer hold applies to a Team of one or a light Team** (archive history unavailable, placement missing or copied, `guidance-drift`, a stranded `main-control.lock`, storage qualification, a native budget hold). Its pinned contract copy protects it as `guidance-drift` protects a recorded Team.
+- **No recorded-layer hold applies to a Team of one or a light Team** (archive history unavailable, placement missing or copied, `guidance-drift`, a stranded `main-control.lock`, storage qualification, a native budget hold).
 
 ## Fixed shapes
 
@@ -58,7 +58,7 @@ A Team is recorded only for one of these needs, and work with one runs as a reco
 5. Work that must survive the loss of its leader and continue from records.
 6. Seats started as separate program sessions that Axis supervises and can stop.
 
-Seats that challenge each other need only peers unless the challenge must be recorded. A Team of one follows none of the recorded protocols.
+Seats that challenge each other need only peers unless the challenge must be recorded.
 
 ## Classify the work
 
@@ -152,4 +152,4 @@ The goal is the cheapest **qualified** path, not the cheapest model. [Settings >
 
 ## Floors on every host
 
-Without Python, the spawner writes the Marker lines, spawn and return lines and contract copy by hand and monitors by the manual steps of [Practices > Monitoring]. On cloud-synced or unknown storage, seats run one at a time. On a host that cannot start agents, Main does the work. Seats on other providers run on copies.
+Without Python, the spawner writes the Marker lines, spawn and return lines and contract copy by hand and monitors by the manual steps of [Practices > Monitoring]. On cloud-synced or unknown storage, seats run one at a time.

@@ -9,11 +9,10 @@ Notes are used for short-term reference to track/remember:
 - deadlines
 - reminders
 - facts that can go stale
-- etc.
 
-Notes have a body length limit (≤ 250 words) to economize on context. A live Note carries no fields, so its filename timestamp is the only record of when its content was true - and both precedence (a newer Note wins) and active-history selection read it. Revise a Note by writing a new one that supersedes it, or by renaming it to a current timestamp; never leave revised content sitting under an old timestamp. The User may edit a live Note directly, so treat a Note the User has touched as content whose timestamp is only approximate.
+Notes have a body length limit (≤ 250 words). A live Note carries no fields, so its filename timestamp is the only record of when its content was true. Revise a Note by writing a new one that supersedes it, or by renaming it to a current timestamp; never leave revised content sitting under an old timestamp. The User may edit a live Note directly, so treat a Note the User has touched as content whose timestamp is only approximate.
 
-For the startup Notes index, use [Start-Session] item 13: live Notes only, newest first by filename, up to 200 characters of each Line 1, never more than Max Notes. Check any unreadable entries before relying on them.
+For the startup Notes index, use [Start-Session] item 13: live Notes only, newest first by filename, at most the smaller of [Settings > Startup Note Subjects] (250 if missing or malformed) and [Settings > Max Notes], each Line 1 clipped to 200 characters. Check any unreadable entries before relying on them.
 
 **Contextualizing Notes:**
 
@@ -35,9 +34,9 @@ Then think through the implications of how the project would use that informatio
 - `Superseded` has been replaced or contradicted by newer durable state.
 - `Obsolete` concerns a condition that demonstrably ended.
 
-Recency carries weight because a newer Note wins when meanings conflict. A Note older than 30 days deserves review, but age alone never expires it. Renew an old Note only after confirming it is still accurate and important; the new timestamp means it was revalidated now. When its content changed, save the correction through `^note`.
+A newer Note wins when meanings conflict. A Note older than 30 days deserves review, but age alone never expires it. Renew an old Note only after confirming it is still accurate and important; the new timestamp means it was revalidated now. When its content changed, save the correction through `^note`.
 
-Do not add numeric priority or review fields to Notes. Keep their record shape small; `^notes` orders its report by action need, salience, and recency.
+Do not add numeric priority or review fields to Notes. `^notes` orders its report by action need, salience, and recency.
 
 ## Retiring a Note
 

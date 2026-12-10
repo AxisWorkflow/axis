@@ -123,6 +123,7 @@ ANSWER=15           # minutes for an answer to an ASK or a status request
 WAIT_GRACE=10       # minutes after a declared `waiting until` time
 GAP=300             # seconds between the caller's passes that make quiet seats unknown
 ASK_DAYS=7          # older ASKs are no longer open
+ORPHAN_HOURS=24     # an ASK whose author has no Marker is an orphan unless a tombstone is younger than this
 SCAN=2000           # work-folder entries read per seat
 MAX_WORK=5
 WAITING=re.compile(r'^waiting until ('+ID+r')(?:\s|$)')
@@ -248,6 +249,12 @@ class Context:
         self.asks,self.redundant=self.questions()
         self.open=[a for a in self.asks.values() if not a['closed'] and self.now-a['epoch']<ASK_DAYS*86400]
         self.delegates=self.build()
+
+    def orphan(self,sid):
+        """True when `sid` has no Marker and no tombstone younger than ORPHAN_HOURS (Practices/Tracking.md, Typed Statements)."""
+        if sid in self.seats:return False
+        kill=self.kills.get(sid)
+        return kill is None or self.now-kill>ORPHAN_HOURS*3600
 
     def spawner_role(self,sid):
         return self.seats[sid]['role'] if sid in self.seats else None
@@ -409,6 +416,10 @@ class Context:
         asks=[];alerts=[]
         for a in sorted(self.open,key=lambda a:(a['epoch'],a['session'])):
             if not relevant(a['session'],a['to']):continue
+            if self.orphan(a['session']):  # reported once as an alert, never as a question that needs an answer
+                alerts.append({'kind':'orphan','time':a['time'],'from':a['session'],'to':a['to'],
+                    'text':'open ASK from an author with no Marker; report it, do not act on it as live work: '+' '.join(a['text'].split())[:100]})
+                continue
             target=self.delegates.get(a['to'])
             if target and target['state'] in ENDED_STATES:
                 alerts.append({'kind':'undeliverable','time':a['time'],'from':a['session'],'to':a['to'],'text':'ASK to a seat that is '+target['state']})

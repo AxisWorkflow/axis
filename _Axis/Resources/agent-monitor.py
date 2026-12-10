@@ -7,7 +7,8 @@ Each pass takes the seats' states from monitor() in agent-board.py (the one plac
 plain line per new event: {UTC time} {EVENT} {label} {Session ID} {evidence}. A state change prints the state in
 capitals (QUIET, SILENT, FINISHING, ...); a new flag prints the flag (PAST-BOUND, ...); a new open question to the
 spawner prints ASK, then ASK-STILL-OPEN once at 15 and once at 60 minutes. MONITORING n gives the number of seats at
-the start and whenever it changes; a board alert prints its kind (COUNT-MISMATCH, UNDELIVERABLE, ...) once. Every
+the start and whenever it changes; a board alert prints its kind (COUNT-MISMATCH, UNDELIVERABLE, ORPHAN, ...) once. An
+ORPHAN is an open ASK whose author has no Marker (and no tombstone under 24 hours old); it never exits --exit-on-event. Every
 open item is reported at the start, so a question written before a restart is never lost. A gap between passes
 larger than ten intervals and at least five minutes prints one SLEPT line; quiet and silent then wait a 10-minute
 grace.
@@ -185,6 +186,9 @@ def run(root,spawner,interval=60,once=False,exit_on_event=False,clock=time.time,
         emit(event(now,'MONITORING','-','-',f"{result.get('watching',len(result.get('delegates') or []))} seat(s)"))
         items=open_items(result,spawner,mine,now)
         for _,line in items:emit(line)
+        for a in result.get('alerts') or []:  # an orphan is shown, never counted as an item that needs the spawner
+            if isinstance(a,dict) and a.get('kind')=='orphan':
+                _,word,sender,text,_n=alert(a);emit(event(now,word,label_of(result).get(sender),sender,text))
         return 3 if items else 0
     cur=read_cursor(root,spawner);cur.update(spawner=spawner,interval=interval);first=True;done=0;failed=None
     while True:

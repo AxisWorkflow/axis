@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "about": "Manifest paths a release of Axis does not ship, each with the Manifest sentence that was accepted for it. The update preparation passes an absent path only when it is listed here and its sentence still stands word for word in _Axis/MANIFEST.md; any other absent path stops the update. Approved by the owner on 7 December 2026; a change to this list is a change to the update handoff and is checked by an agent other than its author.",
+  "absent": [
+    {
+      "path": "_Axis/CUSTOMIZATIONS.md",
+      "sentence": "Customizations folder (`_Axis/Customizations/`) and its list (`_Axis/CUSTOMIZATIONS.md`) - optional and project-owned ([Practices > Customizations]). Absent means none; a release ships nothing in them and `^update` never changes them."
+    },
+    {
+      "path": "_Axis/Customizations/",
+      "sentence": "Customizations folder (`_Axis/Customizations/`) and its list (`_Axis/CUSTOMIZATIONS.md`) - optional and project-owned ([Practices > Customizations]). Absent means none; a release ships nothing in them and `^update` never changes them."
+    },
+    {
+      "path": "_Axis/PLUGINS.md",
+      "sentence": "Plugin list (`_Axis/PLUGINS.md`) - optional and project-owned: which Plugins are on, their settings and the owner's approval. Absent means none is on; no release ships it."
+    },
+    {
+      "path": "_Axis/Repairs/",
+      "sentence": "`_Axis/Repairs/` - optional durable originals for audited cosmetic repairs; created on demand, never release history."
+    },
+    {
+      "path": "_Axis/SURFACES.md",
+      "sentence": "Channel table (`_Axis/SURFACES.md`) - optional and User-owned ([Practices > Channels]); Main creates it on the User's first declaration, and absent means no declared channels."
+    },
+    {
+      "path": "_Axis/Splits/",
+      "sentence": "`_Axis/Splits/` - created on demand for approved split provenance and recovery; never template history."
+    },
+    {
+      "path": "_Temp/Context/hook-rollback/",
+      "sentence": "Preserve active recovery, including verified context-hook preimages in `_Temp/Context/hook-rollback/`, until its operation and any rollback are verified."
+    },
+    {
+      "path": "_Temp/Envelopes/",
+      "sentence": "`launch` and `reissue` (a spawner's, never a helper's) write a seat's Marker, spawn line, saved contract copy and prompt, and the Team's launch ledger, all under `_Temp/Envelopes/` except the Marker and the spawn line"
+    },
+    {
+      "path": "_Temp/Monitor/",
+      "sentence": "`_Temp/Monitor/` holds one cursor file per monitoring spawner and is safe to delete."
+    },
+    {
+      "path": "_Temp/status/",
+      "sentence": "`_Axis/Resources/status.py` - optional `^status` and `^brief` helper; its only writes are under `_Temp/status/`; the Agent can compose the same by hand."
+    }
+  ]
+}

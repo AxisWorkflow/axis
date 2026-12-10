@@ -776,7 +776,8 @@ def _admit(store, team, slot, operation_key, request):
     C.need(len([s for s in live if s not in spare]) < cap, 'project-concurrency')
 
     def body(session):
-        return (MEMBER_SUBJECT + '\n\nsponsor: ' + store.session + '\ndelegated-team: ' + team + '\ndelegated-slot: ' + slot
+        return (MEMBER_SUBJECT + '\n\nsponsor: ' + store.session + '\nspawned-by: ' + store.session + '\nteam: ' + team
+                + '\ndelegated-team: ' + team + '\ndelegated-slot: ' + slot
                 + ('' if operation_key is None else '\nadmission: ' + operation_key)
                 + '\nadmission-request: ' + request + '\nstarted: ' + session + '\nreturn: sponsor; Main alone accepts project integration.\n')
     session, path = store.io.record('Agents', body, renew_lease=False)

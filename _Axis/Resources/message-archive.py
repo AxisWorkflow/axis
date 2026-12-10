@@ -50,11 +50,29 @@ def move(store, c, names):
     return moved, conflicts, failed
 
 
-def outcome(base, moved, conflicts, failed):
+def outcome(base, moved, conflicts, failed, host=()):
     result = dict(base, status='archived' if not conflicts and not failed else 'partial', files=len(moved))
     if conflicts: result['conflicts'] = conflicts
     if failed: result['failed'] = failed
+    if host: result['host_files_removed'] = list(host)
     return result
+
+
+def host_litter(store, module, conflicts):
+    """A .DS_Store that differs from the archived one is host litter, not a record: the archived copy stays, the project
+    copy is removed so it never holds a round. Returns (the conflicts left, the host files removed)."""
+    rest, gone = [], []
+    base, _ = module.archive_root(store.root)
+    for rel in conflicts:
+        path = store.root / rel
+        try:
+            plain = path.name == '.DS_Store' and base is not None and (base / rel).is_file() and not (base / rel).is_symlink()
+            info = path.lstat()
+            plain = plain and stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+            if plain: path.unlink()
+        except OSError: plain = False
+        (gone if plain else rest).append(rel)
+    return rest, gone
 
 
 def settled(store,c,team):
@@ -97,10 +115,12 @@ def archive(store,team):
 
 
 def records(store,level=None):
-    """Move each settled Team's Job records, Team record and support folder to the archive folder, in that order, once
-    its newest Message is older than the age of the Archiving level. A child Team goes before its parent; a Team whose
-    record already moved has its support folder finished first. Then each finished Job that belongs to no Team moves
-    by the same age, with its Messages first and its record last."""
+    """Move each settled Team's support folder, then its Job records and its Team record, to the archive folder, once
+    its newest Message is older than the age of the Archiving level. The Team record goes last, and only when every
+    support file has left the project, so a conflict keeps the record and its folder together. A child Team goes
+    before its parent; a Team whose record already moved has its support folder finished first. A .DS_Store never
+    holds a round. Then each finished Job that belongs to no Team moves by the same age, with its Messages first and
+    its record last."""
     c=SimpleNamespace(**store.create_team.__func__.__globals__)
     store.require_main();store._check_lock()
     level=level or store.io.setting('Archiving') or 'Default'
@@ -117,10 +137,15 @@ def records(store,level=None):
             if not record.is_file():
                 if not os.path.lexists(support) or not (base/'_Axis/Teams'/(ident+'.md')).is_file():continue
                 c.need(not os.path.lexists(support/'control.lock'),'locked','_Axis/Teams/'+ident+'/control.lock')
-                moved,conflicts,failed=move(store,c,files(support));tidy(support)
-                results.append(outcome({'team':ident},moved,conflicts,failed));continue
+                moved,conflicts,failed=move(store,c,files(support))
+                conflicts,gone=host_litter(store,module,conflicts);tidy(support)
+                results.append(outcome({'team':ident},moved,conflicts,failed,gone));continue
             jobs,messages=settled(store,c,ident)
-            c.need(not os.path.lexists(store.root/'_Axis/Messages/Teams'/ident),'Messages-not-archived')
+            left=store.root/'_Axis/Messages/Teams'/ident
+            if os.path.lexists(left) and all(p.name=='.DS_Store' for p in files(left)):
+                # Only host litter is left of the Messages: finish it so it does not hold the Team.
+                conflicts=move(store,c,files(left))[1];host_litter(store,module,conflicts);tidy(left)
+            c.need(not os.path.lexists(left),'Messages-not-archived')
             for child in teams:
                 share=child.get('resource_allocation') or {};control=child.get('delegated_control') or {}
                 if child['id']!=ident and ident in (share.get('parent'),control.get('parent')):
@@ -129,11 +154,14 @@ def records(store,level=None):
             if store.now()-c.timestamp(newest)<c.dt.timedelta(days=AGES[level]):
                 results.append({'team':ident,'status':'waiting','newest':newest});continue
             c.need(not os.path.lexists(support/'control.lock'),'locked','_Axis/Teams/'+ident+'/control.lock')
-            names=[store.root/'_Axis/Jobs'/(j+'.md') for j in jobs if (store.root/'_Axis/Jobs'/(j+'.md')).is_file()]
-            names+=[record]+(files(support) if os.path.lexists(support) else [])
-            moved,conflicts,failed=move(store,c,names)
+            moved,conflicts,failed=move(store,c,files(support) if os.path.lexists(support) else [])
+            conflicts,gone=host_litter(store,module,conflicts)
             if os.path.lexists(support):tidy(support)
-            results.append(outcome({'team':ident},moved,conflicts,failed))
+            # The record goes last, and only when everything that belongs to it has left the project.
+            if not conflicts and not failed:
+                names=[store.root/'_Axis/Jobs'/(j+'.md') for j in jobs if (store.root/'_Axis/Jobs'/(j+'.md')).is_file()]
+                done=move(store,c,names+[record]);moved+=done[0];conflicts+=done[1];failed+=done[2]
+            results.append(outcome({'team':ident},moved,conflicts,failed,gone))
         except c.CoordinationError as exc:
             # A Team still at work is not held, only not finished.
             live_team=exc.code in {'Main-integration-and-settlement-required','Team-still-active','unfinished-sibling-Job'}
@@ -172,11 +200,12 @@ def lone_jobs(store,c,level):
             local=store.root/'_Axis/Messages';paths=c.message_paths()
             names=[path for path in (paths.resolve(store.root,m) for m in sorted(group)) if local in path.parents]
             moved,conflicts,failed=move(store,c,names+(files(support) if os.path.lexists(support) else []))
+            conflicts,gone=host_litter(store,c.archive_module(),conflicts)
             if os.path.lexists(support):tidy(support)
             # The record goes last, and only when everything that belongs to it has left the project.
             if not conflicts and not failed:
                 done=move(store,c,[record]);moved+=done[0];conflicts+=done[1];failed+=done[2]
-            results.append(outcome({'job':ident},moved,conflicts,failed))
+            results.append(outcome({'job':ident},moved,conflicts,failed,gone))
         except c.CoordinationError as exc:
             results.append({'job':ident,'status':'held','reason':str(exc)})
         except (ValueError,OSError) as exc:

@@ -563,6 +563,75 @@ if role['version_bound']:
             if n.is_file() and not n.is_symlink() and n.stat().st_mtime>since:changed.append(n.relative_to(root).as_posix())
         if changed:items.append('guidance changed since your last turn ('+', '.join(changed[:4])+(f', +{len(changed)-4} more' if len(changed)>4 else '')+'): re-read it before relying on it')
     except (OSError,ValueError):pass
+GRACE=600  # seconds a host-sleep grace lasts (Monitoring.md)
+def grace_valid(held,now):
+    """A grace record counts only while it ends after now, at most GRACE seconds after the time it records (which is not in the
+    future), and starts from a time before that; booleans, NaN and infinities never count (CHK-B2 D2)."""
+    num=lambda v:isinstance(v,(int,float)) and not isinstance(v,bool) and abs(v)<float('inf')
+    if not isinstance(held,dict) or not all(num(held.get(k)) for k in ('before','at','until')):return False
+    return held['before']<held['at']<=now<held['until']<=held['at']+GRACE
+def save_grace(record):
+    """Write this session's grace record only as a new single-link regular file inside a real _Temp/Context of this project
+    (CHK-B2 D3, D4): a missing or linked _Temp or _Temp/Context, a link or hard link at the grace name, or an existing temporary
+    name refuses the write (False). The temporary file is created exclusively and nothing is followed; where Python allows, the
+    folders are opened without following links and the file is created and replaced relative to that open folder."""
+    folder=root/'_Temp'/'Context';name=f'seat-grace-{o.session}.json';temp=f'.{name}.{os.urandom(4).hex()}.tmp'
+    single=lambda info:stat.S_ISREG(info.st_mode) and info.st_nlink==1
+    for f in (folder.parent,folder):
+        if not stat.S_ISDIR(f.lstat().st_mode):return False  # lstat: a linked folder is not a folder
+    dfd=None
+    if os.open in os.supports_dir_fd and hasattr(os,'O_DIRECTORY') and hasattr(os,'O_NOFOLLOW'):
+        top=os.open(folder.parent,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+        try:dfd=os.open('Context',os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=top)
+        finally:os.close(top)
+    at=(lambda n:n) if dfd is not None else (lambda n:folder/n);kw={'dir_fd':dfd} if dfd is not None else {}
+    def entry(n):
+        try:return os.stat(at(n),follow_symlinks=False,**kw)
+        except FileNotFoundError:return None
+    try:
+        old=entry(name)
+        if old is not None and not single(old):return False
+        fd=os.open(at(temp),os.O_WRONLY|os.O_CREAT|os.O_EXCL|getattr(os,'O_NOFOLLOW',0),0o600,**kw)
+        try:
+            try:
+                if not single(os.fstat(fd)):raise OSError('unsafe temporary grace file')
+                os.write(fd,(json.dumps(record)+'\n').encode())
+            finally:os.close(fd)
+            old=entry(name)
+            if old is not None and not single(old):raise OSError('unsafe grace file')
+            os.replace(at(temp),at(name),**({'src_dir_fd':dfd,'dst_dir_fd':dfd} if dfd is not None else {}))
+        except BaseException:
+            try:os.unlink(at(temp),**kw)
+            except OSError:pass
+            raise
+        return True
+    finally:
+        if dfd is not None:os.close(dfd)
+def sleep_grace():
+    """Monitoring.md, host sleep: after a gap between this session's turns longer than the monitor's gap rule (ten of its intervals,
+    at least five minutes), quiet and silent seats wait a 10-minute grace before they are listed, as agent-monitor.py holds them.
+    Returns the time to give the board as the last pass while the grace runs, else None. The grace end sits in this session's own
+    file under _Temp/Context/. --check-only, --recover and --gate honour a running grace but never start or write one (CHK-B2 D1).
+    Any fault in reading or writing the grace record, including a refused write, drops the grace; a faulty monitor cursor falls back to the 60-second interval and never changes a lease outcome."""
+    try:
+        now=time.time();interval=60
+        cursor=root/'_Temp/Monitor'/f'{o.session}.json'
+        if safe_file(cursor):
+            try:
+                value=json.loads(cursor.read_text(encoding='utf-8')[:65536])
+                if isinstance(value,dict) and isinstance(value.get('interval'),int) and 0<value['interval']<=3600:interval=value['interval']
+            except (OSError,ValueError):pass
+        path=root/'_Temp/Context'/f'seat-grace-{o.session}.json'
+        held=None
+        if safe_file(path):
+            try:held=json.loads(path.read_text(encoding='utf-8')[:4096])
+            except (OSError,ValueError):held=None  # a malformed grace file counts as none
+        if grace_valid(held,now):return float(held['before'])
+        if o.check_only or o.recover or o.gate:return None  # read-only modes: no new grace, no write
+        before=marker_info.st_mtime  # the renewal of the previous turn, read before this turn renewed the Marker
+        if now-before<=max(10*interval,300):return None
+        return before if save_grace({'before':before,'at':now,'until':now+GRACE}) else None
+    except (OSError,ValueError,AttributeError,NotImplementedError):return None
 def seat_items():
     """Practices/Monitoring.md: at most six items for the seats this session spawned (questions to it, then silent, past-bound,
     quiet, finishing and ended seats), and one when its monitor stopped.
@@ -593,7 +662,7 @@ def seat_items():
         helper=root/'_Axis/Resources/agent-board.py'
         if not safe_file(helper):raise ValueError('unsafe board')
         spec=importlib.util.spec_from_file_location('axis_turn_board',helper);board=importlib.util.module_from_spec(spec);spec.loader.exec_module(board)
-        r=board.monitor(root,spawner=o.session)
+        r=board.monitor(root,spawner=o.session,last_pass=sleep_grace())
     except (Exception,SystemExit):return ["your seats' states are unavailable: read their Markers and Tracking files under _Axis/Practices/Monitoring.md"]
     words={o.session.lower(),'any',str(role.get('reference_word') or role['name']).lower()}
     seat=lambda d:f"seat {show(d.get('label') or '-',40)} ({d.get('id')})"

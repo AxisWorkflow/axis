@@ -1348,9 +1348,35 @@ spec.loader.exec_module(gate)
 o.effort = gate.deciding_effort(o.effort_reports)
 
 
+def host_effort():
+    """The effort the host's own settings give this session (host-effort.py), or None. A missing, failing or
+    unreadable source is None and changes nothing."""
+    try:
+        spec = importlib.util.spec_from_file_location('axis_host_effort', Path(__file__).with_name('host-effort.py'))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        seen = module.observe(harness=o.harness)
+        return seen if isinstance(seen, dict) and isinstance(seen.get('effort'), str) else None
+    except Exception:
+        return None
+
+
+# The lower of the reported and the host-observed effort decides; an unknown counts between low and medium, as
+# between two reports. Only an observed effort below medium can be lower, so the source can refuse, never admit.
+# The observed effort feeds the admission floor only; o.effort stays the reported one for every banner and record.
+floor_effort, effort_source = o.effort, None
+if gate.effort_class(o.effort) != 'below':
+    observed = host_effort()
+    if observed and gate.effort_class(observed['effort']) == 'below':
+        floor_effort, effort_source = observed['effort'], observed.get('source') or 'the host settings'
+
+
 def refused(receipt):
+    message = receipt['message']
+    if effort_source:
+        message += f' (Codex is set to {floor_effort} effort in {effort_source}.)'
     print(json.dumps({'axis_boot': 'REFUSED', 'written': False}))
-    print('REFUSED: ' + receipt['message'])
+    print('REFUSED: ' + message)
     sys.exit(gate.REFUSED)
 
 
@@ -1358,7 +1384,7 @@ declared = gate.declaration(o.role, os.environ.get('AXIS_ROLE'))
 can_take_over = not o.scheduled and o.interaction.strip().lower() in ('interactive', 'channel')
 def check_floor():
     try:
-        result = gate.admission_floor(root, declared, o.effort, o.model, can_take_over=can_take_over,
+        result = gate.admission_floor(root, declared, floor_effort, o.model, can_take_over=can_take_over,
                                       resuming=bool(o.finish_adoption))
     except (OSError, UnicodeError, gate.Fault):
         stop('could not check admission. Make no writes and ask the user to check the existing session')

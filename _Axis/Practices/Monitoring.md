@@ -44,7 +44,7 @@ A sign of life is a new line in the seat's own Tracking file, timed by that file
 
 Flags: `overdue` (past `forecast-until:`; information only), `past-bound` (stop ladder from step 2), `peer-waiting` and `not-reading` (an ASK to a peer, or to the seat while it shows life, unanswered for 15 minutes), `undeliverable` (an ASK to a stopped, ended or finished seat), `retired-identity` (a line under an ID that a `continues:` Marker replaced; nobody's sign of life), `write-after-stop` and `register-missing`.
 
-These limits are the defaults; no Setting changes them. A seat's `quiet-minutes:` line overrides its quiet limit. A seat becomes silent only after an unanswered status question, so after a sleep every seat is at most quiet.
+These limits are the defaults; no Setting changes them. A seat's `quiet-minutes:` line overrides its quiet limit. A seat becomes silent only after an unanswered status question, so after a sleep every seat is at most quiet. The per-turn check holds the same 10-minute grace after a gap between turns; its check-only, recovery and gate modes keep a running grace but never start one. The monitor and the per-turn check wake the spawner for an open ASK whose author still has a Marker, or has none but a tombstone younger than 24 hours; an ASK whose author has neither is shown once, as ORPHAN, and never wakes it. Whether to act on an ASK follows the orphan rule of [Practices > Tracking].
 
 ## Questions, peers and claims
 
@@ -88,4 +88,4 @@ Each step is one command over a glob, never a loop over a typed list; on a host 
 - A seat whose sandbox refuses its writes looks quiet until its return says so.
 - Seats run as programs outside the project are seen only at their start and end.
 - The default limits are starting values, not measured optima.
-- Monitoring was observed only in part on Claude Code on one Mac, where its programs have not yet run against live seats; on every other host it is designed, not observed.
+- Monitoring has run against live seats only on Claude Code on one Mac, once and in part: launches, the background monitor waking the spawner on a seat's question, replies, returns, a spawner's stop and re-issue of its own seat, and growth by hand-over through its continuation seat. The per-turn seat items, a sleep or wake, a status question and a stop request have not been seen live; on every other host it is designed, not observed.

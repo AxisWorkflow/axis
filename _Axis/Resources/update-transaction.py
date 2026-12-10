@@ -233,6 +233,61 @@ def read(p):require(p.is_file() and not p.is_symlink() and p.stat().st_nlink==1,
 def identity(p):
     if not p.exists():return None
     b=read(p);return {'sha256':digest(b),'bytes':len(b),'mode':stat.S_IMODE(p.stat().st_mode)}
+# The standing list of absent Manifest paths (owner's approval, 7 December 2026): a literal path the Manifest of a
+# release names but the release does not ship passes only when this list names it and its accepted sentence still
+# stands word for word in that Manifest. Any other absent path stops the update preparation, as before.
+MANIFEST_LITERAL=r'(?:_Axis|_Inbox|_Memos|_Temp|_Trash|_Wiki)/[A-Za-z0-9_./-]+|AGENTS\.md|CLAUDE\.md|GEMINI\.md'
+ABSENT_LIST='_Axis/Resources/manifest-absent.json'
+def manifest_presence(tree):
+    """Read-only check of a release tree: every literal path in its `_Axis/MANIFEST.md` exists, or is on the tree's
+    standing list of absent paths with its sentence unchanged. Returns the report; `stop` is empty when it passes.
+    A tree without the list file has an empty list. A malformed list raises ValueError.
+    Presence follows no link: a path without a trailing `/` counts only as a regular file with one link, a path with `/`
+    only as a real folder, each part named in that letter case; a link at the tree or any part makes the path absent.
+    The Manifest and the list are read only from regular files inside the tree reached the same way."""
+    tree=Path(tree)
+    def lookup(rel):
+        # lstat of `rel` inside `tree`: None when a part is missing, differs in letter case or has a non-folder parent;
+        # 'link' when the tree or any part on the way is a link.
+        p=tree;parts=rel.rstrip('/').split('/');s=None
+        if any(x in ('','.','..') for x in parts):return None
+        if p.is_symlink():return 'link'
+        if not p.is_dir():return None
+        try:
+            for part in parts:
+                if s is not None and not stat.S_ISDIR(s.st_mode):return None
+                if part not in os.listdir(p):return None
+                p=p/part;s=p.lstat()
+                if stat.S_ISLNK(s.st_mode):return 'link'
+        except FileNotFoundError:return None
+        return s
+    def regular(s):return isinstance(s,os.stat_result) and stat.S_ISREG(s.st_mode) and s.st_nlink==1
+    def load(rel):
+        s=lookup(rel)
+        if s is None:return None
+        require(regular(s),'linked or unsafe file in the tree: '+rel);return read(tree/rel)
+    man=load('_Axis/MANIFEST.md');require(man is not None,'missing or unsafe file');man=man.decode()
+    literal=sorted(set(n for n in re.findall('`('+MANIFEST_LITERAL+')`',man) if '{' not in n))
+    def present(rel):
+        s=lookup(rel)
+        return (isinstance(s,os.stat_result) and stat.S_ISDIR(s.st_mode)) if rel.endswith('/') else regular(s)
+    listed={};raw=load(ABSENT_LIST)
+    if raw is not None:
+        doc=parse(raw)
+        require(isinstance(doc,dict) and doc.get('schema')==1 and isinstance(doc.get('absent'),list),'invalid list of absent Manifest paths')
+        for v in doc['absent']:
+            require(isinstance(v,dict) and set(v)=={'path','sentence'} and isinstance(v['path'],str) and isinstance(v['sentence'],str),'invalid entry in the list of absent Manifest paths')
+            require(re.fullmatch(MANIFEST_LITERAL,v['path']) and '{' not in v['path'],'invalid path in the list of absent Manifest paths: '+repr(v['path']))
+            require('`'+v['path']+'`' in v['sentence'],'the accepted sentence does not name its path: '+v['path'])
+            require(re.search('[A-Za-z0-9]',v['sentence'].replace('`'+v['path']+'`','')),'the accepted sentence holds nothing beyond its path: '+v['path'])
+            require(v['path'] not in listed,'path listed twice in the list of absent Manifest paths: '+v['path']);listed[v['path']]=v['sentence']
+    absent=[n for n in literal if not present(n)];accepted=[];stop=[]
+    for n in absent:
+        if n not in listed:stop.append({'path':n,'reason':'absent and not on the list of absent Manifest paths'})
+        elif listed[n] not in man:stop.append({'path':n,'reason':'absent, and its accepted sentence no longer stands word for word in the Manifest'})
+        else:accepted.append({'path':n,'sentence':listed[n]})
+    unused=sorted(n for n in listed if n not in absent)
+    return {'checked':len(literal),'absent':absent,'accepted':accepted,'stop':stop,'unused':unused}
 def valid_identity(v):
     require(v is None or isinstance(v,dict) and set(v)=={'sha256','bytes','mode'} and re.fullmatch('[0-9a-f]{64}',str(v['sha256'])) and type(v['bytes']) is int and v['bytes']>=0 and type(v['mode']) is int and 0<=v['mode']<=0o777,'invalid file identity')
 def syncdir(p):
@@ -791,12 +846,15 @@ def merge_clear(root):
         require(terminal==1,'finish incomplete or conflicting merge before updating')
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('action',choices=('classify','prepare','apply','inspect','rollback','release','finish-updater','begin-reconcile','consume','compact','retire'));p.add_argument('--root',required=True);p.add_argument('--plan');p.add_argument('--session');p.add_argument('--transaction');p.add_argument('--token');p.add_argument('--fault');p.add_argument('--reconciliation');a=p.parse_args();root=Path(a.root).absolute();require(root==root.resolve() and root.is_dir(),'canonical root required')
+    p=argparse.ArgumentParser();p.add_argument('action',choices=('classify','prepare','apply','inspect','rollback','release','finish-updater','begin-reconcile','consume','compact','retire','manifest'));p.add_argument('--root',required=True);p.add_argument('--plan');p.add_argument('--session');p.add_argument('--transaction');p.add_argument('--token');p.add_argument('--fault');p.add_argument('--reconciliation');a=p.parse_args();root=Path(a.root).absolute();require(root==root.resolve() and root.is_dir(),'canonical root required')
     def localarg(name):
         q=Path(name).absolute();require(q.is_relative_to(root),'input outside project');return safe(root,q.relative_to(root).as_posix())
     if a.action in ('classify','prepare'):plan=parse(read(localarg(a.plan)))
     if a.action=='classify':print(json.dumps(classification(plan),sort_keys=True));return
     if a.action=='inspect':print(json.dumps(inspect(root),sort_keys=True));return
+    if a.action=='manifest':
+        # Read-only: --root names a staged release tree, never the live project.
+        r=manifest_presence(root);print(json.dumps(r,sort_keys=True));require(not r['stop'],'absent Manifest path: '+'; '.join(v['path']+' ('+v['reason']+')' for v in r['stop']));return
     merge_clear(root);require(a.session and a.transaction,'session and transaction required')
     if a.action=='prepare':
         # The look, before the lease reads the Settings by the same rule and before anything is written.

@@ -520,8 +520,11 @@ def move_file(src, dst):
         return 'failed: ' + (error.strerror or type(error).__name__)
 
 
-def to_archive(root, rel):
-    """Move one project file to the same path in the archive folder. Returns move_file's word or a reason."""
+def to_archive(root, rel, host=False):
+    """Move one project file to the same path in the archive folder. Returns move_file's word or a reason.
+
+    host: a record's support folder that holds only .DS_Store files and empty folders is removed with the record, as
+    the round and `move` do after their holds; a caller that moves files one by one leaves such a folder as it is."""
     root = Path(os.path.abspath(root))
     rel = _safe_rel(rel)
     if rel is None:
@@ -538,7 +541,38 @@ def to_archive(root, rel):
     word = move_file(root / rel, base / rel)
     if word in ('moved', 'tidied'):
         _prune(root, rel)
+        if host and rel.endswith('.md'):
+            _clear_host(root / rel[:-3])
     return word
+
+
+def _has_support(path):
+    """True when a support folder of that name exists and holds more than empty folders and .DS_Store files."""
+    try:
+        if not os.path.lexists(path):
+            return False
+        if os.path.islink(path) or not os.path.isdir(path):
+            return True
+        for _, dirs, files in os.walk(path, onerror=_raise):
+            if any(f != '.DS_Store' for f in files) or any(os.path.islink(os.path.join(_, d)) for d in dirs):
+                return True
+        return False
+    except OSError:
+        return True
+
+
+def _clear_host(path):
+    """Remove a record's support folder when it holds only empty folders and .DS_Store files (host litter), so it
+    never stops the round that moved the record. Anything else stays. Never raises."""
+    try:
+        if not os.path.isdir(path) or os.path.islink(path) or _has_support(path):
+            return
+        for folder, _, files in os.walk(path, topdown=False):
+            for f in files:
+                os.unlink(os.path.join(folder, f))
+            os.rmdir(folder)
+    except OSError:
+        return
 
 
 def from_archive(root, rel):
@@ -872,7 +906,7 @@ def plan(root, level=None, now=None, before=None, families=None, unnamed=False):
             days = work if family in WORK else events if family in EVENTS else 0
             if when >= cutoff if cutoff else (now - when).total_seconds() < days * 86400:
                 continue
-            if (base / name[:-3]).exists():
+            if _has_support(base / name[:-3]):
                 out['held'].append((rel, 'has a support folder of the same name; move both by hand'))
                 continue
             if family == 'Followups' and not _reference_found(root, v.get('resolution-ref')):
@@ -1324,7 +1358,7 @@ def run(root, level=None, session=None, dry_run=False, **rule):
         return 0, lines + [stop + ('.' if not stop.endswith('.') else '')]
     done, problems = [], []
     for rel, family, _ in p['items']:
-        word = to_archive(root, rel)
+        word = to_archive(root, rel, host=True)
         (done if word in ('moved', 'tidied') else problems).append((rel, family, word))
     rows, index_problems = _drop_index_rows(root, [rel for rel, _, _ in done])
     summary = 'Moved %d file(s) to the archive folder%s.' % (len(done), ': ' + _counts(done) if done else '')
@@ -1480,7 +1514,7 @@ def _move_hold(root, rel, holds):
         return OPEN[family]
     if family == 'Followups' and not _reference_found(root, v.get('resolution-ref')):
         return 'its resolution reference is not found'
-    if (root / folder / name[:-3]).exists():
+    if _has_support(root / folder / name[:-3]):
         return 'has a support folder of the same name; move both by hand'
     return _index_hold(root, rel) or None
 
@@ -1509,7 +1543,7 @@ def move(root, paths):
         if not _is_file(root / rel) and _is_file(base / rel):
             lines.append('already archived: ' + rel)
             continue
-        word = to_archive(root, rel)
+        word = to_archive(root, rel, host=True)
         if word in ('moved', 'tidied'):
             done.append(rel)
         else:
@@ -1545,6 +1579,14 @@ def retrieve(root, path):
         return 1, ['held: %s (%s)' % (dest, why)]
     dest = real
     family = dest.split('/')[1] if dest.startswith('_Axis/') else None
+    if family is not None and _fold(family) in [_fold(x) for x in COORDINATION]:
+        # Teams, Jobs, Schedules and Messages are read where they lie, never put back beside live work.
+        try:
+            data = hit.read_bytes()
+        except OSError:
+            data = b''
+        return 0, ['shown, not brought back (' + family + ' stay in the archive folder): ' + hit.where + ': ' + hit.rel, '',
+                   data[:65536].decode('utf-8', 'replace')]
     if family in ('Followups', 'Reminders'):
         try:
             data = hit.read_bytes()

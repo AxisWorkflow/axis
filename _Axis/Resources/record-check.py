@@ -7,7 +7,8 @@ Run from the project root:
       Record filenames in the record folders, in the project and in each archive folder inside the project that Git
       does not ignore, and in the older-layout Archive folders until the migration empties them; on disk and as
       staged. A name that is not exactly yyyy.mm.dd.hh.mm.ss.xxxZ.md refuses the commit (^fix refresh repairs it); a
-      .000Z name new since the last commit (or, without Git, at or after --since) is reported.
+      .000Z name new since the last commit (or, without Git, at or after --since) is reported. A folder whose whole
+      tree holds no file other than .gitkeep and .DS_Store and no link is a note ("empty folder"), not a refusal.
   python3 _Axis/Resources/record-check.py write-once
       Staged changes against HEAD. A modified write-once file refuses the commit, also when it moves with changes;
       moving one unchanged (to any place) and deleting one pass. A file in an archive folder inside the project is
@@ -247,6 +248,19 @@ def _kind(path):
     try:return 'link' if path.is_symlink() else 'dir' if path.is_dir() else 'file' if path.is_file() else 'other'
     except OSError:return 'other'
 
+def _empty_tree(path):
+    """True when the folder path holds no file other than .gitkeep and .DS_Store and no link, at any depth: Git keeps
+    nothing of such a tree. Any other entry, a folder named .gitkeep or .DS_Store (any case), or a folder that cannot be
+    read, is False."""
+    try:
+        for entry in os.scandir(path):
+            if entry.is_symlink():return False
+            if entry.is_dir(follow_symlinks=False):
+                if entry.name.lower() in ('.gitkeep','.ds_store') or not _empty_tree(entry.path):return False
+            elif not(entry.name in IGNORED and entry.is_file(follow_symlinks=False)):return False
+        return True
+    except OSError:return False
+
 def _companion(path,strict):
     try:return path.is_file() and (not strict or not path.is_symlink() and path.stat().st_nlink==1)
     except OSError:return False
@@ -310,11 +324,16 @@ def _staged_malformed(root,path,mode,indexed):
         return base+own+'/'+name if verdict=='malformed' else None
     return None
 
+def _older(own):
+    """True for a folder of the older Archive layouts (_Axis/Archive/... or a path with an Archive segment): an empty
+    folder there is refused as before, never noted."""
+    parts=own.split('/');return own.startswith('_Axis/Archive/') or 'Archive' in parts[1:]
+
 def names(root,since):
     """Record filenames in every record folder: in the project, in each in-project archive folder Git does not ignore
     and in the older-layout Archive folders, on disk; and in every staged addition. The archive folder may hold anything
     else the User keeps there: a file in it that is not a record name is a note, and refuses only when staged as new."""
-    _fresh(root);malformed=[];zero=[];found=[];bases=[''];kept=[]
+    _fresh(root);malformed=[];zero=[];found=[];bases=[''];kept=[];empty=[]
     for prefix in archive_folders(root):
         if git(root,'check-ignore','-q','--',prefix+'/') is None:bases.append(prefix+'/')
     folders=[(base+'_Axis/'+f,'_Axis/'+f,bool(base)) for base in bases for f in FAMILIES]
@@ -331,8 +350,11 @@ def names(root,since):
                 for team in sorted(entry.iterdir()):
                     if team.name in IGNORED:continue
                     if team.is_dir() and not team.is_symlink() and valid(team.name+'.md'):folders.append((relative+'/'+team.name,own+'/Teams/'+team.name,archived))
+                    elif not archived and not _older(own) and team.is_dir() and not team.is_symlink() and _empty_tree(team):empty.append(relative+'/'+team.name)
                     else:bad.append(relative+'/'+team.name)
-            elif verdict=='malformed':bad.append(relative)
+            elif verdict=='malformed':
+                if not archived and not _older(own) and entry.is_dir() and not entry.is_symlink() and _empty_tree(entry):empty.append(relative)
+                else:bad.append(relative)
             elif verdict=='record':found.append(relative)
     known=None
     if exact_repo(root):
@@ -360,6 +382,7 @@ def names(root,since):
     if known is None and not since:lines.append('NOTE: no Git repository at this root and no --since; zero-millisecond check skipped')
     kept=[p for p in kept if p not in malformed]
     lines+=['NOTE: not a record name, kept in the archive folder: '+p for p in kept[:LIMIT]]+(['NOTE: ... '+str(len(kept)-LIMIT)+' more'] if len(kept)>LIMIT else [])
+    lines+=['NOTE: empty folder (Git does not keep it): '+p+'; remove it' for p in empty[:LIMIT]]+(['NOTE: ... '+str(len(empty)-LIMIT)+' more empty folder(s)'] if len(empty)>LIMIT else [])
     lines+=['MALFORMED '+p for p in malformed[:LIMIT]]+(['MALFORMED ... '+str(len(malformed)-LIMIT)+' more'] if len(malformed)>LIMIT else [])
     lines+=['ZERO-MS '+p for p in zero[:LIMIT]]+(['ZERO-MS ... '+str(len(zero)-LIMIT)+' more'] if len(zero)>LIMIT else [])
     if malformed:return 1,lines+[f'REFUSED: {len(malformed)} malformed record name(s); do not commit; ^fix refresh repairs record names']

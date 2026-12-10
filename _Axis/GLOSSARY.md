@@ -55,7 +55,7 @@
 ### Sessions and Capabilities
 
 - **Session** - One continuous run of a **Main Agent**, from Session Start to wind-down.
-- **Effort floor** - Minimum reported effort for Main, Auxiliary and Assistants on private or shared channels. Below medium the session answers read-only, and unknown effort is disclosed at Main startup.
+- **Effort floor** - Minimum effort for Main, Auxiliary and Assistants on private or shared channels, as the host reports it and, on Codex, as Codex's own settings show it at start-up. Below medium the session answers read-only, and unknown effort is disclosed at Main startup.
 - **Takeover question** - At one hour idle, an eligible interactive start asks whether to replace the Main or join beside it as Auxiliary. The answer to take over is bound to the Main's ID and last activity.
 - **Displaced Main** - A window whose session has lost the Main role to another session. It stays read-only except for the owner's confirmed `^retire`.
 - **Unfinished start** - A startup that has yet to release its claim. Wait for a working starter, or follow [Startup admission](/_Axis/SPECIFICATION.md#startup-admission) to recover an abandoned one.

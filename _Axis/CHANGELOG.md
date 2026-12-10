@@ -1,7 +1,7 @@
 # Changelog
 > **Purpose:** Record Axis release identity and the structural migrations needed to update an existing project safely.
 
-current-version: 3.33
+current-version: 3.34
 changelog-format: 1
 self-update-baseline: 26.08.19
 
@@ -39,6 +39,36 @@ update-impact: automatic
 ### Verification
 
 - None.
+
+## 3.34
+
+released: 2026-12-10
+
+update-impact: automatic
+
+### Structural Changes
+
+- The commit check (`record-check.py names`) no longer refuses a folder in a record family that holds no file. A folder whose whole tree holds nothing but `.gitkeep` and `.DS_Store`, and no link, is reported as `NOTE: empty folder (Git does not keep it): {path}; remove it` and the save goes on. A folder holding any other file or a link is still refused, and so are a folder named `.gitkeep` or `.DS_Store` and a folder inside an older-layout Archive folder (`_Axis/Archive/`, `_Axis/{family}/Archive/`). A file inside such a folder that is staged for the commit is judged like any other staged file.
+- Monitoring: a child-Team member Marker now carries `spawned-by:` and `team:`, so the board lists it under its sponsor without `register-missing`. After a gap between turns longer than ten monitor intervals (ten minutes when no monitor has run), `turn.py` holds the monitor's 10-minute grace before it lists a seat as quiet or silent. `--check-only`, `--recover` and `--gate` keep a running grace but never start or write one. The grace file is written only as a single-link regular file in the project's own `_Temp/Context/`, never through a link, and a grace that ends more than 10 minutes after it was written is ignored.
+- The agent monitor and board report an open ASK whose author has no Marker (and no tombstone under 24 hours old) once, as an ORPHAN, instead of as a question to the spawner; `--exit-on-event` no longer exits on it.
+- Archiving rounds move a Team's support files first and its Job and Team records last, and only when every support file has left the project, so a support file that conflicts with a different archived file keeps the Team record and its folder together and the commit check has nothing to refuse. A `.DS_Store` never holds a round: in a Team's folder it moves with the folder and a differing one is removed from the project (the archived copy stays); a record's support folder that holds only `.DS_Store` files and empty folders no longer holds the record and is removed once the record has moved. `^retrieve` shows an archived Team, Job, Schedule or Message file and never brings it back, as the Archiving Practice says. The by-hand steps now say to remove each folder the moves left empty.
+- Add `_Axis/Resources/host-effort.py`. On Codex the start-up program also reads the reasoning effort from Codex's own settings: its configuration files (user, profile, trusted project, system, managed) and, where the process table shows it, the command line that started Codex. When that effort is below medium and the agent reported more or nothing, the start is refused as at a reported low effort, and the refusal names where Codex is set. Axis shows only the effort the agent reported; Codex's setting only refuses. A configuration file that cannot be read in full is ignored. Inside Codex's macOS sandbox the command line is hidden, so a `-c model_reasoning_effort=...` or `-p` given for one session is still not seen; the floor there still rests on the reported effort.
+- Add `_Axis/Resources/manifest-absent.json`: the standing list of Manifest paths a release does not ship (optional or created on demand), each with its accepted Manifest sentence. `update-transaction.py manifest --root {release tree}` reads it and checks the tree: an absent path on the list passes with its sentence shown; an absent path not on the list, or a listed path whose sentence changed in the Manifest, stops. Presence is exact and follows no link: a path ending in `/` counts only as a real folder, any other path only as a regular file with a single link, and a link anywhere on the way makes the path absent; the Manifest and the list are read only from regular files inside the tree. A list entry whose sentence holds nothing beyond its path makes the list invalid. `^update` item 7 uses it, so updates validated by this release's `update.md` no longer stop on the known absences; the update into this release is still validated by the installed `update.md`. An updater at 3.33 or earlier applies item 7's presence check to this release as follows: it accepts each path listed in the target's `_Axis/Resources/manifest-absent.json` when that entry's sentence stands word for word in the target's `_Axis/MANIFEST.md`, and stops on any other absence.
+- `^fix refresh` keeps a stopped helper stopped: it deletes a stop file (`{ID}.kill`) over an hour old only when its Marker is gone, or right after deleting that Marker, and keeps it where User declines the Marker's deletion or the deletion fails. Before, the refresh deleted the stop file first, and a stopped helper whose Marker survived could write again and renew its Marker. `_Axis/Commands/fix.md` (Project refresh steps 1 and 2) and `_Axis/Practices/Markers.md` follow.
+- Seven instruction files (`^retire`, `^track`, the Notes and Teams practices, Claim-Session, Displaced-Session, Lock-File) are shorter: repeated rules, history and sentences that asked no action were removed. The Notes practice now states the startup index limit that the start-up program applies: the smaller of Startup Note Subjects and Max Notes, each subject clipped to 200 characters. Nothing an agent does changes.
+
+### Project-State Migrations
+
+- None.
+
+### Retired Paths
+
+- None.
+
+### Verification
+
+- `update-transaction.py manifest --root {the built package}` exits 0 with every absent path accepted; a copy without the list file exits 2 and names each absent path; a copy whose Manifest sentence for a listed path is changed exits 2 and names that path.
+- After `^fix refresh` has removed a stopped helper's Marker and its stop file, the helper's next Tracking line is refused; where the Marker's deletion was declined, the stop file stays and the next line is still refused.
 
 ## 3.33
 
