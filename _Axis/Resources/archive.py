@@ -647,7 +647,7 @@ INDEX_FAMILIES = ('Tasks', 'Snapshots')
 OBSOLETE = b'OBSOLETE - '
 UTC = dt.timezone.utc
 SECTION = ('### Archive Location\n\n**Description:** The archive folder: where `^archive` moves finished records, at the '
-           'same path as in the project. A full path, a path beginning `~/`, or a folder inside the project. Axis never '
+           'same path as in the project. A full path, a path beginning `~/`, or a folder directly inside the project folder. Axis never '
            'creates a folder outside the project; when it is not reachable on this computer, nothing moves and readers '
            'use the project alone. `^archive` sets it up.\n\n**Range:** `_Archive` or an existing folder path\n\n'
            '**Value:** {value}\n')
@@ -965,6 +965,37 @@ def _lock(rel):
     return any(_fold(p).endswith('.lock') or _fold(p) == 'operation.lck' for p in rel.split('/'))
 
 
+# Files the User keeps in the project folder under these names are the User's: a named request does not archive them.
+USER_FILES = ('readme', 'license', 'licence', 'copying', 'notice')
+
+
+def _git_host_hold(root, rel):
+    """Why rel is never archived or brought back because of Git or the host, or None: Git's files of the project folder
+    (.gitignore, .gitattributes, .gitmodules), the same names in a subfolder, and a host settings folder (.claude, .codex,
+    .gemini, .openclaw), each in any letter case or Unicode form, including a path that lies inside the real folder a
+    host settings folder links to within the project. rel is a project path as the disk spells it."""
+    parts = [_fold(part) for part in rel.split('/')]
+    git = [_fold(name) for name in GIT_FILES]
+    if len(parts) == 1 and parts[0] in git:
+        return 'a Git file of the project folder is never archived'
+    if parts[0] in map(_fold, HOST_FOLDERS):
+        return 'a host settings folder is never archived'
+    if parts[-1] in git:
+        return 'a Git file is never archived'
+    try:
+        here = os.path.realpath(Path(root) / rel)
+        base = os.path.realpath(root)
+        for name in HOST_FOLDERS:
+            folder = Path(root) / name
+            if folder.is_symlink():
+                target = os.path.realpath(folder)
+                if (Path(target).is_relative_to(base) and target != base and Path(here).is_relative_to(target)):
+                    return 'a host settings folder is never archived'
+    except (OSError, ValueError):
+        pass
+    return None
+
+
 # ---- Files ---------------------------------------------------------------------------------------
 
 def _plain(path):
@@ -1157,7 +1188,7 @@ def _log(root, session, body):
     helper = Path(__file__).with_name('startup-state.py')
     try:
         r = subprocess.run([sys.executable, '-B', str(helper), '--root', str(root), 'record', '--session', session,
-                            '--family', 'Logs'], input=body.encode('utf-8'), capture_output=True, timeout=120)
+                            '--key-file', '_Axis/Secrets/session-keys/' + session + '.key', '--family', 'Logs'], input=body.encode('utf-8'), capture_output=True, timeout=120)
         out = json.loads(r.stdout.decode('utf-8', 'replace').strip().splitlines()[-1])
     except (OSError, subprocess.SubprocessError, ValueError, IndexError):
         return None, 'the Log helper could not run'
@@ -1214,7 +1245,7 @@ def setup(root, value):
     if value not in ('/', '~/'):
         value = value.rstrip('/')
     if not value or value in ('.', '~') or '\\' in value or '\0' in value or '..' in value.split('/'):
-        return 1, ['Name the archive folder as a full path, a path beginning ~/ or a folder inside the project.']
+        return 1, ['Name the archive folder as a full path, a path beginning ~/ or one folder directly inside the project folder.']
     new = Path(os.path.abspath(_expand(root, value)))
     # Inside or outside is decided on the folders themselves (in_project): another spelling of a folder inside the
     # project (a link, letter case, Unicode form, another mount path) is that folder, named by its project path.
@@ -1309,6 +1340,13 @@ def _write_setting(root, value, check_only=False, name=SETTING):
     if os.path.lexists(part) and _plain(part) is None:
         return (part.relative_to(root).as_posix() + ' is in the way (a link or not an ordinary file); remove it by hand. '
                 'Nothing written.')
+    if not os.access(path.parent, os.W_OK | os.X_OK):
+        return path.parent.relative_to(root).as_posix() + '/ is not writable; nothing written.'
+    # A locked Settings file (macOS and BSD flags, or the Windows read-only attribute) refuses the replace that writes
+    # it, so setup would move every file and then fail to name the new folder: refuse before anything moves.
+    locked = sum(getattr(stat, flag, 0) for flag in ('UF_IMMUTABLE', 'SF_IMMUTABLE', 'UF_APPEND', 'SF_APPEND'))
+    if getattr(os.stat(path), 'st_flags', 0) & locked or (os.name == 'nt' and not os.access(path, os.W_OK)):
+        return path.relative_to(root).as_posix() + ' is locked; nothing written.'
     nl = '\r\n' if '\r\n' in text else '\n'
     found = list(re.finditer(r'^### ' + re.escape(name) + r'[ \t]*\r?\n.*?(?=^### |^## |\Z)', text, re.M | re.S))
     values = list(re.finditer(r'^\*\*Value:\*\*[^\r\n]*', found[0][0], re.M)) if len(found) == 1 else []
@@ -1405,7 +1443,8 @@ def _coordination(root, session, level):
         return 0, ['Teams, Jobs and Messages: not moved; a round with --session (Main) moves them.'], []
     helper = Path(__file__).with_name('coordination.py')
     try:
-        r = subprocess.run([sys.executable, '-B', str(helper), '--root', str(root), '--session', session, 'archive-settled',
+        r = subprocess.run([sys.executable, '-B', str(helper), '--root', str(root), '--session', session,
+                            '--key-file', '_Axis/Secrets/session-keys/' + session + '.key', 'archive-settled',
                             '--level', level], capture_output=True, timeout=COORDINATION_TIMEOUT)
         result = json.loads(r.stdout.decode('utf-8', 'replace').strip().splitlines()[-1])
     except subprocess.TimeoutExpired:
@@ -1437,6 +1476,8 @@ def _coordination(root, session, level):
     moved = sum(counts.values())
     found = ', '.join('%s %d' % (f, n) for f, n in sorted(counts.items()) if n)
     line = 'Teams, Jobs and Messages: moved %d file(s)%s.' % (moved, ': ' + found if found else '')
+    if isinstance(result.get('placement_reactivated'), str):
+        notes.append(result['placement_reactivated'])  # a re-activated coordination placement is reported, never hidden
     return moved, notes + [line + (' Held: %d.' % len(held) if held else '')], problems
 
 
@@ -1481,10 +1522,11 @@ def _move_hold(root, rel, holds):
     parts = [_fold(part) for part in rel.split('/')]
     if len(parts) == 1 and parts[0] in map(_fold, ENTRY_FILES):
         return 'an entry file is never archived'
-    if len(parts) == 1 and parts[0] in map(_fold, GIT_FILES):
-        return 'a Git file of the project folder is never archived'
-    if parts[0] in map(_fold, HOST_FOLDERS):
-        return 'a host settings folder is never archived'
+    if len(parts) == 1 and parts[0].split('.')[0] in USER_FILES:
+        return 'a top-level file of the User is never archived'
+    held = _git_host_hold(root, rel)
+    if held:
+        return held
     if parts[0] == _fold('_Axis') and (len(parts) < 3 or parts[1] not in map(_fold, FAMILIES)):
         return 'only files in the record folders of _Axis/ are archived'
     if _held(holds, rel):
@@ -1575,6 +1617,8 @@ def retrieve(root, path):
     real, why = _project_rel(root, dest)
     if not why and (_never_moved(real) or _lock(real)):
         why = 'never archived'
+    if not why:
+        why = _git_host_hold(root, real) or ''
     if why:
         return 1, ['held: %s (%s)' % (dest, why)]
     dest = real

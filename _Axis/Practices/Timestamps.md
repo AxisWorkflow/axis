@@ -16,7 +16,7 @@ Every record in an Index-Detail directory is named by its timestamp, and that na
 
 ## Minting an Identifier
 
-When Python runs, pipe the prepared record body to `python3 _Axis/Resources/startup-state.py --root . record --session {Session ID} --family {Family}` (or pass `--body-file {path}`). It performs steps 1-5 under your own live Marker, renews that Marker and prints the new identifier and path; then write any index entry. For a Memo use `memo --session {Session ID} --subject "{Subject}"` instead of `record --session {Session ID} --family {Family}`; Memos have no index entry. An `error` result names its cause and path; treat a `lease_` code under [Practices > Markers > The Lease]. Without Python, for a Bootstrap Marker, or for a body over 64 KiB, the steps below are the fallback.
+When Python runs, pipe the prepared record body to `python3 _Axis/Resources/startup-state.py --root . record --session {Session ID} --family {Family}` (or pass `--body-file {path}`), adding `--key-file _Axis/Secrets/session-keys/{Session ID}.key` as Main or `--key {seat key}` as a keyed seat. It performs steps 1-5 under your own live Marker, renews that Marker and prints the new identifier and path; then write any index entry. For a Memo use `memo --session {Session ID} --key-file _Axis/Secrets/session-keys/{Session ID}.key --subject "{Subject}"` instead of `record --session {Session ID} --family {Family}`; Memos have no index entry. An `error` result names its cause and path; treat a `lease_` code under [Practices > Markers > The Lease]. Without Python, for a Bootstrap Marker, or for a body over 64 KiB, the steps below are the fallback.
 
 1. Generate a candidate. Run this one command exactly and use what it prints:
 

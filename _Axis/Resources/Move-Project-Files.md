@@ -57,7 +57,7 @@ Main only, under the retained startup admission, where [Start-Session] Step 2 ca
 			LC_ALL=C sed -E -e :a -e 's#(^|[^[:alnum:]_./-])(_Config|_Axis)/INSTRUCTIONS\.md($|[^[:alnum:]_-])#\1_Instructions/GUIDANCE.md\3#' -e 's#(^|[^[:alnum:]_./-])(_Config|_Axis)/'"$e"'($|[^[:alnum:]_-])#\1_Instructions/\3.md\4#' -e ta "$f" > "$t" && mv "$t" "$f" && echo "$f: $(( $(grep -oE "$n" "$f" | wc -l) - b )) corrected"
 
 		The command does not know links: put back a change it made inside a link destination, such as after `#` or `parent:`. Keep each file's count for the notice.
-	- d. **Receipt.** Take the SHA-256 of the file as it now is (`shasum -a 256`, `sha256sum` or `openssl dgst -sha256`). A `Reference move` Log that already holds this source, target and SHA-256 is used again. Otherwise write a new Log with exactly this body through `python3 _Axis/Resources/startup-state.py --root . record --session {Session ID} --family Logs` (the body on standard input), or without Python as a new Log named by the entry's timestamp command:
+	- d. **Receipt.** Take the SHA-256 of the file as it now is (`shasum -a 256`, `sha256sum` or `openssl dgst -sha256`). A `Reference move` Log that already holds this source, target and SHA-256 is used again. Otherwise write a new Log with exactly this body through `python3 _Axis/Resources/startup-state.py --root . record --session {Session ID} --key-file _Axis/Secrets/session-keys/{Session ID}.key --family Logs` (the body on standard input), or without Python as a new Log named by the entry's timestamp command:
 
 			Reference move
 

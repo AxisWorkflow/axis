@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Host-side effort: the reasoning effort the host's own settings give this session, read without a model call.
 
-boot.py uses it beside the effort the agent reports: an observed effort below medium refuses the start as a reported
-one would when the report is not below medium; anything else changes nothing, and every banner keeps the reported
-effort. Every failure (no host seen, a file that cannot be read or parsed, an
+boot.py uses it beside the effort the agent reports: an observed effort below the floor refuses the start as a reported
+one would when the report is not below the floor; Claude Code's own statement also stands in for an unknown report;
+anything else changes nothing, and every banner keeps a known reported effort. Every failure (no host seen, a file that cannot be read or parsed, an
 effective value that cannot be settled) returns None, which also changes nothing. It never writes, never starts a
 process and never reads credentials, session transcripts, history or state databases.
 
@@ -22,13 +22,26 @@ that sets it:
 A project file that sets the effort while its trust cannot be settled returns None.
 Not seen: the command line when the process table hides it (Codex's macOS sandbox shows a command only processes
 inside the same sandbox), an effort changed during the session (the TUI's /model or effort keys, an IDE or app
-setting), MDM-managed preferences and cloud-managed configuration."""
+setting), MDM-managed preferences and cloud-managed configuration.
+
+Claude Code gives the commands it runs the session's live effort in CLAUDE_EFFORT; it is read when the agent reported
+harness claude-code and the nearest agent-host process is `claude`, or the process table is hidden, CLAUDECODE is 1
+and no sign of Codex is set.
+
+The effort scale: axis_level(), effort_class() and model_level() read Effort-Scale.md beside this file (the table of
+host values, the Axis level of each and the floor); without a readable table they keep the 3.34 names."""
 import os
 import re
 import sys
 from pathlib import Path
 
 LEVELS = ('none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra')
+SCALE = ('none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max')
+TABLE = Path(__file__).with_name('Effort-Scale.md')
+# Without a readable table: the 3.34 classes, unchanged (startup-state.py effort_class).
+FALLBACK = {'none': 'none', 'minimal': 'minimal', 'off': 'none', 'fast': 'low', 'low': 'low', 'medium': 'medium',
+            'standard': 'medium', 'default': 'medium', 'high': 'high', 'xhigh': 'xhigh', 'max': 'max'}
+FALLBACK_FLOOR = 'medium'
 OTHER_HOSTS = ('claude', 'gemini', 'copilot', 'cursor-agent', 'opencode', 'openclaw', 'devin')
 RUNTIMES = ('node', 'bun', 'deno')
 SYSTEM = Path('/etc/codex')
@@ -380,6 +393,93 @@ def codex_effort(env, cwd, argv=None, system=SYSTEM):
     return None
 
 
+# --- the effort scale (Effort-Scale.md) ---------------------------------------------------------------------------
+
+def _key(value):
+    """A value as the table compares it: without letter case, spaces, hyphens or underscores."""
+    return re.sub(r'[\s_-]+', '', value).lower()
+
+
+def read_scale(path=None):
+    """{'floor': level, 'values': {key: level or None}} from the table, or None when it is missing or malformed.
+    Malformed: no single `Floor:` line naming a level of the scale, no table, a row that is not one backticked value,
+    an Axis level outside the scale and `unknown`, a value listed twice, or a level of the scale that does not read as
+    itself."""
+    path = TABLE if path is None else Path(path)
+    try:
+        text = path.read_text(encoding='utf-8')
+    except (OSError, UnicodeError):
+        return None
+    floors = re.findall(r'(?m)^Floor: *([a-z]+) *$', text)
+    if len(floors) != 1 or floors[0] not in SCALE:
+        return None
+    values = {}
+    state = 'before'
+    for line in text.splitlines():
+        cells = [c.strip() for c in line.strip()[1:-1].split('|')] if line.strip().startswith('|') else None
+        if state == 'before':
+            if cells and cells[:2] == ['Value', 'Axis level']:
+                state = 'separator'
+            continue
+        if state == 'separator':
+            if not cells or not all(re.fullmatch(r':?-{3,}:?', c) for c in cells):
+                return None
+            state = 'rows'
+            continue
+        if cells is None:
+            break
+        value = re.fullmatch(r'`([^`]+)`', cells[0]) if len(cells) == 4 else None
+        level = cells[1].lower() if value else ''
+        if not value or level not in SCALE + ('unknown',):
+            return None
+        key = _key(value.group(1))
+        if not key or key in values:
+            return None
+        values[key] = None if level == 'unknown' else level
+    if state != 'rows' or any(values.get(level) != level for level in SCALE):
+        return None
+    return {'floor': floors[0], 'values': values}
+
+
+def axis_level(value, path=None):
+    """The Axis level a reported or observed effort stands for, or None when it is unknown."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    scale = read_scale(path)
+    if scale is None:
+        return FALLBACK.get(value.strip().lower())
+    return scale['values'].get(_key(value))
+
+
+def floor(path=None):
+    """The level below which a role that writes does not run."""
+    scale = read_scale(path)
+    return scale['floor'] if scale else FALLBACK_FLOOR
+
+
+def effort_class(value, path=None):
+    """'below' the floor, 'eligible' at or above it, or 'unknown'."""
+    level = axis_level(value, path)
+    if level is None:
+        return 'unknown'
+    return 'below' if SCALE.index(level) < SCALE.index(floor(path)) else 'eligible'
+
+
+def model_level(model, path=None):
+    """The level a model name states in closing brackets, such as `Gemini 4 Neon (High)`; only a level of the scale
+    counts, never an alias."""
+    found = re.search(r'\(([^()]+)\)\s*$', model) if isinstance(model, str) else None
+    if not found or _key(found.group(1)) not in SCALE:
+        return None
+    return axis_level(found.group(1), path)
+
+
+def claude_effort(env):
+    """The effort Claude Code gives the commands it runs, as an Axis level, or None."""
+    level = axis_level(env.get('CLAUDE_EFFORT'))
+    return {'effort': level, 'source': 'CLAUDE_EFFORT', 'host': 'claude-code'} if level else None
+
+
 def _shown(path, env):
     if path is None:
         return 'the command line that started Codex'
@@ -398,17 +498,21 @@ def _result(value, path, env):
 
 
 def observe(harness=None, env=None, cwd=None, read=read_process, start=None, system=SYSTEM):
-    """The host-side effort of this session, or None. Never raises."""
+    """The host-side effort of this session, or None. Never raises.
+    Claude Code's CLAUDE_EFFORT counts only when the agent reported harness claude-code."""
     env = os.environ if env is None else env
     try:
         cwd = Path(cwd or os.getcwd()).resolve()
         kind, detail = host_process(read, start)
+        claude = (harness or '').strip().lower() == 'claude-code'
         if kind == 'other':
-            return None
+            return claude_effort(env) if claude and detail == 'claude' else None
         if kind == 'codex':
             return codex_effort(env, cwd, detail, system)
         if env.get('CODEX_THREAD_ID') or env.get('CODEX_SANDBOX') or (harness or '').strip().lower() == 'codex':
             return codex_effort(env, cwd, None, system)
+        if claude and detail == 'hidden' and env.get('CLAUDECODE') == '1':
+            return claude_effort(env)
         return None
     except Exception:  # Unsettled, or anything unforeseen: a source that cannot be read changes nothing
         return None

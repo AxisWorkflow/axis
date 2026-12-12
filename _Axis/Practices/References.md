@@ -66,7 +66,7 @@ Rules of use:
 
 ## Finding a file
 
-When a file is missing, look at the same path in the archive folder ([Settings > Archive Location]); for an older path, also without its `Archive/` folder or by its record name; then, for one file, in Git history. Otherwise say "not found" and carry on: `archive.py where --path {path}`.
+When a file is missing, look at the same path in the archive folder ([Settings > Archive Location]); for an older path, also without its `Archive/` folder or by its record name; then, for one file, in Git history. Otherwise say "not found" and carry on: `archive.py where --path {path} --git`.
 
 ## Documentation Boundary
 

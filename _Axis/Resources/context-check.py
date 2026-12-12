@@ -308,7 +308,7 @@ def advise(state,role):
     at=[seconds(x) or 0 for x in state['epoch_at']]
     if state['advised'] or not (state['epoch']>=EPOCH_LIMIT or (len(at)>=2 and at[-1]-at[-2]<=TREADMILL)):return []
     state['advised']=True
-    if role=='Main':return ['Context epoch %d: recommend a checkpointed fresh session once - finish this unit, run ^save, then ask the User for a new conversation.'%state['epoch']]
+    if role=='Main':return ['Context epoch %d: recommend a checkpointed fresh session once - finish this unit, then offer ^shutdown (it saves first and ends this session, so the new conversation becomes Main without a question).'%state['epoch']]
     return ['Context epoch %d: tell the User once that a fresh session is recommended, then continue.'%state['epoch']]
 
 def new_epoch(state,now):

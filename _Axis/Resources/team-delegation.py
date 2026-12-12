@@ -164,7 +164,8 @@ def current(store, team, local=None):
     token = _listing(store, ident); hit = memo.get(('view', ident))
     if hit is None or hit[0] != token:
         cache = store._operation_records
-        for key in [k for k in cache if len(k) == 3 and k[0] == 'Messages' and k[1] in (ident, None)]: del cache[key]
+        # Record scans are keyed (family, team, archived), with a fourth part inside Store.readable_history().
+        for key in [k for k in cache if len(k) in (3, 4) and k[0] == 'Messages' and k[1] in (ident, None)]: del cache[key]
         for key in [k for k in memo if k[1] == ident]: del memo[key]
         hit = memo[('view', ident)] = (token, store._project(team, store.records('Messages', team=ident)))
     return hit[1]

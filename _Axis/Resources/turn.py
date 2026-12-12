@@ -9,9 +9,15 @@ With --recover-id (--remembered, --transcript, --host) it renews nothing and wri
 Main record for this project and host matches the session-id Flag and the remembered copy (the transcript copy only when there is
 no remembered copy), any binding of this host session names it, and startup is not held; otherwise, or for a linked control folder, ASK (exit 5).
 Exit 0 prints OK, the SID_ line for roles with a reply frame (plus any items to handle, then their filled-in reply frame); 3 KILLED; 4 LOST LEASE (missing Marker); 6 FOREIGN MAIN, TAKEN OVER or STARTUP HELD;
-7 READ-ONLY (the host refused the renewal); 8 VERSION CHANGED or VERSION UNVERIFIED; 9 MERGE HELD (a merge is pending or unverified); 10 CONTEXT LOST (a context check failed); 11 EFFORT LOW (lease renewed, no shared writes); 2 an error (a malformed or refused call). It never recreates a missing Marker, never executes an
-update helper, and never writes anything except the renewed Marker mtime and its own files under _Temp/Context/ (context check
-state and the optional hook binding)."""
+7 READ-ONLY (the host refused the renewal); 8 VERSION CHANGED or VERSION UNVERIFIED; 9 MERGE HELD (a merge is pending or unverified); 10 CONTEXT LOST (a context check failed); 11 EFFORT LOW (checked before renewal: not renewed, no shared writes); 2 an error (a malformed or refused call).
+Stopped means retired: an ordinary turn that meets VERSION CHANGED removes this session's own Marker and, for Main, hands back
+the session-id Flag as ^shutdown does (exit 8, STOPPED); after VERSION UNVERIFIED, or a VERSION CHANGED seen by --check-only or
+--recover, --retire-stopped does the same; without such a stop it refuses and changes nothing. A Main
+held by EFFORT LOW or MERGE HELD records that it is blocked (_Temp/Context/blocked-{ID}.json, bound to its unrenewed Marker), so a
+new interactive start takes it over without the takeover question; its next OK turn removes the record. It never recreates a
+missing Marker, never executes an update helper, and never writes anything except the renewed Marker mtime, its own files under
+_Temp/Context/ (context check state, the optional hook binding and the block record) and, when it retires (VERSION CHANGED, or
+--retire-stopped), its own Marker's removal, one own Tracking line and the session-id handback."""
 import argparse,datetime as dt,errno,hashlib,importlib.util,json,os,re,stat,sys,time
 from contextlib import contextmanager
 from pathlib import Path
@@ -63,9 +69,11 @@ a.add_argument('--model',help='your model id, for the per-turn banner (for Main,
 a.add_argument('--interaction',help='channel on WhatsApp, SMS and equivalent messaging channels; interactive on a terminal or desktop app')
 a.add_argument('--recover-id',action='store_true',help='read-only: re-establish a Main Session ID when the remembered one and the latest SID_ line differ or one is missing')
 a.add_argument('--remembered',default='');a.add_argument('--transcript',default='');a.add_argument('--host',default='')
+a.add_argument('--retire-stopped',action='store_true',help='after VERSION CHANGED or VERSION UNVERIFIED: remove your own Marker and hand back session-id (Main), as ^shutdown does')
 if '--recover-id' in sys.argv[1:] and '--session' not in sys.argv[1:]:sys.argv+=['--session','0000.00.00.00.00.00.000Z']
 o=a.parse_args()
 if o.check_only and (o.recover or o.prove or o.reloaded or o.gate):a.error('--check-only cannot combine with --recover, --prove, --reloaded or --gate')
+if o.retire_stopped and (o.check_only or o.recover or o.prove or o.reloaded or o.gate or o.recover_id):a.error('--retire-stopped runs alone')
 if o.check_only:sys.dont_write_bytecode=True
 root=Path.cwd().resolve();agents=root/'_Axis/Agents'
 if os.path.lexists(root/'_Axis/Flags/rebase-pending'):
@@ -281,7 +289,7 @@ def displacement(killed=False):
                 if lines[1:4] != ['', 'by: Main Agent', 'session: '+successor]:
                     continue
                 basis = fields.get('authorization')
-                if basis not in ('explicit User takeover', 'stale lifecycle sweep'):
+                if basis not in ('explicit User takeover', 'stale lifecycle sweep', 'blocked session takeover'):
                     continue
                 host = successor_host(successor)
                 if host is None:
@@ -306,18 +314,119 @@ def displacement(killed=False):
     return notice, when, retired, bindings
 
 
+def project_title():
+    """The Project name the banners show: Line 1 of _Instructions/PROJECT.md, else Not set."""
+    try:
+        if safe_file(root/'_Instructions/PROJECT.md'):
+            with open(root/'_Instructions/PROJECT.md',encoding='utf-8',errors='replace') as handle:found=re.match(r'# Project: (.+)',handle.readline(400))
+            if found and found.group(1).strip() and '{{' not in found.group(1) and all(ord(c)>=32 for c in found.group(1).strip()):return found.group(1).strip()
+    except OSError:pass
+    return 'Not set'
+
+
+def status_line(word):
+    """STOPPED only for a session that has ended and retired its Marker; BLOCKED for one that is held but may continue."""
+    return f'Status line, the last line on terminals: > {project_title()} - {word}:'
+
+
+def save_context(name,record,create=False):
+    """Write one of this session's own records as a new single-link regular file inside a real _Temp/Context of this project
+    (CHK-B2 D3, D4): a linked _Temp or _Temp/Context, a link or hard link at the name, or an existing temporary name refuses the
+    write (False). A missing folder refuses too unless create is set. The temporary file is created exclusively and nothing is
+    followed; where Python allows, the folders are opened without following links and the file is replaced relative to them."""
+    folder=root/'_Temp'/'Context';temp=f'.{name}.{os.urandom(4).hex()}.tmp'
+    single=lambda info:stat.S_ISREG(info.st_mode) and info.st_nlink==1
+    for f in (folder.parent,folder):
+        if create and not os.path.lexists(f):os.mkdir(f)
+        if not stat.S_ISDIR(f.lstat().st_mode):return False  # lstat: a linked folder is not a folder
+    dfd=None
+    if os.open in os.supports_dir_fd and hasattr(os,'O_DIRECTORY') and hasattr(os,'O_NOFOLLOW'):
+        top=os.open(folder.parent,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+        try:dfd=os.open('Context',os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=top)
+        finally:os.close(top)
+    at=(lambda n:n) if dfd is not None else (lambda n:folder/n);kw={'dir_fd':dfd} if dfd is not None else {}
+    def entry(n):
+        try:return os.stat(at(n),follow_symlinks=False,**kw)
+        except FileNotFoundError:return None
+    try:
+        old=entry(name)
+        if old is not None and not single(old):return False
+        fd=os.open(at(temp),os.O_WRONLY|os.O_CREAT|os.O_EXCL|getattr(os,'O_NOFOLLOW',0),0o600,**kw)
+        try:
+            try:
+                if not single(os.fstat(fd)):raise OSError('unsafe temporary file')
+                os.write(fd,(json.dumps(record)+'\n').encode())
+            finally:os.close(fd)
+            old=entry(name)
+            if old is not None and not single(old):raise OSError('unsafe context file')
+            os.replace(at(temp),at(name),**({'src_dir_fd':dfd,'dst_dir_fd':dfd} if dfd is not None else {}))
+        except BaseException:
+            try:os.unlink(at(temp),**kw)
+            except OSError:pass
+            raise
+        return True
+    finally:
+        if dfd is not None:os.close(dfd)
+
+
+BLOCK=root/'_Temp/Context'/f'blocked-{o.session}.json'
+def marker_identity(info,data):
+    return {'dev':info.st_dev,'ino':info.st_ino,'size':info.st_size,'mtime_ns':info.st_mtime_ns,'sha256':hashlib.sha256(data).hexdigest()}
+
+
+def record_block(reason,info=None,data=None):
+    """Main only. Record that this live Main is blocked ('effort-low' or 'merge-held'): admission lets a new interactive start
+    take it over without the takeover question while the record matches this Marker exactly (device, inode, size, mtime and
+    SHA-256). Any renewal or change of the Marker voids it. Never in read-only modes; any fault leaves no valid record and the
+    Main then holds as before. Returns True when the record was written and the Marker did not change meanwhile."""
+    if o.check_only or o.recover:return False
+    try:
+        if info is None:
+            if not safe_file(marker) or os.path.lexists(agents/f'{o.session}.kill'):return False
+            info=marker.lstat();data=marker.read_bytes()
+        lines=data.decode().splitlines()
+        if len(lines)!=4 or lines[:3]!=[MAIN_SUBJECT,'','session: '+o.session] or not lines[3].startswith('host: ') or not lines[3][6:].strip():return False
+        now=dt.datetime.now(dt.timezone.utc)
+        record={'schema':1,'kind':'axis-blocked-session','session':o.session,'reason':reason,
+                'since':now.strftime('%Y.%m.%d.%H.%M.%S.')+f'{now.microsecond//1000:03d}Z','marker':marker_identity(info,data)}
+        if not save_context(BLOCK.name,record,create=True):return False
+        after=marker.lstat()
+        if marker_identity(after,marker.read_bytes())!=record['marker'] or os.path.lexists(agents/f'{o.session}.kill'):
+            clear_block();return False
+        return True
+    except (OSError,ValueError,UnicodeError):return False
+
+
+def clear_block():
+    """Remove this session's own block record (after a renewal it no longer matches anyway)."""
+    try:
+        if os.path.lexists(BLOCK) and safe_file(BLOCK):os.unlink(BLOCK)
+    except OSError:pass
+
+
+def blocked_lines(recorded):
+    out=['This session is blocked, not stopped: it keeps its Marker and may continue once the cause is resolved.']
+    if recorded:out.append('Recorded that this Main is blocked: if the owner opens a new interactive session instead, it becomes Main without the takeover question.')
+    return out+[status_line('BLOCKED')]
+
+
 # Never traverse a linked control directory, even to construct a diagnostic.
 for directory in (root/'_Axis',agents,root/'_Axis/Flags',root/'_Axis/Tracking',root/'_Axis/Logs'):
     if directory.is_symlink() or (directory.exists() and not directory.is_dir()):
         print('LOST LEASE: control directory is linked or malformed. Make no writes; follow _Axis/Resources/Displaced-Session.md.')
         print(displacement()[0] or UNKNOWN)
         sys.exit(4)
+def merge_held(text):
+    # A held Main records the block, so the fresh session the merge needs becomes Main without the takeover question.
+    print(text)
+    for line in blocked_lines(record_block('merge-held')):print(line)
+    sys.exit(9)
 # Completed new merges require a fresh validation pass before ordinary edits can drift the acceptance result.
 try:
     for pointer in (root/'_Axis/Merges').glob('*/recovery.json'):
         if (pointer.parent/'retired.json').exists() and not (pointer.parent/'validated.json').exists():
-            print('MERGE HELD: finish this session and start a fresh combined-project session to validate the merge; preserve temporary recovery.');sys.exit(9)
-except OSError:print('MERGE HELD: merge recovery state cannot be verified.');sys.exit(9)
+            merge_held('MERGE HELD: finish this session and start a fresh combined-project session to validate the merge; preserve temporary recovery.')
+except OSError:merge_held('MERGE HELD: merge recovery state cannot be verified.')
 # Merge state is checked before lease renewal, without running any source-project code.
 if any(os.path.lexists(root/p) for p in ('_Axis/Flags/merge-pending','_Axis/Merges/retired.json')):
     try:
@@ -325,7 +434,7 @@ if any(os.path.lexists(root/p) for p in ('_Axis/Flags/merge-pending','_Axis/Merg
         if not safe_file(helper):raise ValueError('unsafe installed guard')
         spec=importlib.util.spec_from_file_location('axis_turn_merge',helper);state=importlib.util.module_from_spec(spec);spec.loader.exec_module(state);state.Session(root,o.session).merge_access()
     except Exception:
-        print('MERGE HELD: no renewal or shared writes. Follow _Axis/Practices/Merging.md; a retired or pending source cannot resume ordinary work.');sys.exit(9)
+        merge_held('MERGE HELD: no renewal or shared writes. Follow _Axis/Practices/Merging.md; a retired or pending source cannot resume ordinary work.')
 def versions(log_bindings=None):
     try:
         path=root/'_Axis/CHANGELOG.md'
@@ -355,7 +464,7 @@ def versions(log_bindings=None):
     known=set(values+([o.boot_version] if o.boot_version else []))
     return installed,(next(iter(known)) if len(known)==1 else None)
 
-def held(label,code,reason,*,starting=False):
+def held(label,code,reason,*,starting=False,after=()):
     live=[]
     for p in sorted(agents.glob('*Z.md')):
         if p.stem==o.session or not safe_file(p) or (agents/(p.stem+'.kill')).exists():continue
@@ -372,11 +481,14 @@ def held(label,code,reason,*,starting=False):
     advice=STARTING if starting else 'Make no writes. Follow _Axis/Resources/Displaced-Session.md for the fixed notice and User-selected fresh-session procedure.'
     print(label+': '+reason+' '+advice)
     print(json.dumps({'state':'contested' if label=='FOREIGN MAIN' else 'displaced-or-context-held','reason':label,'session':o.session,'live_mains':live,'installed_version':installed,'boot_version':booted,'displacement_time':when or 'unverified; consult actual takeover records','writes_allowed':False}))
+    for line in after:print(line)
     if label=='KILLED' and not retired:
         print('This session was stopped. The records do not show by whom. Type "start" to open a new session here.')
     elif label in ('LOST LEASE','TAKEN OVER','FOREIGN MAIN','KILLED'):
         notice=notice or UNKNOWN
         print(notice.removesuffix(CHOICES).rstrip() if starting else notice)
+    # A tombstone ends this identity and its Marker is gone or going: STOPPED. Every other hold awaits the owner: BLOCKED.
+    print(status_line('STOPPED' if label=='KILLED' else 'BLOCKED'))
     sys.exit(code)
 
 def taken_over(owner, reason):
@@ -432,6 +544,8 @@ def check_main_lease():
     reason=startup_hold(o.session)
     check_main_owner()
     if reason:
+        # A start in progress already holds every new admission, so no block record is written here. The output stays exactly
+        # this line (pinned); Displaced-Session.md gives its status line, BLOCKED.
         print(f'STARTUP HELD: {reason}')
         sys.exit(6)
     now=time.time()
@@ -452,9 +566,131 @@ if age>=3600 and not o.check_only:
 # Renewal refused by a read-only host (sandbox or file system) is not a missing Marker: report it, fail closed.
 readonly='READ-ONLY: this host refused to renew your Marker (read-only sandbox or file system); the Marker is still present. Make no shared writes and do not create or repair any Marker; ask the user to rerun this session with write access.'
 installed,booted=versions()
+def utc_stamp():
+    now=dt.datetime.now(dt.timezone.utc);return now.strftime('%Y.%m.%d.%H.%M.%S.')+f'{now.microsecond//1000:03d}Z'
+def hand_back():
+    """^shutdown step 5 for a retiring Main. If session-id names this session, write the sole remaining untombstoned
+    four-line Main that is live (under one hour old or future-dated), excluding the session named by starting, else
+    'cleared', with the current UTC stamp on Line 2. Recheck both Flags before replacing; read back. Returns the outcome."""
+    flags=root/'_Axis/Flags';flag=flags/'session-id';starting=flags/'starting'
+    try:
+        if not safe_file(flag):return 'not-ours'
+        prior=flag.read_bytes()
+        if prior.decode('utf-8','replace').splitlines()[:1]!=[o.session]:return 'not-ours'
+        start=starting.read_bytes() if safe_file(starting) else None
+        starter=(start.decode('utf-8','replace').splitlines() or [''])[0].strip() if start else ''
+        heirs=[]
+        for q in sorted(agents.glob('*Z.md')):
+            if q.stem in (o.session,starter) or not STAMP.fullmatch(q.stem) or not safe_file(q) or os.path.lexists(agents/(q.stem+'.kill')):continue
+            lines=q.read_text().splitlines()
+            if (len(lines)==4 and lines[:3]==[MAIN_SUBJECT,'','session: '+q.stem] and lines[3].startswith('host: ')
+                    and lines[3][6:].strip() and time.time()-q.stat().st_mtime<3600):heirs.append(q.stem)
+        value=((heirs[0] if len(heirs)==1 else 'cleared')+'\n'+utc_stamp()+'\n').encode()
+        temp=flags/f'session-id.{os.urandom(12).hex()}.tmp'
+        fd=os.open(temp,os.O_WRONLY|os.O_CREAT|os.O_EXCL|getattr(os,'O_NOFOLLOW',0),0o644)
+        try:
+            try:
+                os.write(fd,value);os.fsync(fd)
+            finally:os.close(fd)
+            if not safe_file(flag) or flag.read_bytes()!=prior:return 'changed'
+            if (starting.read_bytes() if safe_file(starting) else None)!=start:return 'changed'
+            os.replace(temp,flag)
+        finally:
+            try:os.unlink(temp)
+            except OSError:pass
+        return 'verified' if safe_file(flag) and flag.read_bytes()==value else 'unverified'
+    except (OSError,UnicodeError):return 'unverified'
+def retire_own(label,reason):
+    """Stopped means retired (Task 2026.12.11.09.41.51.662Z): after VERSION CHANGED or VERSION UNVERIFIED, end this identity as
+    ^shutdown steps 3 to 5 do, without its save under rules that no longer match the installed ones: one own Tracking line,
+    the own Marker removed (validated by descriptor, no tombstone, Main lease checks repeated), then the session-id handback."""
+    try:
+        fd=os.open(marker,os.O_RDONLY|getattr(os,'O_NOFOLLOW',0)|getattr(os,'O_NONBLOCK',0))
+    except FileNotFoundError:missing()
+    except OSError:held('LOST LEASE',4,'Your Marker cannot be opened; ownership cannot be verified.')
+    try:
+        current=os.fstat(fd)
+        if not os.path.samestat(current,marker_info) or not os.path.samestat(current,marker.lstat()) or current.st_nlink!=1 or os.read(fd,len(marker_bytes)+1)!=marker_bytes:
+            held('LOST LEASE',4,'Your Marker changed during validation.')
+        if os.path.lexists(agents/f'{o.session}.kill'):held('KILLED',3,'This session must not resume.')
+        if role['exclusive'] and fcntl is not None:
+            try:fcntl.flock(fd,fcntl.LOCK_SH|fcntl.LOCK_NB)
+            except (BlockingIOError,PermissionError):
+                print('STARTUP HELD: the session record is in use. Make no writes. Run the same command again in a moment.')
+                print(status_line('BLOCKED'));sys.exit(6)
+            except OSError:pass
+        if role['exclusive']:check_main_lease()
+        own=root/'_Axis/Tracking'/f'{o.session}.md'
+        try:
+            settings=(root/'_Instructions/SETTINGS.md').read_text() if safe_file(root/'_Instructions/SETTINGS.md') else ''
+            tracking=re.search(r'^### Tracking\n(?:(?!\n### ).)*?\*\*Value:\*\* ([^\n]+)',settings,re.M|re.S)
+            if safe_file(own) and not (tracking and tracking[1].strip().lower()=='off'):
+                line=f'{utc_stamp()} - {o.session} - STATUS [session] Session retired: {label}; own Marker removed\n'
+                out=os.open(own,os.O_WRONLY|os.O_APPEND|getattr(os,'O_NOFOLLOW',0))
+                try:os.write(out,line.encode())
+                finally:os.close(out)
+        except OSError:pass  # The Tracking line is evidence only; it never blocks the retirement.
+        if os.name=='nt':os.close(fd);fd=None  # Windows cannot remove an open file.
+        if not os.path.samestat(current,marker.lstat()):held('LOST LEASE',4,'Your Marker changed during retirement.')
+        try:os.unlink(marker)
+        except FileNotFoundError:pass
+        except OSError as e:
+            print(f'{label}: {reason} Retirement failed: this host refused to remove your Marker ({type(e).__name__}). Make no writes; '
+                  'ask the owner to end this session with ^retire in another window or "axis retire" in a terminal.')
+            print(status_line('BLOCKED'));sys.exit(8)
+    finally:
+        if fd is not None:os.close(fd)
+    removed=not os.path.lexists(marker)
+    if not removed:  # STOPPED only when the Marker is gone (Task acceptance); an ineffective removal is not a retirement.
+        print(f'{label}: {reason} Retirement failed: your Marker is still present after its removal. Make no writes; '
+              'ask the owner to end this session with ^retire in another window or "axis retire" in a terminal.')
+        print(status_line('BLOCKED'));sys.exit(8)
+    handback=hand_back() if role['exclusive'] else None
+    clear_block()
+    print(f'{label}: {reason} This session is now retired: its Marker was removed'+(' and the session-id Flag handed back' if handback=='verified' else '')+'. Make no further writes.')
+    print(json.dumps({'state':'retired','reason':label,'session':o.session,'marker_removed':removed,'identity_handback':handback,'installed_version':installed,'boot_version':booted,'writes_allowed':False}))
+    if handback in ('changed','unverified'):print('The session-id Flag could not be handed back; the next start reports it.')
+    print('Tell the user: This session has stopped because Axis was updated since it started. Start a new session to continue.' if label=='VERSION CHANGED'
+          else 'Tell the user: This session has stopped because its Axis version cannot be verified. Start a new session to continue.')
+    print(status_line('STOPPED'))
+    sys.exit(8)
+def version_stop(label,reason):
+    # VERSION CHANGED retires in one step (Main's decision of 11 December after CHK-SRT, F3): the session is certainly obsolete,
+    # so an ordinary turn ends it at once. VERSION UNVERIFIED can recover (its boot version may be found later), so it stays two
+    # steps; the read-only modes (--check-only, --recover) never retire and keep the two-step instruction.
+    if o.retire_stopped or (label=='VERSION CHANGED' and not (o.check_only or o.recover)):retire_own(label,reason)
+    held(label,8,reason,after=('Stopped means retired: before you reply, run python3 _Axis/Resources/turn.py --session '+o.session+' --retire-stopped '
+                               'and relay what it prints. It removes your own Marker'+(' and hands back the session-id Flag' if role['exclusive'] else '')+
+                               ', so the next start becomes Main without a question. Until it succeeds this session is blocked, not stopped.',))
 if role['version_bound'] and (root/'_Axis/CHANGELOG.md').exists():
-    if not installed or not booted:held('VERSION UNVERIFIED',8,'The installed or own boot version cannot be verified.')
-    if installed!=booted:held('VERSION CHANGED',8,'Loaded Axis rules differ from the installed version; a fresh Axis session is required.')
+    if not installed or not booted:version_stop('VERSION UNVERIFIED','The installed or own boot version cannot be verified.')
+    if installed!=booted:version_stop('VERSION CHANGED','Loaded Axis rules differ from the installed version; a fresh Axis session is required.')
+if o.retire_stopped:
+    print('RETIRE REFUSED: no stop applies to this session (its loaded Axis version matches the installed one); nothing changed.');sys.exit(2)
+effort_floor=['medium']  # the table's floor once effort_below() has read it; named in the EFFORT LOW advice
+def effort_below(value):
+    """One effort scale (EFS, Task 2026.12.11.07.46.28.954Z): host-effort.py effort_class() over Effort-Scale.md decides; the
+    3.34 names decide when that helper cannot load or answer."""
+    value=(value or '').strip()
+    if not value:return False
+    try:
+        helper=root/'_Axis/Resources/host-effort.py'
+        if not safe_file(helper):raise ValueError('unsafe helper')
+        spec=importlib.util.spec_from_file_location('axis_turn_effort',helper);scale=importlib.util.module_from_spec(spec);spec.loader.exec_module(scale)
+        below=scale.effort_class(value)=='below'
+        try:effort_floor[0]=scale.floor()
+        except Exception:pass
+        return below
+    except (Exception,SystemExit):return value.lower() in ('none','minimal','off','fast','low')
+# Effort before renewal (Task 2026.12.11.09.41.51.662Z): a low-effort writing role is not renewed, so it never keeps its lease
+# fresh while it offers a new session; a Main records that it is blocked, so that new session takes over without a question.
+if (not (o.check_only or o.recover) and role['name'] in ('Main','Auxiliary','Assistant','GroupAgent')
+        and effort_below(o.effort)):
+    print(f"EFFORT LOW: Make no shared writes. Tell the user now: Effort dropped to {o.effort.strip()}, below what Axis "
+          f"needs for this role. You can raise the effort and continue, open a new session at {effort_floor[0]} or higher, "
+          "or go on here read-only.")
+    for line in blocked_lines(role['exclusive'] and record_block('effort-low',marker_info,marker_bytes)):print(line)
+    sys.exit(11)
 def renew_marker(fd):
     # A host that cannot set the time of an open record answers READ-ONLY; resolving the name again could touch a replacement.
     if os.name == 'nt' and os.utime not in os.supports_fd:
@@ -486,14 +722,11 @@ try:
     finally:os.close(fd)
 except FileNotFoundError:missing()
 except OSError as e:
-    if isinstance(e,PermissionError) or e.errno in (errno.EROFS,errno.EPERM,errno.EACCES):print(readonly);sys.exit(7)
+    if isinstance(e,PermissionError) or e.errno in (errno.EROFS,errno.EPERM,errno.EACCES):
+        # Nothing is written on a refused renewal, so this hold leaves no block record; the unrenewed Marker ages as before.
+        print(readonly);print(status_line('BLOCKED'));sys.exit(7)
     held('LOST LEASE',4,'Your Marker is missing; never recreate it.')
-if (not (o.check_only or o.recover) and role['name'] in ('Main','Auxiliary','Assistant','GroupAgent')
-        and (o.effort or '').strip().lower() in ('none','minimal','off','fast','low')):
-    print(f"EFFORT LOW: Make no shared writes. Tell the user now: Effort dropped to {o.effort.strip()}, below what Axis "
-          f"needs for this role. You can raise the effort and continue, open a new session at medium or higher, "
-          "or go on here read-only.")
-    sys.exit(11)
+if not (o.check_only or o.recover):clear_block()  # renewed: a block record from an earlier held turn no longer applies
 # Update handoff: file-only, like boot.py - never execute an update helper that an unconsumed update may have installed.
 d=root/'_Axis/Updates'
 try:
@@ -571,42 +804,9 @@ def grace_valid(held,now):
     if not isinstance(held,dict) or not all(num(held.get(k)) for k in ('before','at','until')):return False
     return held['before']<held['at']<=now<held['until']<=held['at']+GRACE
 def save_grace(record):
-    """Write this session's grace record only as a new single-link regular file inside a real _Temp/Context of this project
-    (CHK-B2 D3, D4): a missing or linked _Temp or _Temp/Context, a link or hard link at the grace name, or an existing temporary
-    name refuses the write (False). The temporary file is created exclusively and nothing is followed; where Python allows, the
-    folders are opened without following links and the file is created and replaced relative to that open folder."""
-    folder=root/'_Temp'/'Context';name=f'seat-grace-{o.session}.json';temp=f'.{name}.{os.urandom(4).hex()}.tmp'
-    single=lambda info:stat.S_ISREG(info.st_mode) and info.st_nlink==1
-    for f in (folder.parent,folder):
-        if not stat.S_ISDIR(f.lstat().st_mode):return False  # lstat: a linked folder is not a folder
-    dfd=None
-    if os.open in os.supports_dir_fd and hasattr(os,'O_DIRECTORY') and hasattr(os,'O_NOFOLLOW'):
-        top=os.open(folder.parent,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
-        try:dfd=os.open('Context',os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=top)
-        finally:os.close(top)
-    at=(lambda n:n) if dfd is not None else (lambda n:folder/n);kw={'dir_fd':dfd} if dfd is not None else {}
-    def entry(n):
-        try:return os.stat(at(n),follow_symlinks=False,**kw)
-        except FileNotFoundError:return None
-    try:
-        old=entry(name)
-        if old is not None and not single(old):return False
-        fd=os.open(at(temp),os.O_WRONLY|os.O_CREAT|os.O_EXCL|getattr(os,'O_NOFOLLOW',0),0o600,**kw)
-        try:
-            try:
-                if not single(os.fstat(fd)):raise OSError('unsafe temporary grace file')
-                os.write(fd,(json.dumps(record)+'\n').encode())
-            finally:os.close(fd)
-            old=entry(name)
-            if old is not None and not single(old):raise OSError('unsafe grace file')
-            os.replace(at(temp),at(name),**({'src_dir_fd':dfd,'dst_dir_fd':dfd} if dfd is not None else {}))
-        except BaseException:
-            try:os.unlink(at(temp),**kw)
-            except OSError:pass
-            raise
-        return True
-    finally:
-        if dfd is not None:os.close(dfd)
+    """This session's grace record, written as save_context writes (CHK-B2 D3, D4): a missing or linked _Temp or _Temp/Context,
+    a link or hard link at the grace name, or an existing temporary name refuses the write (False)."""
+    return save_context(f'seat-grace-{o.session}.json',record)
 def sleep_grace():
     """Monitoring.md, host sleep: after a gap between this session's turns longer than the monitor's gap rule (ten of its intervals,
     at least five minutes), quiet and silent seats wait a 10-minute grace before they are listed, as agent-monitor.py holds them.
@@ -681,6 +881,7 @@ def seat_items():
                      (lambda d:'past-bound' in (d.get('flags') or []),lambda d:f"{seat(d)} is past its bound - ask it to stop and return what it has (_Axis/Practices/Monitoring.md)"),
                      (lambda d:d.get('state')=='quiet',quiet),
                      (lambda d:d.get('state')=='finishing',lambda d:f"{seat(d)} wrote DONE - accept its return from disk, then write STATUS [return] {d.get('id')} accepted or rejected"),
+                     (lambda d:d.get('state')=='waiting' and 'interim DONE' in (d.get('evidence') or ''),lambda d:f"{seat(d)} returned interim - start what it names, then close it (_Axis/Practices/Monitoring.md)"),
                      (lambda d:d.get('state')=='ended',lambda d:f"{seat(d)} ended without DONE - salvage its work (_Axis/Practices/Monitoring.md), or record the missing DONE when its return is in hand")):
         for d in delegates:
             if d.get('id') not in listed and test(d):listed.add(d.get('id'));out.append(say(d))
@@ -822,12 +1023,7 @@ if role['name'] in ('Main','Auxiliary','Assistant') and not o.gate:
         for x in brief.due_lines(root,o.session):print(x)
     except Exception:pass
 if role['reply_frame']:
-    project='Not set'  # the messaging opening names the Project as the startup banner does
-    try:
-        if safe_file(root/'_Instructions/PROJECT.md'):
-            with open(root/'_Instructions/PROJECT.md',encoding='utf-8',errors='replace') as handle:found=re.match(r'# Project: (.+)',handle.readline(400))
-            if found and found.group(1).strip() and '{{' not in found.group(1) and all(ord(c)>=32 for c in found.group(1).strip()):project=found.group(1).strip()
-    except OSError:pass
+    project=project_title()  # the messaging opening names the Project as the startup banner does
     # User design of 26 November 2026: the per-turn banner, the status line and the messaging opening, filled in. Model, effort
     # and surface come from --model/--effort/--interaction, else from the frame boot.py wrote for this session, else (Main) the model Flag.
     frame={}
@@ -847,6 +1043,6 @@ if role['reply_frame']:
     print('Reply frame: open every reply that hands the turn back to the user with these lines, then one blank line; on terminals end it with one blank line and the status line as its last line. '+'On WhatsApp, SMS and equivalent messaging channels, every message you send, including interim notes sent through a message tool, opens with the three lines; on terminals, progress notes get no frame.')
     if surface!='channel':
         print(f"Per-turn banner (terminals and desktop apps):\n>  A X I S   W O R K F L O W\n>  Project:  {project}\n>  Model:    {shown}\n>  Agent:    {name}{' v'+installed if installed else ' (version unavailable)'}")
-        print(f'Status line, the last line on terminals: > {project} - READY:\nWhile background work you started still runs: > {project} - READY: Working in background...\nWhen this session has ended or may not continue: > {project} - STOPPED:')
+        print(f'Status line, the last line on terminals: > {project} - READY:\nWhile background work you started still runs: > {project} - READY: Working in background...\nWhen this session is held and cannot make changes until the owner chooses: > {project} - BLOCKED:\nOnly when this session has ended and retired its Marker: > {project} - STOPPED:')
     if surface not in ('interactive','terminal'):
         print(f"Messaging opening (WhatsApp, SMS and equivalent channels; no status line):\nA X I S   W O R K F L O W\n{name}{' '+installed if installed else ''} {shown}\n{project}")

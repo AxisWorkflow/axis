@@ -8,7 +8,10 @@ and no new record with a malformed name. Links and record names inside a file ar
 For every helper, Axis type or not: no write to a governing file, no Agent, Task or other tool that starts or schedules
 agent work (helpers start no agents), and no shell call, Monitor or PowerShell command included, to a state-changing
 `_Axis/Resources/*.py` helper (Tracking, a spawner's stop of its own seat, envelope checks, the agent board, one monitor
-pass and read-only record checks pass).
+pass and read-only record checks pass). Caller identity (3.35), for every helper as well: no file-tool write, and no
+redirection or write command (cp, mv, rm, tee, touch and the like) naming them, into `_Axis/Agents/`, `_Axis/Flags/`,
+`_Temp/Envelopes/` or `_Temp/Context/`; and no shell command naming Main's current Session ID (`_Axis/Flags/session-id`)
+after `--session`, `--caller` or `--session-of-caller`. These read command text only.
 For an OpenClaw agent listed under a guarded session role, the `axis-guardrails` plugin calls `--external {tool} {path}` or
 `--role {name} {tool} {path}`: no `_Axis/Secrets/`, no change to an existing file, and new files only where the role's row
 allows (today Project Subfolders, `_Axis/Submissions/` and `_Temp/`). The Claude Code hook reads JSON from stdin; both exit 2 with a reason to refuse, and 0 otherwise.
@@ -168,6 +171,16 @@ GIT_LIST_FIRST={'stash':('list','show'),'worktree':('list',),'reflog':('show',)}
 GIT_VALUE_OPTS=('-C','-c','--git-dir','--work-tree','--namespace','--exec-path','--config-env')
 WRAPPERS=('env','command','exec','sudo','nohup','time','nice','xargs','builtin','then','do','else','!')
 OUTBOUND=('WebFetch','WebSearch')
+# Caller identity (3.35, the owner's decision 2): a helper never writes the files that carry leases and identity, by a
+# file tool or a plain shell write form, and never names Main's Session ID as the session it acts for. A mistake-catcher
+# that reads command text: a variable, a `cd` or a copied script passes it. `_Axis/Tracking/` stays open for seats that
+# append by hand; `--spawner` stays open for the read-only board.
+LEASE_FOLDERS=('_Axis/Agents/','_Axis/Flags/','_Temp/Envelopes/','_Temp/Context/')
+LEASE_WRITE='helpers never write Markers, stop records, session flags, prompts or context files (_Axis/Agents/, _Axis/Flags/, _Temp/Envelopes/, _Temp/Context/); the spawner and Axis programs write them'
+IDENTITY_OPTIONS=('--session','--caller','--session-of-caller')
+MAIN_NAMED="helpers never act under Main's Session ID (--session, --caller or --session-of-caller naming Main); use your own Session ID"
+# Shell commands that create, change or remove the files they name.
+SHELL_WRITERS=('tee','cp','mv','touch','rm','ln','install','truncate','dd','rsync','mkdir','rmdir','chmod','chown','unlink','shred')
 AGENT_LAUNCH=re.compile(r'(?:^|[;&|(]|\bthen|\bdo|\bexec)\s*(?:env\s+(?:\S+=\S*\s+)*)?(?:\S*/)?(?:claude|codex|openclaw|gemini|agy|grok)(?:\s|$)')
 
 def field(text,key):
@@ -279,11 +292,58 @@ def helper_command(command):
             return f'helpers never run state-changing Axis helpers ({m[2]})'
     return None
 
+def lease_folder(rel):
+    """True when project path REL lies in one of LEASE_FOLDERS (in any letter case, for case-insensitive volumes)."""
+    folded=rel.casefold()
+    return any(folded.startswith(f.casefold()) or folded==f.casefold().rstrip('/') for f in LEASE_FOLDERS)
+
+def main_session(root):
+    """Main's current Session ID from `_Axis/Flags/session-id`, or None when it is absent or not one ID."""
+    try:text=(root/'_Axis/Flags/session-id').read_text(encoding='utf-8',errors='replace').strip()
+    except OSError:return None
+    return text if re.fullmatch(r'\d{4}(?:\.\d{2}){5}\.\d{3}Z',text) else None
+
+def identity_command(command,main):
+    """A refusal reason when a helper's shell command names MAIN after --session, --caller or --session-of-caller (the
+    `=` and quoted forms included), else None."""
+    if not main or main not in command:return None
+    names='|'.join(re.escape(o) for o in IDENTITY_OPTIONS)
+    if re.search(r'(?<![\w-])(?:'+names+r')(?:\s+|=)[\'"]?'+re.escape(main)+r'(?![\w.])',command):return MAIN_NAMED
+    return None
+
+def lease_shell_write(command,root):
+    """A refusal reason when a helper's shell command writes into this project's lease folders by a redirection or a
+    write command (SHELL_WRITERS, or sed and perl with -i) naming them, else None. A relative path (also `./` or `$PWD/`)
+    counts, and an absolute one that reaches the project root (by real path); a scratch project elsewhere or a
+    development copy under `_Dev/` does not. Reads the text only."""
+    names=[f.casefold().rstrip('/') for f in LEASE_FOLDERS]
+    if not any(n in re.sub(r'/{2,}','/',command.casefold()) for n in names):return None  # `_Axis//Agents/` names the folder too
+    def named(word):
+        word=word.strip('\'"')
+        for lead in ('$PWD/','${PWD}/'):
+            if word.startswith(lead):word=word[len(lead):]
+        if not word:return False
+        rel=relative(root,word) if word.startswith('/') else os.path.normpath(word)
+        if rel is None:return False
+        rel=rel.casefold()
+        return any(rel==n or rel.startswith(n+'/') for n in names)
+    for segment in re.split(r'[;&\n()]+|(?<!>)\|+',command):
+        for target in re.findall(r'(?:^|[^<>])>{1,2}\|?\s*([^\s;&|<>]+)',segment):
+            if named(target):return LEASE_WRITE
+        words=[w.strip('\'"') for w in segment.split()]
+        while words and (words[0].casefold() in WRAPPERS or re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*=\S*',words[0]) or words[0].startswith('-')):words=words[1:]
+        if not words:continue
+        verb=words[0].rsplit('/',1)[-1].casefold()
+        inplace=verb in ('sed','gsed','perl') and any(w.startswith('-i') or (verb=='perl' and w.startswith('-') and not w.startswith('--') and 'i' in w[1:]) for w in words[1:])
+        if (verb in SHELL_WRITERS or inplace) and any(named(w) for w in words[1:]):return LEASE_WRITE
+    return None
+
 def verdict(root,rel,exists,agent,tool):
     if agent and folded_secret(rel):return 'helpers never read or write _Axis/Secrets/'
     if agent and rel in ('_Instructions/GUIDANCE.md','_Config/INSTRUCTIONS.md','_Axis/INSTRUCTIONS.md'):return 'helpers never read the User\'s Guidance; the contract carries the part meant for them'
     if tool not in WRITE_TOOLS:return None
     if agent and governing(rel):return 'helpers never write governing files; the spawner applies a change the contract grants'
+    if agent and lease_folder(rel):return LEASE_WRITE
     if agent and (rel.casefold() in ('_axis/plugins','_axis/customizations','_axis/plugins.md','_axis/customizations.md') or rel.casefold().startswith(('_axis/plugins/','_axis/customizations/'))):return 'helpers never write _Axis/Plugins/, _Axis/Customizations/ or their lists; Main records the project owner\'s yes'
     refusal=write_once(root,rel,exists)
     # Main's reconciliation edit is bound later by the completion receipt; nothing else is exempt.
@@ -870,7 +930,7 @@ def main():
     if tool=='Bash' and agent and isinstance(ti.get('command'),str) and SECRETS.casefold() in ti['command'].casefold():
         print('Axis guardrail: helpers never read or write _Axis/Secrets/.',file=sys.stderr);return 2
     if tool=='Bash' and agent and isinstance(ti.get('command'),str):
-        why=helper_command(ti['command'])
+        why=helper_command(ti['command']) or identity_command(ti['command'],main_session(root)) or lease_shell_write(ti['command'],root)
         if why:print(f'Axis guardrail: {why}. See _Axis/Roles/Delegating.md.',file=sys.stderr);return 2
     if tool in SPAWN_TOOLS and agent:
         print('Axis guardrail: helpers never start other agents; a granted start goes through the spawner. See _Axis/Roles/Delegating.md.',file=sys.stderr);return 2
@@ -878,7 +938,7 @@ def main():
         print(f'Axis guardrail: helpers never start other agents ({tool} starts or schedules agent work); a granted start goes through the spawner. See _Axis/Roles/Delegating.md.',file=sys.stderr);return 2
     if agent and NEWER_TOOLS.get(tool)=='shell' and isinstance(ti.get('command'),str):
         command=ti['command']
-        why=own_secrets(role_action(command,root),'helpers never read or write _Axis/Secrets/') or ('helpers never read or write _Axis/Secrets/' if SECRETS.casefold() in command.casefold() else None) or helper_command(command)
+        why=own_secrets(role_action(command,root),'helpers never read or write _Axis/Secrets/') or ('helpers never read or write _Axis/Secrets/' if SECRETS.casefold() in command.casefold() else None) or helper_command(command) or identity_command(command,main_session(root)) or lease_shell_write(command,root)
         if why:print(f'Axis guardrail: {why}. See _Axis/Roles/Delegating.md.',file=sys.stderr);return 2
     if tool not in PATH_TOOLS:return 0
     path=ti.get('file_path') or ti.get('notebook_path') or ti.get('path')

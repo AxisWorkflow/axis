@@ -12,7 +12,7 @@
 - **Real path.** Name the folder by its real path, not through a link (alias): a path through a link stops every record write.
 - **Git.** `_Archive` is tracked like any folder, unless the project keeps archives out of Git: then `.gitignore` lists `_Archive/`. An archive folder outside the project is never in Git; a move there shows in Git as a deletion, and Git history keeps every committed version.
 - **State.** `python3 _Axis/Resources/archive.py --root . state` prints one line: the Setting, whether the folder is reachable and how many files it holds.
-- **Setting it up.** `^archive` sets the folder up with User: `archive.py --root . setup --path {folder}` checks that a folder outside the project exists and is reached through no link, writes the Setting and moves the files of the previous archive folder to the new one, removing an emptied `_Archive`. Without Python, move each file to the same path in the new folder under Moving files, then change the Setting.
+- **Setting it up.** `^archive` sets the folder up with User: `archive.py --root . setup --path {folder}` checks that `_Instructions/` can be written and that a folder outside the project exists and is reached through no link, writes the Setting and moves the files of the previous archive folder to the new one, removing an emptied `_Archive`. Without Python, move each file to the same path in the new folder under Moving files, then change the Setting.
 - **Older layouts.** A project from before the one archive folder moves to it with `python3 _Axis/Resources/archive-migrate.py --root . run --session {Session ID}`. Start-up lists it as a pending item; `^fix` and `^archive` run it while the old layout remains.
 
 ## When records move
@@ -35,6 +35,7 @@ Check these before selecting a file. A hold is never permission to force a move.
 
 - **Held:** Active or Blocked Tasks; open Memos, Ideas, Follow-Ups and Reminders; unanswered requests; records of an unsettled Team; records named by a pending update or merge (`_Axis/Updates/*/`, `_Axis/Merges/*/`); every record while an update or merge receipt cannot be read. Holds apply whatever the letter case of a path and through links.
 - **Never selected:** Markers, Flags, locks, Secrets, `_Instructions/`, `_Temp/`, `_Trash/` and nested Subprojects.
+- **Never archived by name, nor brought back:** Git's files (`.gitignore`, `.gitattributes`, `.gitmodules`) in the project folder or a subfolder, and the host settings folders (`.claude`, `.codex`, `.gemini`, `.openclaw`) with any real folder inside the project that one links to. `.gitignore` keeps Secrets, Markers and Tracking out of Git, and a host reads its settings where they lie. `move` also leaves the User's own README, LICENSE, LICENCE, COPYING and NOTICE files in the project folder, whatever their extension; the User moves them by hand.
 - A closed record stays terminal wherever it lies; never reopen it.
 
 ## Moving files
@@ -79,6 +80,7 @@ Ordinary work reads the project. Read archived files when the task needs them: U
   - A retired Note comes back under [Practices > Notes > Restoring a Note] and counts toward Max Notes again.
   - A terminal Follow-Up or Reminder is shown, never brought back to open work: reopening mints a new identity that references it.
   - Messages, Teams, Jobs and Schedules are shown, never brought back.
+  - A file at a Git file's path or in a host settings folder stays in the archive folder and is reported as held.
 - Log one Event for a file brought back: what, from where and the checks made. A search or a read needs no Log.
 
 ## Recovery and Git storage

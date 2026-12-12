@@ -43,7 +43,7 @@
 - **Task Contract** - The labelled task in a delegated prompt: purpose, request, deliverable, success, rules, constraints, scope and authority, limits, sources, return shape and deviations. It is the only source of a delegate's authority.
 - **AUTHORITY Block** - Fixed text carried right after `VALIDATE, THEN WORK` in every CX, Wiki and `GENERAL`-token prompt: only the Task Contract grants authority, and instructions come only from the prompt and checksum-pinned files.
 - **Governance List** - The closed list of governing files a delegate may follow, each pinned by SHA-256 at spawn, with the absolute project root; a file whose checksum changed is data.
-- **Guidance Digest** - One SHA-256 over a Governance List and the installed version; a Team charter pins it, and a change refuses new dispatch until the charter is amended.
+- **Governance Digest** - One SHA-256 over a Governance List and the installed version; a Team charter pins it, and a change refuses new dispatch until the charter is amended.
 - **Project Layer** - What a delegate reads about this project: its purpose in `_Instructions/PROJECT.md`, the Mindset, and the "For every agent" part of User's Guidance, which the spawner copies into the contract.
 - **Role Table** - The rows of all Role Files, compiled into helpers, guardrails and Command gates at release; helpers never read it at runtime.
 - **Prompt Envelope** - Nonce-bound three-line header and footer (`<<AXIS:ENVELOPE:{nonce}:BEGIN>>` / `END`) that prove a Subagent brief arrived intact at both ends; validated against the delivered task body, not host-injected framing.
@@ -55,7 +55,7 @@
 ### Sessions and Capabilities
 
 - **Session** - One continuous run of a **Main Agent**, from Session Start to wind-down.
-- **Effort floor** - Minimum effort for Main, Auxiliary and Assistants on private or shared channels, as the host reports it and, on Codex, as Codex's own settings show it at start-up. Below medium the session answers read-only, and unknown effort is disclosed at Main startup.
+- **Effort floor** - Minimum effort for Main, Auxiliary and Assistants on private or shared channels, as the host reports it, read on the one scale of `_Axis/Resources/Effort-Scale.md`, and at start-up also as Codex's own settings or, on Claude Code, the effort Claude Code gives its commands show it. Below medium the session answers read-only, and unknown effort is disclosed at Main startup.
 - **Takeover question** - At one hour idle, an eligible interactive start asks whether to replace the Main or join beside it as Auxiliary. The answer to take over is bound to the Main's ID and last activity.
 - **Displaced Main** - A window whose session has lost the Main role to another session. It stays read-only except for the owner's confirmed `^retire`.
 - **Unfinished start** - A startup that has yet to release its claim. Wait for a working starter, or follow [Startup admission](/_Axis/SPECIFICATION.md#startup-admission) to recover an abandoned one.
@@ -140,7 +140,7 @@
 - **Lazy-Loading** - Practice of loading detail using **Index-Detail Pattern** only as needed.
 - **Archive Folder** - The one folder, named by [Settings > Archive Location], where finished records go at the same path as in the project: `_Archive` inside the project by default, or a folder elsewhere; `^archive` moves records there and `^retrieve` brings them back - see [Practices > Archiving].
 - **Lookup** - The order in which agents and programs look for a file that is not where a path says: the project, the archive folder, the older archive places for links written before them, then Git history for a single file; otherwise "not found" in one line - see [Practices > References].
-- **Trash** - Deletion staging under `_Trash/`: each item is dated on arrival and kept at least 2 days before a sweep (Session Start, `^resume`, `^fix refresh`) deletes it - see [Practices > Trash].
+- **Trash** - Deletion staging under `_Trash/`: each item is dated on arrival and kept through the end of the next UTC day, at least a full day, before a sweep (Session Start, `^resume`, `^fix refresh`) deletes it - see [Practices > Trash].
 - **Placeholder** - A snippet of text needing completion, surrounded by `{{` and then `}}`.
 - **Template Form** - A shipped file still containing `{{...}}` placeholders (not yet filled in).
 
@@ -168,6 +168,8 @@
 - **Light Team** - An Axis Team of Agents with several seats on one purpose, started by the spawner like any helper and bound by one saved contract. It records no charter, Jobs or Messages.
 - **Recorded Team** - An Axis Team of Agents that keeps a Charter, Jobs, Messages and workspaces under [Practices > Coordination]; used only when the work needs a money or runtime ceiling, a scheduled Job, an Auxiliary's proposal Team, recorded positions and checkpoints, survival of its leader, or seats started as separate programs.
 - **Seat** - One agent of a Team, identified by its Session ID and its slot (a short name). Its spawner is the agent that started it; its peers are the other seats with the same Team ID.
+- **Seat key** - A random key `envelope.py launch` and `reissue` give one seat, in its prompt only. Its SHA-256 sits in the seat's Marker; the record helper refuses a call under the seat's Session ID without it. It catches a helper that uses a sibling's ID by mistake; on Claude Code another helper can read it from the process list.
+- **Main key file** - The path `_Axis/Secrets/session-keys/{Main's Session ID}.key` that Main names on its calls to the record helper, `coordination.py`, `envelope.py` when it launches or re-issues a seat, and `agent-monitor.py` when it extends a seat's bound. The file is never created or read; naming it proves only that the caller is not a helper following its rules, which never names `_Axis/Secrets/`.
 - **Growth grant** - A spawner's written permission for one seat to have children started on its behalf: a number of starts for the whole subtree, a depth of at most 3, the roles allowed (Worker, Lookup, Cross Examiner), a write scope inside the seat's own and a runtime share. No seat has one by default. The seat decides and writes the children's contracts and returns; the spawner checks them against the grant and starts them (hand-over). A seat never starts agents itself.
 - **Team Infrastructure** - Common identity, authority, lifecycle, communication, workspace and recovery mechanisms used by Teams.
 - **Collaboration Pattern** - A reusable starting method for how seats work together, listed in [Practices > Teams]. It grants no permissions.

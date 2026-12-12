@@ -3,14 +3,14 @@
 
 `_Trash/` is the project's deletion staging area: everything inside it except `.gitkeep` is awaiting permanent deletion. Moving a file there IS the approved delete - the two-step shape changes where deletes go, never whether something may be deleted - so every confirmation rule in [Rules] applies BEFORE the move, and a sweep never re-asks.
 
-A trashed item stays recoverable for at least **2 days**. Automatic sweeps delete only items older than that, so "it is in `_Trash/`" is a real rollback for two days, not only until the next session starts. (Until Version 2.01 every startup emptied `_Trash/`, so an item trashed in one session could be gone minutes later when the next one started.)
+A trashed item stays recoverable through the end of the UTC day after the move, a full day at least. Sweeps read the date in the item's name, not the hour, and delete only an item dated 2 or more days before today, so an item moved late on one day is due a little over one day later. "It is in `_Trash/`" is therefore a real rollback for that time, not only until the next session starts. (Until Version 2.01 every startup emptied `_Trash/`, so an item trashed in one session could be gone minutes later when the next one started.)
 
 ## Trashing a File
 
 1. Trash only dead material that is safe to lose; anything worth keeping is archived or left in place, never trashed. Confirm the deletion exactly as if deleting outright, under [Rules > Permissions].
 2. Ensure `_Trash/` exists and contains `.gitkeep`; quietly recreate either if missing (User may have deleted the whole folder - that is fine and expected).
 3. Never rewrite historical records merely because their target is trashed. Move (rename) the file or directory into `_Trash/`, prefixing its name with the current UTC date and two hyphens: `_Trash/{yyyy-mm-dd}--{original name}`. The prefix is the item's trash date; sweeps read it, so never omit it. On a name collision, append `-2`, `-3`, ... to the moved name until it is free. Renaming works on hosts where deleting does not, which is why this is also the standard route under [Rules > HostAndMeta > Deletion Fallback].
-4. A trashed item stays recoverable until a sweep deletes it (at least 2 days): if User asks for it back, move it back out and remove the date prefix.
+4. A trashed item stays recoverable until a sweep deletes it (through the end of the UTC day after the move): if User asks for it back, move it back out and remove the date prefix.
 
 ## Sweeping the Trash
 

@@ -72,7 +72,7 @@ Split a mixed task into stages only if Main can validate the boundary between th
 
 ## Choose the route
 
-Use the least costly route that is qualified for the work:
+Use the least costly route that is qualified for the work, not the cheapest model:
 
 1. Main directly: delegation adds nothing, validation is as hard as the work, the task carries high trust, or no safe route exists.
 2. Local Subagent: bounded text-in / text-out work with no file access, when the active model has matching evidence and Main can validate the return. A valid fingerprinted `class-score:` in [Practices > Flags] applies only to that transport, quantization, context, model and task class:
@@ -148,7 +148,7 @@ Completion needs the deliverables and required reviews, not a count of lines or 
 
 Retry once only when specific validation feedback can correct the failure and the recipe permits it; never until an answer happens to pass. On a repeated failure, a failed aptitude gate, an unverified fingerprint or an unavailable route, follow [Start-Subagent > Restrictions & Fallback] and record the downgrade.
 
-The goal is the cheapest **qualified** path, not the cheapest model. [Settings > Budget] may steer optional delegation; it never overrides trust boundaries, model eligibility, Host Capability gates, task-class evidence or validation.
+[Settings > Budget] may steer optional delegation; it never overrides trust boundaries, model eligibility, Host Capability gates, task-class evidence or validation.
 
 ## Floors on every host
 

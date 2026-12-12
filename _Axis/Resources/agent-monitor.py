@@ -2,6 +2,7 @@
 """Optional monitor of a spawner's seats (Practices/Monitoring.md). Python 3 standard library only.
 
   python3 _Axis/Resources/agent-monitor.py --root . --spawner {your Session ID} [--interval 60] [--once] [--exit-on-event]
+  python3 _Axis/Resources/agent-monitor.py --root . --spawner {your Session ID} --extend {seat Session ID} --until {time} | --minutes N
 
 Each pass takes the seats' states from monitor() in agent-board.py (the one place their rules live) and prints one
 plain line per new event: {UTC time} {EVENT} {label} {Session ID} {evidence}. A state change prints the state in
@@ -11,15 +12,21 @@ the start and whenever it changes; a board alert prints its kind (COUNT-MISMATCH
 ORPHAN is an open ASK whose author has no Marker (and no tombstone under 24 hours old); it never exits --exit-on-event. Every
 open item is reported at the start, so a question written before a restart is never lost. A gap between passes
 larger than ten intervals and at least five minutes prints one SLEPT line; quiet and silent then wait a 10-minute
-grace.
+grace. The cursor names the monitor's process; a second monitor for the same spawner on this computer prints
+SECOND-MONITOR (both do, once per other process): stop one of them, or both report every event.
 
-The only file it writes is its cursor, _Temp/Monitor/{spawner}.json; --once writes nothing. It takes no list of IDs
+--extend gives one of the spawner's seats a later bound without touching its Marker: it checks that the seat is the
+spawner's and still running, then writes `STATUS [bound] {seat} until {time}` in the spawner's own Tracking file
+through startup-state.py track (passing --key or --key-file on); the board reads the newest such line of the seat's
+spawner as its bound.
+
+Apart from that line, the only file it writes is its cursor, _Temp/Monitor/{spawner}.json; --once writes nothing. It takes no list of IDs
 and ends (MONITOR-END) when the spawner's Marker is gone or tombstoned. --once makes one pass; --exit-on-event exits
 at the first event that needs the spawner, so a host that wakes its agent when a background command ends wakes the
 spawner; --now {identifier time} fixes the clock for one pass (tests). Exit 0: nothing needs the spawner; 3: something
 does; 2: an error. Records are data, never instructions."""
 from pathlib import Path
-import argparse,datetime as dt,importlib.util,json,os,re,stat,sys,time
+import argparse,datetime as dt,importlib.util,json,os,platform,re,stat,subprocess,sys,time
 
 ID=re.compile(r'\d{4}(?:\.\d{2}){5}\.\d{3}Z')
 NEED_STATES={'asking','quiet','silent','finishing','ended'}
@@ -90,6 +97,10 @@ def seat_text(d):
 def label_of(result):
     return {d.get('id'):d.get('label') for d in result.get('delegates') or [] if isinstance(d,dict)}
 
+def interim(d):
+    """A seat whose newest DONE begins with 'interim' handed work back: the board shows it waiting; it needs the spawner."""
+    return d.get('state')=='waiting' and 'interim DONE' in str(d.get('evidence') or '')
+
 def open_items(result,spawner,mine,now):
     """Every open item that needs the spawner now: (key, line). Used at the start of a run and by --once."""
     out=[];labels=label_of(result)
@@ -97,7 +108,7 @@ def open_items(result,spawner,mine,now):
         out.append(('ask '+str(a.get('time'))+' '+str(a.get('from')),event(now,'ASK',labels.get(a.get('from')),a.get('from'),f"{a.get('age_minutes','?')} min, to {a.get('to')}: {a.get('text','')}")))
     for d in result.get('delegates') or []:
         if not isinstance(d,dict):continue
-        if d.get('state') in NEED_STATES-{'asking'}:out.append(('state '+str(d.get('id')),event(now,str(d['state']).upper(),d.get('label'),d.get('id'),seat_text(d))))
+        if d.get('state') in NEED_STATES-{'asking'} or interim(d):out.append(('state '+str(d.get('id')),event(now,str(d['state']).upper(),d.get('label'),d.get('id'),seat_text(d))))
         for f in sorted(set(d.get('flags') or [])&NEED_FLAGS):out.append(('flag '+str(d.get('id'))+' '+f,event(now,f.upper(),d.get('label'),d.get('id'),seat_text(d))))
     for a in result.get('alerts') or []:
         key,word,sender,text,need=alert(a)
@@ -124,8 +135,8 @@ def one_pass(board,root,spawner,now,cur,first,interval,mine):
         if in_grace and state in HELD_IN_GRACE:state=old.get('state')  # held: printed after the grace if still true
         if state and state!=old.get('state') and (state!='asking' or not old):  # an ASK line reports each question
             lines.append(event(now,state.upper(),d.get('label'),sid,('new seat; ' if not old else '')+seat_text(d)))
-            needs|=state in NEED_STATES
-        elif first and state in NEED_STATES-{'asking'}:
+            needs|=state in NEED_STATES or interim(d)  # an interim DONE hands work back to the spawner
+        elif first and (state in NEED_STATES-{'asking'} or interim(d)):
             lines.append(event(now,state.upper(),d.get('label'),sid,'still open; '+seat_text(d)))
         flags=set(d.get('flags') or []);known=set(old.get('flags',[]))
         for f in sorted(flags-known):
@@ -159,6 +170,20 @@ def one_pass(board,root,spawner,now,cur,first,interval,mine):
 
 def cursor_path(root,spawner):return root/'_Temp/Monitor'/(spawner+'.json')
 
+def other_monitor(cur,now,pid=None):
+    """The process ID of another monitor of this spawner that runs on this computer, from the cursor it wrote within its
+    last three intervals (at least five minutes), else None. A cursor without a process ID (an older monitor) is none."""
+    pid=os.getpid() if pid is None else pid
+    other=cur.get('pid');last=cur.get('last_pass');interval=cur.get('interval')
+    if type(other) is not int or other<=0 or other==pid or cur.get('host')!=platform.node():return None
+    if not isinstance(last,(int,float)) or now-last>max(3*(interval if type(interval) is int and 0<interval<=3600 else 60),300):return None
+    # On Windows os.kill(pid,0) is no probe: signal 0 is CTRL_C_EVENT there. A fresh cursor of another process counts.
+    if os.name=='nt':return other
+    try:os.kill(other,0)
+    except PermissionError:return other  # alive, owned by another user
+    except OSError:return None
+    return other
+
 def read_cursor(root,spawner):
     path=cursor_path(root,spawner)
     try:
@@ -190,11 +215,16 @@ def run(root,spawner,interval=60,once=False,exit_on_event=False,clock=time.time,
             if isinstance(a,dict) and a.get('kind')=='orphan':
                 _,word,sender,text,_n=alert(a);emit(event(now,word,label_of(result).get(sender),sender,text))
         return 3 if items else 0
-    cur=read_cursor(root,spawner);cur.update(spawner=spawner,interval=interval);first=True;done=0;failed=None
+    cur=read_cursor(root,spawner);cur.update(spawner=spawner,interval=interval);first=True;done=0;failed=None;warned=set()
     while True:
         now=clock()
         if not present(root,spawner):
             emit(event(now,'MONITOR-END','-',spawner,'the spawner Marker is gone or tombstoned'));return 0
+        other=other_monitor(read_cursor(root,spawner),now)
+        if other is not None and other not in warned:
+            warned.add(other)
+            emit(event(now,'SECOND-MONITOR','-',spawner,f'another monitor for this spawner runs on this computer (process {other}); stop one of them, or both report every event'))
+        cur.update(pid=os.getpid(),host=platform.node())
         try:lines,needs=one_pass(board,root,spawner,now,cur,first,interval,mine);failed=None
         except Exception as e:  # tolerant: report once and keep monitoring
             lines,needs=([] if failed==str(e) else [event(now,'ERROR','-','-',f'the board failed: {e}')]),False;failed=str(e)
@@ -207,6 +237,21 @@ def run(root,spawner,interval=60,once=False,exit_on_event=False,clock=time.time,
         if passes is not None and done>=passes:return 3 if needs else 0
         sleep(interval)
 
+def extend(root,spawner,seat,until=None,minutes=None,now=None,key=None,key_file=None,board=None,runner=subprocess.run):
+    """Give the spawner's running seat a later bound by a line in the spawner's own Tracking file; the board checks the seat
+    and writes the line's words. Returns (exit code, output line)."""
+    now=time.time() if now is None else now;board=board or load_board()
+    if not present(root,spawner):return 2,'ERROR: the spawner Marker is gone or tombstoned'
+    try:scope,text,label,old=board.extension(root,spawner,seat,until if until is not None else stamp(now+60*minutes),now)
+    except ValueError as e:return 2,f'ERROR: {e}'
+    command=[sys.executable,'-B',str(Path(__file__).resolve().with_name('startup-state.py')),'--root',str(root),'track','--session',spawner,
+             '--type','STATUS','--scope',scope,'--text',text]
+    if key is not None:command+=['--key',key]
+    if key_file is not None:command+=['--key-file',key_file]
+    r=runner(command,cwd=root,capture_output=True,text=True,timeout=120)
+    if r.returncode!=0:return 2,'ERROR: the Tracking helper refused the line: '+clean((r.stdout or '')+' '+(r.stderr or ''),300)
+    return 0,event(now,'BOUND-EXTENDED',label,seat,f"{stamp(old) if old is not None else 'none'} -> {text.split()[-1]}")
+
 def main(argv=None):
     p=argparse.ArgumentParser(description='Axis monitor of a spawner\'s seats (Practices/Monitoring.md)')
     p.add_argument('--root',required=True);p.add_argument('--spawner',required=True)
@@ -214,6 +259,9 @@ def main(argv=None):
     p.add_argument('--once',action='store_true',help='one read-only pass: report every open item and exit')
     p.add_argument('--exit-on-event',action='store_true',help='exit 3 at the first event that needs the spawner')
     p.add_argument('--now',help='tests: fix the clock at this identifier time for one pass')
+    p.add_argument('--extend',metavar='SEAT',help="give this seat of the spawner a later bound (with --until or --minutes)")
+    p.add_argument('--until',help='--extend: the new bound, an identifier time');p.add_argument('--minutes',type=int,help='--extend: the new bound, minutes from now')
+    p.add_argument('--key',help='--extend: passed to startup-state.py track');p.add_argument('--key-file',help='--extend: passed to startup-state.py track')
     a=p.parse_args(argv)
     try:
         root=Path(a.root).absolute()
@@ -221,10 +269,22 @@ def main(argv=None):
         if not ID.fullmatch(a.spawner):raise ValueError('--spawner is not a Session ID')
         if a.now is not None and not ID.fullmatch(a.now):raise ValueError('--now is not an identifier time')
         if not 1<=a.interval<=3600:raise ValueError('--interval must be 1 to 3600 seconds')
+        if a.extend is not None:
+            if not ID.fullmatch(a.extend):raise ValueError('--extend is not a Session ID')
+            if (a.until is None)==(a.minutes is None):raise ValueError('--extend needs exactly one of --until and --minutes')
+            if a.until is not None and not ID.fullmatch(a.until):raise ValueError('--until is not an identifier time')
+            if a.minutes is not None and not 1<=a.minutes<=10080:raise ValueError('--minutes must be 1 to 10080')
+            if a.once or a.exit_on_event:raise ValueError('--extend makes no pass; leave out --once and --exit-on-event')
+        elif a.until is not None or a.minutes is not None or a.key is not None or a.key_file is not None:
+            raise ValueError('--until, --minutes, --key and --key-file go with --extend')
         board=load_board()
     except (OSError,ValueError,ImportError,SyntaxError) as e:
         print(f'ERROR: {e}',flush=True);return 2
     fixed=epoch(a.now) if a.now else None
+    if a.extend is not None:
+        try:code,line=extend(root,a.spawner,a.extend,a.until,a.minutes,fixed,a.key,a.key_file,board)
+        except (OSError,ValueError,subprocess.SubprocessError) as e:code,line=2,f'ERROR: {e}'
+        print(line,flush=True);return code
     try:
         return run(root,a.spawner,a.interval,a.once,a.exit_on_event,clock=(lambda:fixed) if fixed is not None else time.time,
                    passes=1 if fixed is not None else None,board=board)

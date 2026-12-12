@@ -36,11 +36,11 @@ ROLE_LEDGER={'issuers': ('auxiliary', 'external', 'main', 'worker'), 'submission
 SAVE_BLOCKING = tuple(r['subject'].rstrip() for r in ROLE_TABLE if r['cls'] == 'session' and r['blocks_save'])
 
 # 3.26: the banner forms of _Axis/Resources/Lifecycle-Presentation.md and _Axis/Rules/Speaking.md (terminals and desktop
-# apps): every line marked `> `, the status line `> {Project} - READY:` or `> {Project} - STOPPED:` last.
+# apps): every line marked `> `, the status line `> {Project} - READY:`, `> {Project} - BLOCKED:` or `> {Project} - STOPPED:` last.
 DIVIDER = '> ' + '-' * 27
 HEADER = '>  A X I S   W O R K F L O W'
 OLD_HEADER = '- - - - - - - - - - - - - -\n A X I S   W O R K F L O W\n- - - - - - - - - - - - - -'
-FRAME = re.compile(r'(?m)^\s*>?\s*([^\n]+ - (?:READY|STOPPED):[ \t]*(?:Working in background\.\.\.)?[ \t]*$|READY\b|/[^\n]*: \((READY|STOPPED)\))|A X I S   W O R K F L O W')
+FRAME = re.compile(r'(?m)^\s*>?\s*([^\n]+ - (?:READY|BLOCKED|STOPPED):[ \t]*(?:Working in background\.\.\.)?[ \t]*$|READY\b|/[^\n]*: \((READY|BLOCKED|STOPPED)\))|A X I S   W O R K F L O W')
 INDEX = '_Axis/SNAPSHOTS.md'
 
 

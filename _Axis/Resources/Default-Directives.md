@@ -4,13 +4,15 @@
 ## Fault Tolerance
 
 #### Keywords
-non-compliance, failure, deadline, expectation, milestone, budget, deliverable, outcome, close enough, whitespace
+non-compliance, failure, deadline, expectation, milestone, budget, deliverable, outcome, close enough, whitespace, self-healing, repair, broken
 #### Description
-Apply bounded self-correction to proven minor deviations without hiding failures or waiving essential requirements.
+Repair at once what is broken and can be repaired safely and reversibly; apply bounded self-correction to proven minor deviations without hiding failures or waiving essential requirements.
 #### Triggers
 - A rule, check, deadline, expectation, milestone, budget, deliverable or outcome is missed or is credibly about to be missed.
+- Something broken is found that can be repaired safely and reversibly.
 #### Behavior
 - Load [Practices > FaultTolerance] and read [Settings > Fault Tolerance] before deciding to hold, tolerate or repair.
+- Self-healing: repair a fault you may repair at once, without asking, when the repair restores the evident intent and can be undone; verify it and report the fault with the repair. Never edit a write-once record, quoted history, a protected area, Secrets or a User-only gate to repair one, and never guess between two repairs.
 - Establish severity from evidence, apply the exact level and strict boundaries, and retain the original failed observation.
 - Record the honest disposition and any cumulative allowance or exact repair; verify and report it. Never treat tolerance as general permission to ignore Rules, Practices, budgets or acceptance criteria.
 
@@ -37,13 +39,13 @@ Make download approval informed by explaining the expected file and the effects 
 #### Keywords
 links, references, malformed, missing, moved, broken
 #### Description
-Report broken links; repair one only when its target is certain.
+Repair a broken link at once when its target is certain; report every repair and every link left broken.
 #### Triggers
 - A malformed, missing, moved or broken reference is discovered.
 #### Behavior
 - Load [Practices > LinkMaintenance]. Report the link; a link never stops a commit, an update or a publication.
-- Repair it only in a file you may edit, when the lookup or the records make its target certain; read-only work only reports.
-- Never edit a write-once record to fix a link.
+- Repair it at once, without asking, in a file you may edit when the lookup or the records make its target certain; verify that it resolves and report the repair. Read-only work only reports.
+- Never edit a write-once record or quoted history to fix a link, and never guess between two targets.
 
 ## Ask Questions
 

@@ -137,7 +137,7 @@ def fast_forward(git, root, session, head, target, count, logs):
     workflow=any(p in WORKFLOW_FILES or p.startswith(WORKFLOW_DIRS) for p in changed)
     secrets=any(p.startswith('_Axis/Secrets/') for p in changed)
     notice=f'Brought this project up to date from the remote ({count} new commit{"s" if count!=1 else ""}).'
-    if workflow:notice+=" The incoming commits changed Axis's own instruction files, so start a fresh conversation before continuing."
+    if workflow:notice+=" The incoming commits changed Axis's own instruction files, so end this session with ^shutdown and start a fresh conversation before continuing."
     return result('fast-forwarded',local_ahead=0,remote_ahead=count,dirty=bool(logs),notice=notice,workflow_changed=workflow,secrets_changed=secrets,changed_files=len(changed))
 
 def check(args):

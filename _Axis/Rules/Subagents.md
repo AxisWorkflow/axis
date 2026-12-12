@@ -19,6 +19,6 @@
 - The header detects tail truncation and the footer detects front truncation. If both boundaries are removed, no receiver-side scheme can identify the missing prompt.
 - Carry formats and write rules verbatim, even when Axis rules already state them: a prompt that asks a child for a timestamp includes the literal [Practices > Timestamps] step 1 command; a prompt that lets it write an append-only file says to add at the end only, never edit, reorder or delete a line, and correct by appending.
 - Do NOT pass a model token; record Subagent's model in spawn Log entry instead.
-- A spawn Log records role, model, route, task contract, expected return, referenced source paths, input size, content digests when available (prompt, contract, role text), any guidance digest, and a redacted Synopsis. Never copy a full prompt, raw embedded source, credential, or secret into a Log.
+- A spawn Log records role, model, route, task contract, expected return, referenced source paths, input size, content digests when available (prompt, contract, role text), any governance digest, and a redacted Synopsis. Never copy a full prompt, raw embedded source, credential, or secret into a Log.
 - If User explicitly requests a full prompt for diagnostics, save it only in `_Axis/Secrets/` or `_Temp/`, tell User which one, and never commit it by default.
 - Log a failed local delegation with Subject prefix `Local fallback:` - the fixed prefix keeps the track record greppable (consumed by `^audit`).

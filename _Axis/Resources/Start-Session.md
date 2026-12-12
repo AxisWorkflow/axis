@@ -140,6 +140,7 @@ User response-shape instructions such as `reply exactly`, `nothing else`, or an 
 	- Follow all elements from child Project.
 	- Follow only those elements from direct parent that do not conflict with child.
 	- Never search farther upward for another parent.
+	- On Claude Code, run `python3 _Axis/Resources/nested-exclude.py apply --root . --host claude`.
 
 ## Step 6: Load Project Overlay (if declared)
 

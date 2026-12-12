@@ -46,7 +46,7 @@ JUNK = ('.gitkeep', '.DS_Store')
 LOCK_LIVE_SECONDS = 60
 SECTION = ('### Archive Location\n\n'
            '**Description:** The archive folder: where `^archive` moves finished records, at the same path as in the '
-           'project. A full path, a path beginning `~/`, or a folder inside the project. Axis never creates a folder '
+           'project. A full path, a path beginning `~/`, or a folder directly inside the project folder. Axis never creates a folder '
            'outside the project; when it is not reachable on this computer, nothing moves and readers use the project '
            'alone. `^archive` sets it up.\n\n'
            '**Range:** `_Archive` or an existing folder path\n\n'
@@ -133,7 +133,7 @@ def _old_default(root, value):
         return True
     try:
         p, old = _expand(root, v), Path(os.path.abspath(root)) / '_Axis/Archive'
-        if os.path.exists(p) and os.path.exists(old):
+        if os.path.exists(p) and os.path.exists(old) and not os.path.islink(old):
             return os.path.samefile(p, old)
         return _fold(str(p).rstrip('/')) == _fold(str(old))
     except (OSError, ValueError):
@@ -309,6 +309,16 @@ def waiting(root):
             return 'SETTINGS.md differs between its places'
     except OSError:
         return 'SETTINGS.md cannot be read'
+    try:
+        # A binding that exists but cannot be read is not "no binding": the owner's bound folder would be lost to a
+        # passing permission problem. One that can be read and is not valid stays "not valid" (see _binding).
+        if os.path.isfile(root / BINDING):
+            with open(root / BINDING, 'rb') as f:
+                f.read(1)
+    except PermissionError:
+        return 'the cold-storage binding cannot be read'
+    except OSError:
+        pass
     return None
 
 
@@ -861,6 +871,19 @@ def run(root, session=None):
             p['reachable'], p['why'], p['hold_git'] = False, '.gitignore could not keep ' + p['inside'] + ' out of Git' + (
                 ': ' + why[0] if why else ''), True
         gitignore_changed = _read(root / '.gitignore') != before
+    # The Setting names the chosen folder before the first file moves there: a refused write moves nothing, and a stop
+    # at any later point leaves the Setting naming the folder that holds the moved files.
+    settings_changed = False
+    if not p['refused'] and not p['hold_git'] and p['source'] != 'setting' and p['settings'] is not None:
+        try:
+            settings_changed = _write_settings(p, p['value'], False)
+            now = _value(_read(p['settings']) or '', 'Archive Location')
+            why = '' if now == p['value'] else 'the Archive Location does not read back as ' + p['value']
+        except OSError as error:
+            why = error.strerror or type(error).__name__
+        if why:
+            return ('Archive migration waits: the Settings cannot be written, so nothing moved. Settings not written: ' + why
+                    + '.'), {'changed': gitignore_changed}
     counts = {'moved': 0, 'already': 0, 'conflict': 0, 'waiting': p['cold_waiting'], 'left': len(p['left'])}
     conflicts, left = [], list(p['left'])
     trash = Trash(root)
@@ -936,10 +959,10 @@ def run(root, session=None):
     # Settings: the new Archive Location now; the old Settings once an older external layout has nothing waiting.
     # A value archive.py refuses is the owner's to fix, and while the Git choice is unknown the Settings wait too.
     old_waiting = p['old_layout'] and (not p['reachable'] or any(m['kind'] == 'old-layout' and m['src'].exists() for m in p['moves']))
-    settings_changed, refused = False, []
+    refused = []
     if not p['refused'] and not p['hold_git']:
         try:
-            settings_changed = _write_settings(p, p['value'], not old_waiting)
+            settings_changed = _write_settings(p, p['value'], not old_waiting) or settings_changed
         except OSError as error:
             refused.append('Settings not written: ' + (error.strerror or type(error).__name__) + '.')
     # The binding names the folder until the Setting does: it goes once the Settings name the chosen folder.
@@ -1024,7 +1047,8 @@ def _log(root, session, line, d):
         body += ['', 'Left in place:'] + ['- `%s`: %s' % (x, why) for x, why in d['left'][:50]]
     helper = Path(__file__).with_name('startup-state.py')
     try:
-        q = subprocess.run([sys.executable, str(helper), '--root', str(root), 'record', '--session', session, '--family', 'Logs'],
+        q = subprocess.run([sys.executable, str(helper), '--root', str(root), 'record', '--session', session,
+                            '--key-file', '_Axis/Secrets/session-keys/' + session + '.key', '--family', 'Logs'],
                            input='\n'.join(body) + '\n', capture_output=True, text=True, timeout=60)
         try:
             value = json.loads(q.stdout)

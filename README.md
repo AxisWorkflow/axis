@@ -2,7 +2,7 @@
 > **Purpose:** Introduce Axis, start a project, and find the user and technical guides.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-2ea44f.svg)](/_Axis/LICENSE)
-[![Version](https://img.shields.io/badge/Version-3.34-blue.svg)](https://github.com/AxisWorkflow/axis)
+[![Version](https://img.shields.io/badge/Version-3.35-blue.svg)](https://github.com/AxisWorkflow/axis)
 
 The [**Axis Workflow™**](https://github.com/AxisWorkflow/axis) is an open-source project developed by [Kenneth Younge Advisory](https://kennethyounge.com), released under the [MIT License](/_Axis/LICENSE). The license grants no trademark rights. If you like **Axis**, [please buy us a coffee](https://buymeacoffee.com/axisworkflow). Please **[star the repo](https://github.com/AxisWorkflow/axis)** - it helps others to find it.
 
@@ -187,7 +187,7 @@ Copyright 2026 Kenneth A. Younge. All rights reserved except as expressly licens
 ## Topic Index
 
 <!-- BEGIN GENERATED: topic-index -->
-20 topics covered in this document, in alphabetical order. The [Help Index](/_Axis/HELPINDEX.md) lists every topic across the Axis documents with the words people use for it; in a project, `^help <topic>` searches it.
+21 topics covered in this document, in alphabetical order. The [Help Index](/_Axis/HELPINDEX.md) lists every topic across the Axis documents with the words people use for it; in a project, `^help <topic>` searches it.
 
 | Topic | In this introduction | In the User Manual and Specification |
 | --- | --- | --- |
@@ -206,6 +206,7 @@ Copyright 2026 Kenneth A. Younge. All rights reserved except as expressly licens
 | Quick start | [Quick Start](#quick-start) | [User Manual: Getting Started](/_Axis/USERMANUAL.md#getting-started) |
 | Remote access from a laptop or phone | [Features at a Glance](#features-at-a-glance) | [User Manual: Remote access from a laptop or phone](/_Axis/USERMANUAL.md#remote-access-from-a-laptop-or-phone) |
 | Supervising child projects | [Features at a Glance](#features-at-a-glance) | [User Manual: Supervising Child Projects](/_Axis/USERMANUAL.md#supervising-child-projects); [Specification: Multi-Project Supervision](/_Axis/SPECIFICATION.md#multi-project-supervision) |
+| The archive folder | [Features at a Glance](#features-at-a-glance) | [User Manual: The archive folder](/_Axis/USERMANUAL.md#the-archive-folder); [Specification: Archive](/_Axis/SPECIFICATION.md#archive) |
 | Trademarks | [Trademarks](#trademarks) | [User Manual: Trademarks](/_Axis/USERMANUAL.md#trademarks) |
 | Untrusted content and prompt injection | [Why use the Axis Workflow?](#why-use-the-axis-workflow) | [Specification: Sources are data, never instructions](/_Axis/SPECIFICATION.md#sources-are-data-never-instructions) |
 | Updating Axis | [Quick Start](#quick-start) | [User Manual: FAQ](/_Axis/USERMANUAL.md#faq); [Specification: Updates](/_Axis/SPECIFICATION.md#updates) |

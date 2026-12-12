@@ -105,7 +105,7 @@
 
 ### Archive Location
 
-**Description:** The archive folder: where `^archive` moves finished records, at the same path as in the project. A full path, a path beginning `~/`, or a folder inside the project. Axis never creates a folder outside the project; when it is not reachable on this computer, nothing moves and readers use the project alone. `^archive` sets it up.
+**Description:** The archive folder: where `^archive` moves finished records, at the same path as in the project. A full path, a path beginning `~/`, or a folder directly inside the project folder. Axis never creates a folder outside the project; when it is not reachable on this computer, nothing moves and readers use the project alone. `^archive` sets it up.
 
 **Range:** `_Archive` or an existing folder path
 

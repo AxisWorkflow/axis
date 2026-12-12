@@ -4,6 +4,8 @@
 No provider is called here. Issuer/lease snapshots and hashes are provenance, not authentication;
 this protocol assumes one Main control authority, cooperating scoped writers and ordinary file integrity. Indexes are
 rebuildable views. Control decisions are immutable Messages with an explicit causal predecessor.
+A call whose --session names Main adds `--key-file _Axis/Secrets/session-keys/{Main's Session ID}.key` (checked as a
+path only; the file is never created or read); otherwise it is refused `caller_unproven`.
 """
 from __future__ import annotations
 import argparse
@@ -117,6 +119,16 @@ def need(condition, code, path=''):
         raise CoordinationError(code, path)
 
 
+class _Unavailable(ValueError):
+    """A cloud placeholder in the archive folder (macOS SF_DATALESS), named by its path; never hydrated by a scan."""
+    def __init__(self, path):
+        super().__init__('history-unavailable'); self.path = str(path)
+
+
+def _dataless(info):
+    return bool(getattr(info, 'st_flags', 0) & getattr(stat, 'SF_DATALESS', 0x40000000))
+
+
 def timestamp(value):
     try:
         return _START.parse_stamp(value)
@@ -126,6 +138,27 @@ def timestamp(value):
 
 def stamp(value=None):
     return _START.stamp(value)
+
+
+# The placement clock (3.35 batch): the host clock, kept from moving backwards within one process, which is one
+# command-line call. A reading earlier than the latest one seen keeps the latest. placement_clock() returns the host
+# reading and that kept reading; Store._placement_time() calls a placement whose issue time lies after the kept reading,
+# or whose expiry only the kept reading has passed, 'unknown' (the clock stepped back), never 'expired'.
+_PLACEMENT_SEEN = [None]
+_PLACEMENT_SEEN_LOCK = threading.Lock()
+
+
+def placement_clock():
+    current = dt.datetime.now(dt.timezone.utc)
+    with _PLACEMENT_SEEN_LOCK:
+        if _PLACEMENT_SEEN[0] is None or current > _PLACEMENT_SEEN[0]: _PLACEMENT_SEEN[0] = current
+        return current, _PLACEMENT_SEEN[0]
+
+
+# A placement the current Main re-activated itself because the earlier Main of the same root has ended (Main's decision
+# of 11 December 2026, 3.35 batch). Its file carries `reactivated`: the earlier session, its activation and whether its
+# Marker was gone or tombstoned.
+PLACEMENT_REACTIVATED = 'earlier Main ended; re-activated by the current Main of the same root'
 
 
 def canonical(value):
@@ -1031,7 +1064,8 @@ def _message_scans(module):
                     elif team: raise ValueError('invalid Message Team directory')
                     elif not _placeholder(path): ignore(root, path)
 
-    def paths(root, team=None, archived=True):
+    def paths(root, team=None, archived=True, skip=None):
+        """`skip(path)` True leaves an archive-folder cloud placeholder unread; otherwise one stops the scan, named."""
         seen = set(); twins = module.mirror(root, archived)
         layout = {base: {'Individual', 'Teams'} for base in module.bases(root, archived)}
         for folder in folders(root, team, archived):
@@ -1043,7 +1077,9 @@ def _message_scans(module):
                     if path in seen: continue
                     seen.add(path); twin = twins(path)
                     # Cloud placeholders in the archive folder are made local explicitly, never hydrated by a queue read.
-                    if twin is not None and getattr(info, 'st_flags', 0) & getattr(stat, 'SF_DATALESS', 0x40000000): raise ValueError('history-unavailable')
+                    if twin is not None and _dataless(info):
+                        if skip is not None and skip(path): continue
+                        raise _Unavailable(path)
                     # A copy an interrupted move left in the archive folder is the same record, read once; a different file is a second record.
                     if twin is not None and twin in seen:
                         if not module.same_file(twin, path): raise ValueError('record-collision')
@@ -1062,14 +1098,14 @@ def envelope_module():
 
 
 def guidance_pin(root):
-    """The current guidance digest of the project's governance list, as a Team charter pins it."""
+    """The current governance digest of the project's governance list, as a Team charter pins it."""
     env = envelope_module()
     _, value, _ = env.governance_text(root)
     return {'sha256': value, 'version': env.version(root)}
 
 
 class Store:
-    def __init__(self, root, session=None, clock=None):
+    def __init__(self, root, session=None, clock=None, proof=None):
         try:
             self.io = _START.Session(root, session) if session is not None else _START.Startup(root)
         except _START.Fault as exc:
@@ -1081,6 +1117,44 @@ class Store:
         self._lock = None
         self._proposal_control = None
         self._delegated_control = None
+        self._needs = None  # inside readable_history(): which archive-folder placeholders the operation still needs
+        self.unavailable = []
+        self.reactivated = None  # the one line reporting a placement this Store re-activated (_reactivate_placement)
+        # proof: the --key-file argument of a command-line call (main(); '' when absent), checked whenever the named
+        # session's Marker is Main's (caller_unproven otherwise). None for a program that opens a Store in-process, as
+        # before; such a program checked its own caller, and Stores opened inside an operation inherit that check.
+        self._proof = proof
+        if proof is not None and session is not None:
+            try: marker = self.io.read('_Axis/Agents/' + session + '.md', optional=True)
+            except _START.Fault as exc: raise CoordinationError(exc.code, exc.path) from None
+            self._prove(marker)
+
+    def _prove(self, marker):
+        """Main's command-line calls name Main's key file by its path (startup-state.py caller_proof; nothing is created
+        or read). Only Main is checked here: a seat's key is the record helper's matter."""
+        if self._proof is None or marker is None or marker.splitlines()[:1] != ['Main: session']: return
+        if _START.caller_proof(self.root, self.session, marker, None, self._proof) is not None:
+            raise CoordinationError('caller_unproven', '_Axis/Agents/' + self.session + '.md')
+
+    @contextlib.contextmanager
+    def readable_history(self, needed=None):
+        """Read what can be read (Practices/Coordination.md, History lookup): inside this block a cloud placeholder in the
+        archive folder is left unread and listed in self.unavailable instead of stopping the read, unless `needed(path)`
+        says the operation needs that record, which still stops it with history-unavailable and the file's path. A nested
+        block keeps the outer rule."""
+        if getattr(self, '_needs', None) is not None:
+            yield self.unavailable; return
+        self.unavailable = []; self._needs = needed or (lambda path: False)
+        self._needs_token = getattr(self, '_needs_token', 0) + 1  # cached scans of one block never serve another
+        try: yield self.unavailable
+        finally: self._needs = None
+
+    def _left_unread(self, path):
+        """True when the current read leaves the archive-folder placeholder at `path` unread, listing it."""
+        needs = getattr(self, '_needs', None)
+        if needs is None or needs(Path(path)): return False
+        if str(path) not in self.unavailable: self.unavailable.append(str(path))
+        return True
 
     def delegated(self, name, /, **arguments):
         """Sponsor-scoped nested Team operations. Local acceptance only; Main alone integrates into the project."""
@@ -1406,6 +1480,7 @@ class Store:
             self.io.guard()
         except _START.Fault as exc:
             raise CoordinationError(exc.code, exc.path) from None
+        self._prove(self.io.lease[0])  # the Marker the lease holds, once more after the read at construction
 
     def storage_profile(self):
         policy = self.io.setting('Storage Policy')
@@ -1510,11 +1585,13 @@ class Store:
             need(not self.io.lease[2] and self.storage_profile() == 'atomic', 'direct-storage-unavailable')
         else: self.require_main()
 
-    def _acceptance(self):
-        placement = self.require_placement()
+    def _acceptance(self, placed=True):
+        placement = self.require_placement() if placed else None
         marker = self.io.marker_body()
-        return {'session': self.session, 'marker': marker, 'marker_sha256': digest(marker),
-                'placement_activation': placement['activation']}
+        value = {'session': self.session, 'marker': marker, 'marker_sha256': digest(marker)}
+        # A record accepted without a placement binding reads like one written before placements existed (_accepted).
+        if placement is not None: value['placement_activation'] = placement['activation']
+        return value
 
     def _physical_placement(self):
         # Recheck the complete root ancestry on every use; a Store may outlive a move.
@@ -1567,13 +1644,20 @@ class Store:
         keys = {'schema', 'active', 'project', 'root', 'physical', 'host_hint', 'session',
                 'control_epoch', 'marker_sha256', 'marker_identity', 'storage', 'issued',
                 'expires', 'activation', 'file_identity', 'declaration'}
-        need(isinstance(value, dict) and set(value) == keys
+        # A re-activated placement also names what it replaced (PLACEMENT_REACTIVATED), and only it does.
+        need(isinstance(value, dict) and set(value) in (keys, keys | {'reactivated'})
              and value['schema'] in {'axis.coordination-placement/v1','axis.coordination-placement/v2'}
              and type(value['active']) is bool, 'placement-malformed')
         need(isinstance(value['activation'], str) and re.fullmatch(r'[0-9a-f]{32}', value['activation']), 'placement-malformed')
         need(isinstance(value['declaration'], str) and value['declaration'] in {'first placement of newly minted project UUID',
              'single writer; previous placement inactive; serialized handoff',
-             'local placement deactivated; no automatic handoff'}, 'placement-declaration')
+             'local placement deactivated; no automatic handoff', PLACEMENT_REACTIVATED}, 'placement-declaration')
+        earlier = value.get('reactivated')
+        need(('reactivated' in value) == (value['declaration'] == PLACEMENT_REACTIVATED)
+             and (earlier is None or (isinstance(earlier, dict) and set(earlier) == {'session', 'activation', 'marker'}
+                  and isinstance(earlier['session'], str) and _START.ID.fullmatch(earlier['session'])
+                  and isinstance(earlier['activation'], str) and re.fullmatch(r'[0-9a-f]{32}', earlier['activation'])
+                  and earlier['marker'] in ('gone', 'tombstoned'))), 'placement-malformed')
         need(value['file_identity'] == list(_START.identity(info))
              and _START.identity(path.stat()) == _START.identity(info), 'placement-replaced')
         issued, expires = timestamp(value['issued']), timestamp(value['expires'])
@@ -1591,7 +1675,7 @@ class Store:
         except _START.Fault as exc:
             raise CoordinationError(exc.code, exc.path) from None
 
-    def _require_placement(self, expected):
+    def _require_placement(self, expected, reactivate=True):
         self.require_main()
         value = self._read_placement()
         need(value['schema']=='axis.coordination-placement/v2','coordination-protocol-upgrade-required')
@@ -1599,28 +1683,101 @@ class Store:
         need(value['project'] == self.project_id() and value['root'] == str(self.root)
              and value['physical'] == self._physical_placement()
              and value['host_hint'] == self._host_hint(), 'placement-mismatch')
+        if value['session'] != self.session:
+            # A placement issued after this call's clock reading is clock-unknown, also when it names an earlier Main.
+            need(self._placement_time(value) != 'unknown', 'placement-clock-unknown', 'the host clock stepped back behind a reading of this placement; retry once it has caught up')
+        if reactivate and value['session'] != self.session and self._earlier_main_ended(value) is not None:
+            value = self._reactivate_placement(value)
         need(value['session'] == self.session and value['control_epoch'] == self.session
              and value['marker_sha256'] == digest(self.io.marker_body())
              and value['marker_identity'] == list(self.io.lease[1]), 'placement-main-changed')
         need(value['storage'] == self.storage_profile(), 'placement-context-changed')
-        now = dt.datetime.now(dt.timezone.utc)
-        need(timestamp(value['issued']) <= now < timestamp(value['expires']), 'placement-expired')
+        moment = self._placement_time(value)
+        need(moment != 'unknown', 'placement-clock-unknown', 'the host clock stepped back behind a reading of this placement; retry once it has caught up')
+        need(moment == 'valid', 'placement-expired')
         need(expected is None or expected == value['activation'], 'placement-generation-changed')
         return value
 
+    def _placement_time(self, value):
+        """'valid', 'expired' or 'unknown' for the placement's issue and expiry times on the placement clock. Behind the
+        issue time, or past expiry only on a reading the host clock has since stepped back from, is 'unknown'."""
+        current, now = placement_clock()
+        if now < timestamp(value['issued']): return 'unknown'
+        if now < timestamp(value['expires']): return 'valid'
+        return 'expired' if current >= timestamp(value['expires']) else 'unknown'
+
+    def _earlier_main_ended(self, value):
+        """How the earlier Main a placement names has ended ('gone' or 'tombstoned'), or None to refuse as before.
+
+        Only for the current Main (require_main has run), on the root, physical identities and host the placement
+        names (checked before this), when the placement is otherwise valid (same storage; inside its time, or expired:
+        Main's decision of 11 December 2026, the case that held a project's Messages for nine days) and names a session
+        earlier than this one whose Marker is gone, or present with its stop file, and `_Axis/Flags/session-id` names this
+        session. A present Marker without a stop file, stale or not, keeps refusing, and so does a clock that stepped back
+        (placement-clock-unknown)."""
+        earlier = value['session']
+        if not (isinstance(earlier, str) and _START.ID.fullmatch(earlier) and value['control_epoch'] == earlier
+                and earlier < self.session and self.io.lease is not None and self.io.lease[2] is True):
+            return None
+        if value['storage'] != self.storage_profile() or self._placement_time(value) not in ('valid', 'expired'): return None
+        try:
+            present = self.io.exists('_Axis/Agents/' + earlier + '.md')
+            stopped = self.io.exists('_Axis/Agents/' + earlier + '.kill')
+            flag = (self.io.read('_Axis/Flags/session-id', optional=True) or '').splitlines()
+        except _START.Fault as exc:
+            raise CoordinationError(exc.code, exc.path) from None
+        if present and not stopped: return None
+        if flag[:1] != [self.session]: return None
+        return 'tombstoned' if present else 'gone'
+
+    def _reactivate_placement(self, previous):
+        """Main's decision of 11 December 2026 (3.35 batch): the current Main re-activates a placement an ended earlier
+        Main of the same root left active, under Main's control lock, keeping its expiry (a placement that has expired
+        gets a fresh one, 24 hours as at activation), and records what it replaced in the placement file. The one-line
+        report is kept in self.reactivated."""
+        own = self._lock is not None and self._lock[4] is False and \
+            self._lock[0].relative_to(self.root).as_posix() == '_Axis/Flags/main-control.lock'
+        writer = self if own else Store(self.root, self.session, clock=self.clock)
+        with contextlib.nullcontext() if own else writer.locked():
+            # Re-read under the lock: replace only the placement judged above, and only while the judgement still holds.
+            current = writer._read_placement()
+            need(current == previous, 'placement-changed')
+            ended = writer._earlier_main_ended(current)
+            need(ended is not None, 'placement-main-changed')
+            fresh = writer._placement_time(current) == 'expired'
+            expires = stamp(placement_clock()[1] + dt.timedelta(hours=24)) if fresh else previous['expires']
+            value = writer._write_placement(active=True, expires=expires, declaration=PLACEMENT_REACTIVATED,
+                                            reactivated={'session': previous['session'],
+                                                         'activation': previous['activation'], 'marker': ended})
+        self.reactivated = ('Coordination placement re-activated by this Main; the earlier Main ' + previous['session']
+                            + (' has no session file any more' if ended == 'gone' else ' was stopped')
+                            + ('; its placement had expired, so it runs for 24 hours from now.' if fresh else '.'))
+        return value
+
     def placement_status(self):
-        """Read-only inspection; stale/copied placements never acquire authority."""
+        """Read-only inspection; stale/copied placements never acquire authority. A placement the next Main operation
+        would re-activate (_earlier_main_ended) is reported as such and not changed here."""
         try:
             value = self._read_placement()
             if self.session is None:
                 return {'status': 'unverified' if value['active'] else 'inactive', 'placement': value,
                         'reason': 'current Main verification required'}
-            self.require_placement()
+            try:
+                self._require_placement(None, reactivate=False)
+            except _START.Fault as exc:
+                raise CoordinationError(exc.code, exc.path) from None
             return {'status': 'active', 'placement': value}
         except (CoordinationError, _START.Fault, OSError) as exc:
-            return {'status': 'inactive', 'reason': getattr(exc, 'code', 'placement-io')}
+            result = {'status': 'inactive', 'reason': getattr(exc, 'code', 'placement-io')}
+            if result['reason'] == 'placement-main-changed':
+                try:
+                    if self._earlier_main_ended(value) is not None:
+                        result['next'] = 'the next Main operation re-activates it: the earlier Main has ended'
+                except (CoordinationError, _START.Fault, OSError):
+                    pass
+            return result
 
-    def _write_placement(self, *, active, expires, declaration):
+    def _write_placement(self, *, active, expires, declaration, reactivated=None):
         self.require_main()
         self._check_lock()
         name = '_Axis/Flags/coordination-placement.json'
@@ -1630,7 +1787,7 @@ class Store:
         temporary = self.path(temporary_name, missing=True)
         fd = os.open(temporary, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         try:
-            now = dt.datetime.now(dt.timezone.utc)
+            now = placement_clock()[1]
             value = {'schema': 'axis.coordination-placement/v2', 'active': active,
                      'project': self.project_id(), 'root': str(self.root),
                      'physical': self._physical_placement(), 'host_hint': self._host_hint(),
@@ -1639,6 +1796,7 @@ class Store:
                      'storage': self.storage_profile(), 'issued': stamp(now), 'expires': expires,
                      'activation': secrets.token_hex(16), 'file_identity': list(_START.identity(os.fstat(fd))),
                      'declaration': declaration}
+            if reactivated is not None: value['reactivated'] = reactivated
             raw = canonical(value) + b'\n'
             _START.write_fd(fd, raw)
             os.fsync(fd)
@@ -1659,7 +1817,7 @@ class Store:
         """Explicit serialized handoff; declarations are assertions, not remote fencing."""
         need(single_writer is True and previous_inactive is True, 'explicit-placement-declaration-required')
         with self.locked():
-            now = dt.datetime.now(dt.timezone.utc)
+            now = placement_clock()[1]
             expires = expires or stamp(now + dt.timedelta(hours=24))
             need(now < timestamp(expires) <= now + dt.timedelta(hours=24), 'placement-expiry')
             value = self._write_placement(active=True, expires=expires,
@@ -1671,7 +1829,7 @@ class Store:
         with self.locked():
             self.require_placement()
             value = self._write_placement(active=False,
-                    expires=stamp(dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=24)),
+                    expires=stamp(placement_clock()[1] + dt.timedelta(hours=24)),
                     declaration='local placement deactivated; no automatic handoff')
             return {'status': 'inactive', 'placement': value}
 
@@ -1701,7 +1859,7 @@ class Store:
             if not matches:
                 value = str(uuid.uuid4())
                 self._replace(brief, text + ('' if text.endswith('\n') else '\n') + '\nproject-id: ' + value + '\n', digest(text))
-                self._write_placement(active=True, expires=stamp(dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=24)), declaration='first placement of newly minted project UUID')
+                self._write_placement(active=True, expires=stamp(placement_clock()[1] + dt.timedelta(hours=24)), declaration='first placement of newly minted project UUID')
             return {'status': 'initialized', 'project': self.project_id(), 'families': list(FAMILIES), 'placement': self.placement_status()['status']}
 
     def _replace(self, name, text, expected_digest=None, limit=65536):
@@ -1735,7 +1893,7 @@ class Store:
         finally:
             if temporary.exists(): temporary.unlink()
 
-    def _record(self, family, payload, worker=False):
+    def _record(self, family, payload, worker=False, placed=True):
         need(family in FAMILIES and family in _START.FAMILIES, 'family-unavailable', family)
         self.path('_Axis/' + family, kind='directory')
         self.guard()
@@ -1744,7 +1902,7 @@ class Store:
         reserved = {'schema', 'family', 'id', 'created', 'project', 'issuer', 'acceptance', 'proposal_control', 'proposal_only', 'delegated_control', 'delegated_only'}
         need(not reserved.intersection(payload), 'reserved-fields')
         issuer = {'session': self.session, 'role': 'main' if self.io.lease[2] else 'worker'}
-        acceptance = self._acceptance() if issuer['role'] == 'main' else None
+        acceptance = self._acceptance(placed) if issuer['role'] == 'main' else None
         proposal = self._proposal_snapshot() if self._proposal_control else None
         delegated = None
         if self._delegated_control is not None and not worker:
@@ -1888,7 +2046,9 @@ class Store:
                 info = path.lstat()
                 need(stat.S_ISREG(info.st_mode) and info.st_nlink == 1, 'unsafe-path', path)
                 # macOS cloud placeholders must be made local explicitly, not hydrated by a queue read.
-                need(not getattr(info, 'st_flags', 0) & getattr(stat, 'SF_DATALESS', 0x40000000), 'history-unavailable', path)
+                if _dataless(info):
+                    if self._left_unread(path): continue
+                    need(False, 'history-unavailable', path)
                 yield path, False
 
     def _archive_records(self, family):
@@ -1906,8 +2066,8 @@ class Store:
         return found
 
     def _message_paths(self,team=None,archived=True):
-        try: yield from message_paths().paths(self.root,team=team,archived=archived)
-        except ValueError as exc: raise CoordinationError(str(exc)) from None
+        try: yield from message_paths().paths(self.root,team=team,archived=archived,skip=self._left_unread)
+        except ValueError as exc: raise CoordinationError(str(exc), getattr(exc, 'path', '')) from None
 
     @contextlib.contextmanager
     def cached_reads(self):
@@ -1925,7 +2085,8 @@ class Store:
                 for key, entry in sorted(_IGNORED.items()) if key.startswith(prefix)]
 
     def records(self, family, team=None, archived=True):
-        cache=getattr(self,'_operation_records',None);key=(family,team,archived)
+        needs=getattr(self,'_needs',None)
+        cache=getattr(self,'_operation_records',None);key=(family,team,archived) if needs is None else (family,team,archived,self._needs_token)
         if cache is not None and key in cache:return copy.deepcopy(cache[key])
         started=time.monotonic()
         result=self._read_records(family,team,archived)
@@ -3238,9 +3399,19 @@ class Store:
                             attachments=attachments)
 
     def disposition(self, message_id, outcome, reference=None):
+        """Record Main's disposition of a Message. Only a later record in a folder this Message's decisions go to (by its
+        Team) can be one of them, so an archive-folder cloud placeholder anywhere else is left unread. A disposition that
+        grants nothing (not admitted or validated) of a Message outside any Team and Job is recorded without a placement
+        binding when no coordination placement is active, so a Main Message answered elsewhere can still be closed."""
         need(outcome in {'received', 'admitted', 'declined', 'referred', 'validated', 'rejected', 'closed'}, 'disposition')
         owner_team=self.read('Messages',message_id).get('team')
-        with self.locked(team=owner_team):
+        def needed(path):
+            if path.stem <= message_id: return False
+            folder = path.parent
+            if folder.name == 'Individual': return owner_team is None
+            if folder.parent.name == 'Teams': return folder.name == owner_team
+            return True  # flat records of an older layout may belong to any Team
+        with self.readable_history(needed), self.locked(team=owner_team):
             original = self.read('Messages', message_id)
             need(original['kind'] not in {'receipt', 'decision', 'validation', 'control'} and 'event' not in original, 'no-receipt-loop')
             decisions = [m for m in self.records('Messages',team=owner_team) if m.get('data', {}).get('disposition_of') == message_id]
@@ -3262,7 +3433,17 @@ class Store:
             payload = {'subject': 'Disposition ' + outcome + ': ' + message_id, 'kind': 'decision', 'recipient': original['issuer']['session'],
                        'body': outcome, 'team': original.get('team'), 'job': original.get('job'), 'epoch': original['epoch'],
                        'correlation': original.get('correlation'), 'data': {'disposition_of': message_id, 'outcome': outcome, 'reference': reference, 'predecessor': predecessor}}
-            return self._record('Messages', payload)
+            placed = True
+            if outcome not in {'admitted', 'validated'} and original.get('team') is None and original.get('job') is None:
+                try: self.require_placement()
+                except CoordinationError as exc:
+                    # An earlier Main's placement is re-activated by the current Main, never passed (Main's decision, 3.35 batch).
+                    if exc.code not in {'placement-inactive', 'placement-expired'}: raise
+                    placed = False
+            result = self._record('Messages', payload, placed=placed)
+            if not placed: result['placement'] = 'none active: recorded under the Main lease without a placement binding'
+            if self.unavailable: result['unavailable'] = len(self.unavailable)
+            return result
 
     def pending_messages(self):
         with self.cached_reads(): return self._pending_messages()
@@ -3647,7 +3828,9 @@ class Store:
             if not module.integration(self,team['id']):continue
             try:results.append(dict(team=team['id'],**self.archive_team_messages(team['id'])))
             except (CoordinationError,ValueError,OSError) as exc:results.append({'team':team['id'],'status':'held','reason':str(exc)})
-        with self.locked():individual=module.individual(self)
+        with self.locked(),self.readable_history() as unread:
+            individual=module.individual(self)
+            if unread:individual=dict(individual,unavailable=len(unread))
         return {'teams':results,'individual':individual}
 
     def capacity_view(self, job, session=None, slot=None):
@@ -3737,7 +3920,9 @@ class Store:
         return quote(os.path.relpath(path, self.root / '_Axis').replace(os.sep, '/'), safe='/')
 
     def rebuild_indexes(self):
-        with self.locked():
+        """Rebuild the four cached views. An archive-folder cloud placeholder is left unread and counted per family
+        (`unavailable-count`), never hydrated: a view never stops on history this computer has not downloaded."""
+        with self.locked(), self.readable_history() as unread:
             self.require_history()
             all_records = {family: self.records(family) for family in FAMILIES}
             result = {}
@@ -3779,6 +3964,9 @@ class Store:
                     if byte_count+size > 60000: break
                     lines.append(row); byte_count += size; shown += 1
                 lines.extend(['', 'shown-count: ' + str(shown), 'total-count: ' + str(len(rows))])
+                missing = sum(('/_Axis/' + family + '/') in path.replace(os.sep, '/') for path in unread)
+                if missing:
+                    lines.extend(['unavailable-count: ' + str(missing), '', str(missing) + ' record(s) in the archive folder are cloud placeholders not downloaded to this computer and were not read; make them local and rebuild.'])
                 if shown < len(rows):
                     lines.extend(['', 'Showing ' + str(shown) + ' of ' + str(len(rows)) + ' records. Complete details remain in ' + family + '/ and the archive folder.'])
                 if family == 'Messages':
@@ -3786,13 +3974,18 @@ class Store:
                 text = '\n'.join(lines) + '\n'; name = '_Axis/' + index + '.md'; old = self.io.read(name, optional=True)
                 self._replace(name, text, digest(old) if old is not None else None)
                 result[index] = digest(text)
-            return {'status': 'rebuilt', 'indexes': result}
+            outcome = {'status': 'rebuilt', 'indexes': result}
+            if unread: outcome.update(unavailable=len(unread), unavailable_paths=unread[:20])
+            return outcome
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    # Exact option names only (3.35 caller identity): `--sess` or `--key` no longer bind to a longer option.
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument('--root', default='.')
     parser.add_argument('--session')
+    # Main's proof: `--key-file _Axis/Secrets/session-keys/{Main's Session ID}.key`, checked as a path only (Store._prove).
+    parser.add_argument('--key-file')
     sub = parser.add_subparsers(dest='command', required=True)
     for name in ('initialize', 'identity', 'check', 'indexes', 'pending', 'main-pending', 'placement-status', 'deactivate', 'archive-closed-messages'): sub.add_parser(name)
     settled = sub.add_parser('archive-settled'); settled.add_argument('--level', choices=['Never', 'Default', 'Aggressive'])
@@ -3808,7 +4001,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     store = None
     try:
-        store = Store(args.root, args.session)
+        store = Store(args.root, args.session, proof=args.key_file or '')
         if args.command == 'initialize': result = store.initialize()
         elif args.command == 'activate': result = store.activate(single_writer=args.single_writer, previous_inactive=args.previous_placement_inactive, expires=args.expires)
         elif args.command == 'deactivate': result = store.deactivate()
@@ -3818,8 +4011,12 @@ def main(argv=None):
         elif args.command == 'identity': result = {'project': store.project_id()}
         elif args.command == 'check': result = store.check()
         elif args.command == 'indexes': result = store.rebuild_indexes()
-        elif args.command == 'pending': result = store.pending_messages()
-        elif args.command == 'main-pending': result = store.main_messages()
+        elif args.command in ('pending', 'main-pending'):
+            # A queue read never stops on archive-folder cloud placeholders: it reads the rest and reports them.
+            with store.readable_history() as unread:
+                result = store.pending_messages() if args.command == 'pending' else store.main_messages()
+            if unread and args.command == 'main-pending': result = dict(result, unavailable=len(unread), unavailable_paths=unread[:20])
+            elif unread: print(json.dumps({'unavailable': len(unread), 'unavailable_paths': unread[:20]}, sort_keys=True), file=sys.stderr)
         elif args.command == 'capacity': result = store.capacity_view(args.job, args.worker_session, args.slot)
         elif args.command == 'list': result = store.records(args.family)
         elif args.command == 'project': result = store.project(args.family, args.id)
@@ -3841,11 +4038,13 @@ def main(argv=None):
             elif args.command == 'capture-result': result = store.capture_result(**value)
             else: result = store.event(**value)
         if isinstance(result, dict) and store.ignored(): result = dict(result, ignored=store.ignored())
+        if isinstance(result, dict) and store.reactivated: result = dict(result, placement_reactivated=store.reactivated)
         print(json.dumps(result, ensure_ascii=False, sort_keys=True))
         if isinstance(result, dict) and result.get('status') == 'budget-held': return 3
         return 1 if isinstance(result, dict) and result.get('status') == 'held' else 0
     except (CoordinationError, _START.Fault, OSError, ValueError, KeyError, TypeError) as exc:
         failure = {'status': 'error', 'code': getattr(exc, 'code', 'input-or-io'), 'path': getattr(exc, 'path', '')}
+        if store is not None and store.reactivated: failure['placement_reactivated'] = store.reactivated
         if store is not None and store.ignored(): failure['ignored'] = store.ignored()
         print(json.dumps(failure, sort_keys=True))
         return 1

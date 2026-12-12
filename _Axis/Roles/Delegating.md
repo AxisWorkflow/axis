@@ -27,6 +27,7 @@ The role file `_Axis/Roles/{Role}.md` holds each role's text between its `axis:r
 - **File.** When embedding would exceed the budget, name the role file with its SHA-256 instead. The delegate verifies the checksum before reading it (Python, `shasum -a 256`, `sha256sum` or `openssl dgst -sha256`) and refuses a mismatch like a torn envelope. CX and Lookup helpers have no shell to check a checksum, so their role text is always embedded; split the task instead.
 - **Contract file.** `envelope.py launch` sends every Worker, TeamMember and TeamLeader seat a short prompt: its blocks and one `CONTRACT FILE:` line pinning by SHA-256 a copy that holds the role text, the contract and every appended part (`envelope.py assemble --route contract-file` builds the same). CX and Lookup refuse this route.
 - **Contract copy.** Keep a nonce-free copy of each seat's contract under `_Temp/Envelopes/`, the charter of a light Team: `envelope.py launch` saves it for every seat it starts and keeps its path and SHA-256 in the Team's launch ledger; by hand, use `envelope.py assemble --save-contract` (the prompt then pins the copy) and record the path and SHA-256 in the spawn Log. A delegate that loses sight of its envelope after compaction returns and stops; verify the copy's SHA-256 and re-send its contract in a fresh envelope to resume.
+- **Seat key.** `envelope.py launch` and `reissue` give each seat a key and print it on the seat's launch card (with `--json`, also the prompt text with the key filled in); the prompt file keeps a placeholder. Send the prompt with the key in place of the placeholder. Never write the key into a file, Log or note, and never run `launch` or `reissue` in the background: a host may keep a background command's output in a shared temporary folder. A seat started by hand has no key and is checked by name only, as before.
 - **Host-injected.** Every role file stays within 20,000 characters, so any role can ride a host that injects one file.
 - `envelope.py check --role {Role}` compares the role text with all whitespace collapsed, so a host's indentation and wrapping pass; it checks the text against the role file on disk.
 
@@ -55,7 +56,7 @@ Add `FOR EVERY AGENT:` with the "For every agent" part of the User's Guidance, c
 
 ## Register the seat
 
-When the spawner creates the seat's Marker, it adds these lines once, after the existing ones (with Python, `envelope.py launch --spawner {your Session ID} --team {Team ID} --spec {seat list}` writes them and the spawn lines; the seat list's keys are in the program's opening comment):
+When the spawner creates the seat's Marker, it adds these lines once, after the existing ones (with Python, `envelope.py launch --spawner {your Session ID} --key-file _Axis/Secrets/session-keys/{your Session ID}.key --team {Team ID} --spec {seat list}` (a seat that starts children passes `--key {its seat key}`) writes them and the spawn lines; the seat list's keys are in the program's opening comment):
 
 	spawned-by: {spawner Session ID}
 	label: {slot: letters, digits, hyphens}

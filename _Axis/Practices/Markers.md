@@ -18,9 +18,9 @@ Claim-Session creates and verifies this shape before Start-Session; never use it
 
 ## Liveness
 
-A Marker is fresh only while `mtime` is under 1 hour old; a future-dated Main counts as live. A sibling `{ID}.kill` is DEAD at any age. Every liveness scan checks that sibling. At or over 1 hour a Marker is stale, but its own session may resume it (The Lease). No age takes over a Main; only the owner's answer does ([Claim-Session > Takeover]). Admission and `^fix refresh` delete non-Main Markers stale over 24 hours. An orphan is a fresh `Subagent:` Marker with no fresh Main behind it: report the crashed-spawn evidence; `^fix refresh` clears it once stale.
+A Marker is fresh only while `mtime` is under 1 hour old; a future-dated Main counts as live. A sibling `{ID}.kill` is DEAD at any age. Every liveness scan checks that sibling. At or over 1 hour a Marker is stale, but its own session may resume it (The Lease). No age takes over a Main; only the owner's answer or the Main's block record does ([Claim-Session > Takeover]). Admission and `^fix refresh` delete non-Main Markers stale over 24 hours. An orphan is a fresh `Subagent:` Marker with no fresh Main behind it: report the crashed-spawn evidence; `^fix refresh` clears it once stale.
 
-An ordinary host close leaves a Marker to age out. Successful `^shutdown` or verified User-invoked `^update` with its required restart deletes the actor's own Marker. Main renews on each served turn, `^save`, resume and every Log write. A fresh foreign Main requires [Lock-File] coordination; ordinary startup refuses contested admission. Tracking is advisory activity, never authority.
+An ordinary host close leaves a Marker to age out. Successful `^shutdown`, `turn.py --retire-stopped` or verified User-invoked `^update` with its required restart deletes the actor's own Marker. Main renews on each served turn. A fresh foreign Main requires [Lock-File] coordination; ordinary startup refuses contested admission. Tracking is advisory activity, never authority.
 
 ## The Lease
 

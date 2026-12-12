@@ -1,11 +1,17 @@
 # Fault Tolerance
-> **Purpose:** Respond proportionately to minor deviations while preserving honest compliance and authority.
+> **Purpose:** Repair at once what can be repaired safely, and respond proportionately to minor deviations while preserving honest compliance and authority.
 
 ## Assess before continuing
 
 When a rule, check, deadline, expectation, milestone, budget, deliverable or outcome is missed or about to be missed, identify the exact requirement, observed deviation and affected action. Read [Settings > Fault Tolerance]. A missing value means 1; an invalid value means -2, reported for correction. User's narrower task requirement and host controls win. Do not raise the Setting to excuse your own failure.
 
 Separate an estimate or stylistic preference from a mandatory acceptance condition. Diagnose the cause and judge the actual effect on User value, correctness, safety, scope and downstream consumers. Supply positive evidence of insignificance; absence of a detected harm is insufficient. Uncertain effects are not minor. A cosmetic defect is minor only if meaning, behavior, accessibility and downstream interpretation are demonstrably unchanged. A missing deliverable, substantive wrong result, broken test, altered data, lost content or unmet required capability is never cosmetic.
+
+## Self-healing
+
+Fault tolerance keeps work going past what does not comply; self-healing repairs what is broken. When you find a fault you may repair within your write authority, and the repair restores the evident intent, changes no meaning and can be undone exactly (Git, the archive folder or `_Trash/`), repair it at once without asking, verify it and report the fault together with the repair and how to undo it. A broken link is the prototype ([Practices > LinkMaintenance]); a file a tool needs but cannot read yet, such as a cloud placeholder, is made readable or read around and reported.
+
+Self-healing never edits a write-once record or quoted history (outside the whitespace repair below), never touches a protected area, `_Axis/Secrets/` or a User-only gate, never chooses between two possible repairs and never hides a failure. Read-only work reports and repairs nothing. A repair that fails verification is put back and the fault reported as found. It applies at every level below; the levels decide what may continue unrepaired.
 
 ## Levels
 

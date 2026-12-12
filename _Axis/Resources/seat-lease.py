@@ -12,8 +12,8 @@ renew_own(root, session_id, now=None, min_interval=60, *, io=None)
 
 stop_seat(root, issuer, target, reason, now=None, *, member_of=None)
     Writes `_Axis/Agents/{target}.kill` (`killed-by: {issuer}`, the time, the reason) only when the target's Marker names
-    the issuer in its one `spawned-by:` line, or, with member_of, when the caller is that child Team's sponsor and the
-    target a member Marker minted for it. Returns 'stopped', 'already', 'missing', 'not-yours' or 'refused'.
+    the issuer in its one `spawned-by:` line and is not a child-Team member's, or, with member_of, when the caller is that
+    child Team's sponsor and the target a member Marker minted for it. Returns 'stopped', 'already', 'missing', 'not-yours' or 'refused'.
 """
 import importlib.util
 from pathlib import Path

@@ -34,7 +34,7 @@ Then think through the implications of how the project would use that informatio
 - `Superseded` has been replaced or contradicted by newer durable state.
 - `Obsolete` concerns a condition that demonstrably ended.
 
-A newer Note wins when meanings conflict. A Note older than 30 days deserves review, but age alone never expires it. Renew an old Note only after confirming it is still accurate and important; the new timestamp means it was revalidated now. When its content changed, save the correction through `^note`.
+A newer Note wins when meanings conflict. A Note older than 30 days deserves review. Renew an old Note only after confirming it is still accurate and important; the new timestamp means it was revalidated now. When its content changed, save the correction through `^note`.
 
 Do not add numeric priority or review fields to Notes. `^notes` orders its report by action need, salience, and recency.
 

@@ -58,3 +58,7 @@ A delegated agent inside a child reads only the child's own governance list; the
 ## Version Control
 
 A Subproject may share the parent's repository, carry an independent repository and remote, or be an intentional Git submodule. Follow [Practices > GIT > Subproject Repositories]; repository presence alone does not determine whether a folder is a Subproject.
+
+## Claude Code entry files
+
+Claude Code loads every `CLAUDE.md` from the working folder upward, so a Subproject would load its parent's entry file. Axis writes `claudeMdExcludes` for the parent's `CLAUDE.md` and `CLAUDE.local.md` into the child's `.claude/settings.local.json` (`nested-exclude.py`); the paths belong to this computer, so Git ignores that file. Codex and Gemini stop at the child's repository and need nothing.

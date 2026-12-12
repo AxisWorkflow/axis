@@ -49,12 +49,12 @@ Record accepted cost observations through a `charge` Job event with `data` field
 With the helper, put JSON arguments in project-relative input files, or pass JSON on standard input with `--input -`:
 
 ```text
-python3 _Axis/Resources/coordination.py --root PROJECT_PATH --session SID native-budget-state --input budget-query.json
-python3 _Axis/Resources/coordination.py --root PROJECT_PATH --session SID extend-native-budget --input budget-extension.json
-python3 _Axis/Resources/coordination.py --root PROJECT_PATH --session SID event --input resume.json
+python3 _Axis/Resources/coordination.py --root PROJECT_PATH --session SID --key-file _Axis/Secrets/session-keys/SID.key native-budget-state --input budget-query.json
+python3 _Axis/Resources/coordination.py --root PROJECT_PATH --session SID --key-file _Axis/Secrets/session-keys/SID.key extend-native-budget --input budget-extension.json
+python3 _Axis/Resources/coordination.py --root PROJECT_PATH --session SID --key-file _Axis/Secrets/session-keys/SID.key event --input resume.json
 ```
 
-The query input is `{"budget_key":"team-work"}`. A refused dispatch or admission returns `status: budget-held` with `reasons`, `resume_action` and `extension_required`; CLI exit 3 distinguishes this resumable condition from a created assignment. Actual money/runtime exhaustion requires an extension. A reservation-only shortage sets `extension_required: false`: reconcile or wait for existing charges, or obtain an explicit increase if genuinely needed. Retain the checkpoint and attempts, request a missing extension once, and stop affected execution at a safe boundary. Evidence capture and accounting remain available; the helper does not monitor or terminate host processes.
+Main adds `--key-file` with its own Session ID; a call naming Main without it is refused `caller_unproven`. The query input is `{"budget_key":"team-work"}`. A refused dispatch or admission returns `status: budget-held` with `reasons`, `resume_action` and `extension_required`; CLI exit 3 distinguishes this resumable condition from a created assignment. Actual money/runtime exhaustion requires an extension. A reservation-only shortage sets `extension_required: false`: reconcile or wait for existing charges, or obtain an explicit increase if genuinely needed. Retain the checkpoint and attempts, request a missing extension once, and stop affected execution at a safe boundary. Evidence capture and accounting remain available; the helper does not monitor or terminate host processes.
 
 The extension input carries `budget_key`, `predecessor` (current extension Message ID, or null initially), `authority` (new User Log ref and expiry, with its exact digest when supplied), and the new cumulative `money_minor` and/or `runtime_seconds`. Each existing bound can stay equal or increase, at least one must increase, and an absent dimension stays absent. It never changes original scope, routes, authority expiry or terminal history. The immutable User Log must record the actual approval and exactly one standalone copy of each binding:
 

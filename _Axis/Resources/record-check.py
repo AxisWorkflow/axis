@@ -22,15 +22,30 @@ Run from the project root:
       archive.py ([Practices > References] > Finding a file), never in Git history. Bare record names and times are
       not checked. Prints BROKEN-LINK {path}:{line}: {target} per finding and {N} broken link(s) last; never refuses.
       --staged reads only the staged Markdown files in scope.
+  python3 _Axis/Resources/record-check.py repair-links [--all] [--scope {folder or file} ...]
+      links --staged after repairing what it can, as the gate does; a subcommand of its own, so the helper guards,
+      which let helpers run names, links and write-once, never let a helper run it. In a staged file it may edit (an
+      index or Plan file, an open Task, Follow-Up or Reminder, a Note, an Idea or a Memo; never a write-once record, an
+      archived file, a protected (_U or _X) file, a block quote or the Guidance), a broken link whose target
+      is found in exactly one place (the older archive layout, a record by its identifier, a move Git recorded) gets
+      that destination, the file is staged again and read back, and REPAIRED-LINK {path}:{line}: {old} -> {new} is
+      printed; NOT-REPAIRED {path}:{line}: {target}: {why} names a target found but not used. No repair while
+      Permissions is Restricted, an alternate index is in use or the commit carries transaction evidence. Writes and
+      stages only those repairs.
+      --all (for ^fix repair) applies the same repair to every tracked Markdown file in scope, staged or not, then
+      counts the broken links left in the whole scope as links does; a file whose working copy differs from its staged
+      bytes is left as it is, so take the checkpoint first.
   python3 _Axis/Resources/record-check.py gate [--session {Session ID}]
       The pre-commit gate for ^save, ^git, Auto Send and update checkpoints: names and write-once, which can refuse,
-      and links --staged, which only counts. Writes nothing and stages nothing; --session changes nothing. The last
-      line is always the verdict, GATE OK or GATE REFUSED: {checks}, so a pipe cannot hide a refusal.
+      and links --staged, which only counts. When names and write-once pass it repairs links as repair-links
+      does and undoes the repairs if either check would then fail; it writes and stages nothing else, and --session
+      changes nothing. The last line is always the verdict, GATE OK or GATE REFUSED: {checks}, so a pipe cannot hide a
+      refusal.
 Exit 0 prints OK (after any warning lines); 1 prints REFUSED; 2 means this check cannot run: use the manual steps.
 links exits 0 whether or not links are broken, and 2 only when it cannot run."""
-import argparse,bisect,datetime as dt,hashlib,importlib.util,json,os,posixpath,re,subprocess,sys,unicodedata
+import argparse,bisect,datetime as dt,hashlib,importlib.util,json,os,posixpath,re,subprocess,sys,tempfile,unicodedata
 from pathlib import Path,PurePosixPath
-from urllib.parse import unquote
+from urllib.parse import quote,unquote
 
 # BEGIN GENERATED: role-table
 # Compiled from _Axis/Roles/ at release; edit the role files, never this region.
@@ -381,8 +396,10 @@ def names(root,since):
         elif known is None and since and name[:-3]>=since:zero.append(relative)
     if known is None and not since:lines.append('NOTE: no Git repository at this root and no --since; zero-millisecond check skipped')
     kept=[p for p in kept if p not in malformed]
+    # A folder refused for a staged file inside it is reported once, as refused, never also noted (CHK-B1 D4).
+    empty=[p for p in empty if not any(m==p or m.startswith(p+'/') for m in malformed)]
     lines+=['NOTE: not a record name, kept in the archive folder: '+p for p in kept[:LIMIT]]+(['NOTE: ... '+str(len(kept)-LIMIT)+' more'] if len(kept)>LIMIT else [])
-    lines+=['NOTE: empty folder (Git does not keep it): '+p+'; remove it' for p in empty[:LIMIT]]+(['NOTE: ... '+str(len(empty)-LIMIT)+' more empty folder(s)'] if len(empty)>LIMIT else [])
+    lines+=['NOTE: empty folder (it holds no file but .gitkeep or .DS_Store): '+p+'; remove it' for p in empty[:LIMIT]]+(['NOTE: ... '+str(len(empty)-LIMIT)+' more empty folder(s)'] if len(empty)>LIMIT else [])
     lines+=['MALFORMED '+p for p in malformed[:LIMIT]]+(['MALFORMED ... '+str(len(malformed)-LIMIT)+' more'] if len(malformed)>LIMIT else [])
     lines+=['ZERO-MS '+p for p in zero[:LIMIT]]+(['ZERO-MS ... '+str(len(zero)-LIMIT)+' more'] if len(zero)>LIMIT else [])
     if malformed:return 1,lines+[f'REFUSED: {len(malformed)} malformed record name(s); do not commit; ^fix refresh repairs record names']
@@ -747,6 +764,10 @@ def line_links(line):
 def link_targets(rel,text):
     """(line, destination, project-relative path) for each relative Markdown link outside code. A destination with a
     scheme, an anchor alone, an absolute path, a path leaving the project or a template placeholder is not checked."""
+    return [(i,target,local) for i,_,target,local in link_sites(rel,text)]
+
+def link_sites(rel,text):
+    """link_targets with the column where each destination starts on its line (lines as str.splitlines counts them)."""
     out=[];fence=None
     for i,line in enumerate(text.splitlines(),1):
         mark=re.match(r'^ {0,3}(`{3,}|~{3,})',line)
@@ -767,7 +788,7 @@ def link_targets(rel,text):
             if not path or '\0' in path:continue
             local=posixpath.normpath(posixpath.join(posixpath.dirname(rel),path))
             if local=='..' or local.startswith(('../','/')):continue
-            out.append((i,target,local))
+            out.append((i,line.find(']',start+1)+2,target,local))
     return out
 
 class Lookup:
@@ -878,20 +899,266 @@ def links_staged(root,scopes=None):
         if data is not None:rows+=broken(lookup,path,chosen[path],data.decode('utf-8','replace'))
     return 0,lookup.notes+rows+[f'{len(rows)} broken link(s)']
 
+# Self-healing of links ([Practices > LinkMaintenance]): the gate repairs a broken link in a staged file it may edit
+# when exactly one target is found, prints every repair and leaves the rest reported.
+REPAIR_FILES={p for n in ('TASKS.md','PLAN.md','INITIATIVES.md') for p in CONFIG_PLACES[n]}|{'_Axis/SNAPSHOTS.md'}
+REPAIR_FAMILIES=('Tasks','Followups','Reminders','Notes','Ideas')
+TRANSACTION_DIRS=('_Axis/Updates/','_Axis/Merges/','_Axis/Splits/','_Axis/Repairs/')
+NOT_TARGETS=('.git','Secrets','node_modules','_Trash','_Temp')
+RECORD_FILE=re.compile(r'('+IDENT.pattern+r')(?:\.md| - [^/]*\.md)')
+QUOTE_LINE=re.compile(r' {0,3}>')
+MAX_MOVE_LOOKUPS=20
+
+def protected(path,suffixes=('_U','_X')):
+    """True when a folder on path, or the last name without its extension, ends in one of suffixes ([Practices >
+    Protected]): Agents never edit a _U or _X file, and never point a link into _X content."""
+    parts=path.split('/')
+    return any(n.endswith(suffixes) for n in parts[:-1]+[posixpath.splitext(parts[-1])[0]])
+
+def repair_hold(root,path,text):
+    """Why the gate never repairs links in this staged file, or '' when it may: an index or Plan file, an open Task,
+    Follow-Up or Reminder, a Note, an Idea or a Memo. Write-once records, archived files, the Guidance, the Project
+    file and coordination history are never repaired."""
+    if protected(path):return 'protected (_U or _X)'
+    if archive_rests(root,path):return 'in an archive folder'
+    parts=path.split('/')
+    if 'Archive' in parts[1:]:return 'in an older archive folder'
+    if rule(root,path):return 'write-once'
+    if path in REPAIR_FILES:return ''
+    if len(parts)==3 and parts[0]=='_Axis' and parts[1] in REPAIR_FAMILIES and NAME.fullmatch(parts[2]):
+        if parts[1]=='Tasks' and (field(text,'status') or '').casefold() in ('completed','cancelled'):return 'write-once once committed'
+        if parts[1] in ('Followups','Reminders') and (field(text,'outcome') or 'N/A') not in ('N/A',''):return 'write-once once committed'
+        return ''
+    if parts[0]=='_Memos' and len(parts)>=2:return ''
+    return 'not a file the gate repairs'
+
+def _older_layout(local):
+    """Where a path written for the older archive layout now is: without its Archive/ folder, or
+    _Axis/Archive/{Family}/rest in its family's folder. Record folders and _Memos/ only."""
+    parts=local.split('/');out=[]
+    if len(parts)>=4 and parts[:2]==['_Axis','Archive'] and parts[2] in FAMILIES+('Memos',):
+        out.append(('_Memos' if parts[2]=='Memos' else '_Axis/'+parts[2])+'/'+'/'.join(parts[3:]))
+    if parts[0]=='_Memos' or len(parts)>=3 and parts[0]=='_Axis' and parts[1] in FAMILIES:
+        out+=['/'.join(parts[:i]+parts[i+1:]) for i,part in enumerate(parts) if part=='Archive' and i>0]
+    return [c for c in dict.fromkeys(out) if c and c!=local]
+
+def _same_record(old,new):
+    """A record moves only to a file with its identifier; any other file may move to any name."""
+    a=RECORD_FILE.fullmatch(old.rsplit('/',1)[-1]);b=RECORD_FILE.fullmatch(new.rsplit('/',1)[-1])
+    return a is None or (b is not None and a[1]==b[1])
+
+class Finder:
+    """Possible new places of a link's target: the older archive layout, a record by its identifier in the record folders
+    and _Memos/ of the project and the archive folder, and a move Git recorded (staged or committed). A place counts
+    only when the lookup finds it now."""
+    def __init__(self,root,lookup):
+        self.root=root;self.lookup=lookup;self.ids=None;self.staged_moves=None;self.lookups=0;self.notes=[]
+    def usable(self,rel):
+        """rel is where a file or folder is now, in the project or the archive folder, outside Trash, Temp and Secrets."""
+        return (bool(rel) and rel not in ('.','..') and not rel.startswith(('../','/')) and not any(p in NOT_TARGETS for p in rel.split('/')) and not protected(rel,('_X',))
+                and any(os.path.lexists(base/rel) for base in self.lookup.bases))
+    def _index(self):
+        if self.ids is None:
+            self.ids={}
+            for base in self.lookup.bases:
+                for top in ['_Axis/'+f for f in FAMILIES]+['_Memos']:
+                    for folder,dirs,files in os.walk(base/top):
+                        dirs[:]=sorted(d for d in dirs if d not in NOT_TARGETS and not d.startswith('.') and not d.endswith('_X'))
+                        for name in files:
+                            m=RECORD_FILE.fullmatch(name)
+                            if m:self.ids.setdefault(m[1],set()).add((Path(folder)/name).relative_to(base).as_posix())
+        return self.ids
+    def _moves(self,path):
+        """Where Git says path went: a staged rename, else the rename in the commit that removed it, each at 90 percent
+        similarity or more and, for a record, to a file with the same identifier; followed a few steps."""
+        if self.staged_moves is None:
+            self.staged_moves={}
+            raw=git(self.root,'-c','core.quotePath=false','diff','--cached','-M90%','--name-status','-z') or b''
+            items=raw.decode('utf-8','surrogateescape').split('\0');i=0
+            while i<len(items)-1:
+                status=items[i]
+                if status.startswith('R') and i+2<len(items):self.staged_moves.setdefault(items[i+1],set()).add(items[i+2]);i+=3
+                else:i+=2
+        out=set();seen={path};todo=[path]
+        while todo and len(seen)<8:
+            here=todo.pop();nxt=set(self.staged_moves.get(here,()))
+            if not nxt and self.lookups<MAX_MOVE_LOOKUPS:
+                self.lookups+=1
+                commit=(git(self.root,'--literal-pathspecs','log','-1','--format=%H','--diff-filter=D','--',here) or b'').decode().strip()
+                if re.fullmatch('[0-9a-f]{40,64}',commit):
+                    raw=git(self.root,'-c','core.quotePath=false','diff-tree','-r','-M90%','--no-commit-id','--name-status','-z',commit) or b''
+                    items=raw.decode('utf-8','surrogateescape').split('\0');i=0
+                    while i<len(items)-1:
+                        if items[i].startswith('R') and i+2<len(items):
+                            if items[i+1]==here:nxt.add(items[i+2])
+                            i+=3
+                        else:i+=2
+            elif not nxt and len(self.notes)==0:self.notes.append('NOTE: Git move history read for the first '+str(MAX_MOVE_LOOKUPS)+' missing targets only')
+            for new in nxt:
+                if new in seen or not _same_record(here,new):continue
+                seen.add(new)
+                if self.usable(new):out.add(new)
+                else:todo.append(new)
+        return out
+    def places(self,local):
+        found={c for c in _older_layout(local) if self.usable(c)}
+        m=RECORD_FILE.fullmatch(local.rsplit('/',1)[-1])
+        if m:found|={c for c in self._index().get(m[1],()) if self.usable(c)}
+        found|=self._moves(local)
+        return sorted(found)
+
+def _encode(path):
+    """A path written as a Markdown link destination: spaces, brackets, parentheses, %, # and ? percent-encoded."""
+    return ''.join(quote(ch,safe='') if ch in ' ()<>[]%#?\\' or ch.isspace() or ord(ch)<32 else ch for ch in path)
+
+def new_destination(rel,target,old):
+    """old with its path replaced by target, relative to rel's folder; its <...>, #anchor, ?query and trailing / kept."""
+    inner=old[1:-1] if old.startswith('<') and old.endswith('>') else old
+    cut=min([i for i in (inner.find('#'),inner.find('?')) if i>=0],default=len(inner))
+    path=posixpath.relpath(target,posixpath.dirname(rel) or '.')
+    if inner[:cut].endswith('/') and not path.endswith('/'):path+='/'
+    new=_encode(path)+inner[cut:]
+    return '<'+new+'>' if inner is not old else new
+
+def _permissions(root):
+    """The Permissions Setting's value, '' when absent, None when the Settings cannot be read as one file."""
+    try:
+        f=project_file(root,'SETTINGS.md');text=f.read_text(encoding='utf-8',errors='replace') if f.is_file() else ''
+    except (OSError,ValueError):return None
+    sections=re.findall(r'^### Permissions[ \t]*\n(.*?)(?=^### |^## |\Z)',text,re.M|re.S)
+    values=re.findall(r'^\*\*Value:\*\*[ \t]*([^\n]*)$',sections[0],re.M) if len(sections)==1 else []
+    return values[0].strip().strip('`').strip() if len(values)==1 else ''
+
+def _staged_entry(root,path):
+    """(mode, blob) of path's stage-0 index entry, or None."""
+    raw=(git(root,'--literal-pathspecs','ls-files','-s','-z','--',path) or b'').decode('utf-8','surrogateescape').split('\0')[0]
+    m=re.fullmatch(r'(\d{6}) ([0-9a-f]{40,64}) 0\t(.*)',raw,re.S)
+    return (m[1],m[2]) if m and m[3]==path else None
+
+def _write(f,data):
+    """Replace f's bytes atomically, keeping its mode."""
+    mode=f.stat().st_mode&0o7777;fd,tmp=tempfile.mkstemp(dir=f.parent,prefix='.'+f.name[:40]+'.',suffix='.axis-link')
+    try:
+        with os.fdopen(fd,'wb') as h:h.write(data)
+        os.chmod(tmp,mode);os.replace(tmp,f)
+    except BaseException:
+        try:os.unlink(tmp)
+        except OSError:pass
+        raise
+
+def _restore(root,path,data,entry):
+    """Put back a file's bytes and its exact index entry."""
+    try:_write(root/path,data)
+    except OSError:pass
+    git(root,'update-index','--cacheinfo',entry[0]+','+entry[1]+','+path)
+
+def _repair_file(root,path,data,text,plan,lookup):
+    """Apply one file's planned repairs: the destinations alone change; the file is staged again and read back. True
+    when done; otherwise the file and its index entry are as they were."""
+    rows=text.splitlines(keepends=True)
+    for i,col,old,new,_ in sorted(plan,key=lambda x:(x[0],-x[1])):
+        row=rows[i-1]
+        if row[col:col+len(old)]!=old:return False
+        rows[i-1]=row[:col]+new+row[col+len(old):]
+    fixed=''.join(rows).encode('utf-8')
+    again={(i,t):l for i,_,t,l in link_sites(path,fixed.decode('utf-8'))}
+    if not all(again.get((i,new))==posixpath.normpath(place) and lookup.exists(place) for i,_,_,new,place in plan):return False
+    f=root/path;entry=_staged_entry(root,path)
+    try:
+        if entry is None or f.is_symlink() or not f.is_file() or f.read_bytes()!=data:return False
+    except OSError:return False
+    try:
+        _write(f,fixed)
+        if git(root,'--literal-pathspecs','add','--',path) is not None and git(root,'show',':'+path)==fixed:return entry
+    except OSError:pass
+    _restore(root,path,data,entry);return False
+
+def repair_staged(root,scopes=None,tracked=False):
+    """Repair broken links in the staged Markdown files in scope that the gate may edit (repair_hold), when exactly one
+    target is found and the working file equals its staged bytes. With tracked=True (repair-links --all, for ^fix repair)
+    the same applies to every tracked Markdown file in scope, staged or not; a file whose working copy differs from its
+    staged bytes is still left as it is. Returns (count, lines, undo): REPAIRED-LINK
+    {path}:{line}: {old} -> {new} for each repair, NOT-REPAIRED {path}:{line}: {target}: {why} where a target was found
+    but not used, and NOTE lines; undo puts every repaired file back. A link inside a block quote is quoted text and
+    stays as written. Never refuses."""
+    _fresh(root)
+    if not exact_repo(root):return 0,[],[]
+    raw=git(root,'-c','core.quotePath=false','diff','--cached','--no-renames','--name-only','-z')
+    if raw is None:return 0,[],[]
+    staged=[p for p in raw.decode('utf-8','surrogateescape').split('\0') if p]
+    if any(p.startswith(TRANSACTION_DIRS) for p in staged):return 0,['NOTE: links not repaired: this commit carries update, merge, split or repair evidence'],[]
+    added=git(root,'-c','core.quotePath=false','diff','--cached','--no-renames','--name-only','-z','--diff-filter=A','--','_Axis/Logs') or b''
+    logs=[p for p in added.decode('utf-8','surrogateescape').split('\0') if p]
+    if any(d is not None and d.startswith(b'Reference move\n') and b'```axis-record-receipt' in d for d in staged_blobs(root,logs).values()):
+        return 0,['NOTE: links not repaired: this commit carries a move receipt; the move decides its links'],[]
+    if os.environ.get('GIT_INDEX_FILE'):return 0,['NOTE: links not repaired: an alternate Git index is in use'],[]
+    raw=(git(root,'-c','core.quotePath=false','ls-files','-z') if tracked else
+         git(root,'-c','core.quotePath=false','diff','--cached','--no-renames','--name-only','-z','--diff-filter=AM'))
+    scopes=scopes or SCOPE
+    chosen=[p for p in (raw or b'').decode('utf-8','surrogateescape').split('\0') if p and in_scope(p,scopes) and not any(part in SKIP_DIRS for part in p.split('/'))]
+    permissions=_permissions(root)
+    held='' if permissions is not None and permissions.casefold()!='restricted' else ('Permissions is Restricted: confirm with User' if permissions else 'the Settings cannot be read: confirm with User')
+    lookup=Lookup(root);finder=Finder(root,lookup);lines=[];undo=[];count=0
+    for path,data in staged_blobs(root,sorted(chosen)).items():
+        try:count+=_repair_one(root,path,data,lookup,finder,held,lines,undo)
+        except Exception as error:lines.append(f'NOTE: links in {path} not repaired: {type(error).__name__} while repairing')
+    return count,lookup.notes+finder.notes+lines,undo
+
+def _repair_one(root,path,data,lookup,finder,held,lines,undo):
+    """repair_staged for one staged file: appends its lines and undo entry; returns how many links it repaired."""
+    if data is None:return 0
+    try:text=data.decode('utf-8')
+    except UnicodeDecodeError:return 0
+    if repair_hold(root,path,text):return 0
+    rows=text.splitlines();plan=[]
+    for i,col,target,local in link_sites(path,text):
+        if lookup.exists(local):continue
+        places=finder.places(local)
+        if not places:continue
+        if QUOTE_LINE.match(rows[i-1]):lines.append(f'NOT-REPAIRED {path}:{i}: {target}: quoted text stays as written')
+        elif len(places)>1:lines.append(f'NOT-REPAIRED {path}:{i}: {target}: {len(places)} possible targets: '+', '.join(places[:5]))
+        else:plan.append((i,col,target,new_destination(path,places[0],target),places[0]))
+    if not plan:return 0
+    done=False if held else _repair_file(root,path,data,text,plan,lookup)
+    if done:
+        undo.append((path,data,done))
+        lines+=[f'REPAIRED-LINK {path}:{i}: {old} -> {new}' for i,_,old,new,_ in plan];return len(plan)
+    why=held or 'not repaired: the working file differs from its staged bytes, or the repair could not be verified; the file is as it was'
+    lines+=[f'NOT-REPAIRED {path}:{i}: {old}: {why}' for i,_,old,_,_ in plan];return 0
+
+def undo_repairs(root,undo):
+    for path,data,entry in undo:_restore(root,path,data,entry)
+
 def gate(root,session=None):
     """names and write-once (either refuses) and links --staged (a count only); a check that cannot run sends the
-    caller to the manual steps. Writes nothing."""
+    caller to the manual steps. When names and write-once pass, it first repairs the broken links it can (repair_staged)
+    and undoes those repairs if either check would then fail; it writes nothing else."""
     out=[];codes={}
     for name,run in (('names',lambda:names(root,None)),('write-once',lambda:write_once(root))):
         try:code,lines=run()
         except Exception as error:code,lines=2,['UNAVAILABLE: '+type(error).__name__+' while checking']
         codes[name]=code;out+=[name+': '+line for line in lines]
+    if not any(codes.values()):
+        try:
+            count,lines,undo=repair_staged(root)
+            if undo:
+                _fresh(root);again=[]
+                for n,run in (('names',lambda:names(root,None)),('write-once',lambda:write_once(root))):
+                    try:
+                        if run()[0]!=0:again.append(n)
+                    except Exception:again.append(n)
+                if again:
+                    undo_repairs(root,undo);count=0
+                    lines=[x for x in lines if not x.startswith('REPAIRED-LINK ')]+['NOTE: link repairs undone: '+', '.join(again)+' did not pass after them']
+            out+=['links: '+x for x in lines]
+            if count:out.append(f'links: {count} link(s) repaired in staged files')
+        except Exception as error:out.append('links: not repaired: '+type(error).__name__+' while repairing')
     try:
         code,lines=links_staged(root)
         if code:out.append('links: not counted: '+(lines[-1] if lines else 'cannot run'))
         else:
             notes=[x for x in lines[:-1] if not x.startswith('BROKEN-LINK ')];rows=[x for x in lines[:-1] if x.startswith('BROKEN-LINK ')]
-            out+=['links: '+x for x in notes+rows[:LIMIT]]+([f'links: ... {len(rows)-LIMIT} more'] if len(rows)>LIMIT else [])
+            out+=['links: '+x for x in notes+rows[:LIMIT] if 'links: '+x not in out]+([f'links: ... {len(rows)-LIMIT} more'] if len(rows)>LIMIT else [])
             out.append(f'links: {len(rows)} broken link(s) in staged files')
     except Exception as error:out.append('links: not counted: '+type(error).__name__+' while checking')
     refused=[n for n,c in codes.items() if c==1];unavailable=[n for n,c in codes.items() if c==2]
@@ -903,6 +1170,7 @@ def main():
     p=argparse.ArgumentParser(description='Axis pre-commit record checks');p.add_argument('--root',default='.')
     sub=p.add_subparsers(dest='check',required=True);n=sub.add_parser('names');n.add_argument('--since');sub.add_parser('write-once')
     k=sub.add_parser('links');k.add_argument('--scope',action='append');k.add_argument('--staged',action='store_true')
+    r=sub.add_parser('repair-links');r.add_argument('--scope',action='append');r.add_argument('--all',action='store_true')
     g=sub.add_parser('gate');g.add_argument('--session')
     a=p.parse_args();root=Path(os.path.abspath(a.root))
     if a.check=='names' and a.since is not None and not re.fullmatch(r'\d{4}(?:\.\d{2}){5}\.\d{3}Z',a.since):
@@ -912,6 +1180,9 @@ def main():
         print('GATE UNAVAILABLE: --session is not a Session ID');return 2
     try:
         if a.check=='gate':code,lines=gate(root,a.session)
+        elif a.check=='repair-links':
+            count,lines,_=repair_staged(root,a.scope,a.all);code,rest=links(root,a.scope) if a.all else links_staged(root,a.scope)
+            lines=lines+[x for x in rest[:-1] if x not in lines]+([f'{count} link(s) repaired'] if count else [])+rest[-1:]
         elif a.check=='links':code,lines=links_staged(root,a.scope) if a.staged else links(root,a.scope)
         elif a.check=='names':code,lines=names(root,a.since)
         else:code,lines=write_once(root)

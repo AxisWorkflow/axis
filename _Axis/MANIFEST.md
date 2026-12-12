@@ -11,7 +11,7 @@
 - **`_Inbox/`** - Drop folder for new material; Main Agent files each item into its home.
 - **`_Memos/`** - Memos to User: decisions, next steps, findings and Reviews; finished ones move to the archive folder.
 - **`_Temp/`** - Scratch space for regenerable files and protected recovery. Preserve active recovery, including verified context-hook preimages in `_Temp/Context/hook-rollback/`, until its operation and any rollback are verified. `_Temp/Monitor/` holds one cursor file per monitoring spawner and is safe to delete.
-- **`_Trash/`** - Deletion staging - each item is kept at least 2 days, then an automatic sweep deletes it.
+- **`_Trash/`** - Deletion staging - each item is kept through the end of the UTC day after the move, then an automatic sweep deletes it.
 - **`_Wiki/`** - Knowledge base for project.
 
 ### Files
@@ -94,11 +94,11 @@
 
 ### Optional project files
 
-- Archive folder (`_Archive/`) - the default [Settings > Archive Location]: finished records at the same path as in the project, created on first use and tracked like any folder unless the project keeps archives out of Git ([Practices > Archiving]). An archive folder outside the project is never in Git.
+- Archive folder (_Archive at the project root) - the default [Settings > Archive Location]: finished records at the same path as in the project, created on first use and tracked like any folder unless the project keeps archives out of Git ([Practices > Archiving]). An archive folder outside the project is never in Git.
 - `_Axis/AxelFilings/{digest}.json` stores a private filing and its source details. Main creates this folder on the first filing. Preserve across update and transfer.
 - `_Axis/Flags/axel-revoked-{digest}` records a project-wide owner revocation across enrolled channels. It is durable project authority and travels with the project.
 
-- Axel service instructions (`_Instructions/ASSISTANT.md`) are project-owned and created during setup.
+- Axel service instructions (`ASSISTANT.md` in `_Instructions/`) - optional and project-owned; `^axel` creates them from `_Axis/Resources/Template-Assistant.md` only if absent, and no release ships them.
 
 - `_Axis/Splits/` - created on demand for approved split provenance and recovery; never template history.
 - `_Axis/Repairs/` - optional durable originals for audited cosmetic repairs; created on demand, never release history.
@@ -283,7 +283,8 @@
 - `_Axis/Resources/project-health.py` - optional read-only measure of a project's weight and upkeep for `^fix` and `^audit`; the same measures can be taken by hand.
 - `_Axis/Resources/startup-survey.py` - optional one-call startup survey; the numbered Start-Session steps remain available.
 - `_Axis/Resources/boot.py` - one-command Main startup used by the entry files.
-- `_Axis/Resources/host-effort.py` - read-only host-side effort source used by `boot.py`: the reasoning effort that Codex's configuration files or its visible command line set for this session; an observed effort below medium refuses the start as a reported one does; a missing or unreadable source changes nothing.
+- `_Axis/Resources/host-effort.py` - read-only effort source used by `boot.py`: reads the effort table `Effort-Scale.md`, the reasoning effort that Codex's configuration files or its visible command line set for this session, and the effort Claude Code gives its commands (`CLAUDE_EFFORT`); an observed effort below the floor refuses the start as a reported one does; a missing or unreadable source changes nothing.
+- `_Axis/Resources/Effort-Scale.md` - the effort table: the Axis effort scale, the floor below which a role that writes does not run, and the Axis level of each value hosts use, with its source; `host-effort.py` reads it for `boot.py`.
 - `_Axis/Resources/turn.py` - per-turn lease check and renewal used by the entry files; it also lists what a session's seats need (`Handle before answering:`).
 - `_Axis/Resources/host-context.py` - Optional compaction hook command (`^install context hooks`): marks a compaction, gives a resumed or compacted session its Session ID, role and role guidance, a Codex compaction the startup core, and each Claude Code prompt the per-turn command; `bind`, `whoami`, `install`, `uninstall` and read-only `audit`. Plugin replacement/removal accepts only exact known bytes at listed paths and retains verified rollback bytes.
 - `_Axis/Resources/Host-Channels.md` - dated register of each host's persistent channel, compaction event, hook injection and trust model, and the `^install context hooks` route it allows; read by that route, never at startup.
@@ -381,6 +382,7 @@
 - `_Axis/Resources/Template-Mindset.md`
 - `_Axis/Resources/Template-Profiles.md`
 - `_Axis/Resources/split-history.py`
+- `_Axis/Resources/nested-exclude.py` - writes `claudeMdExcludes` for enclosing Axis projects into a Subproject's `.claude/settings.local.json` on Claude Code.
 - `_Axis/Resources/axis-dashboard-meridian.png` - README illustration of the default Dashboard, shown on a fictional demo project.
 - `_Axis/Roles/Main.md`, `_Axis/Roles/Auxiliary.md`, `_Axis/Roles/Subagent.md` - session role rows.
 - `_Axis/Roles/Assistant.md`, `_Axis/Roles/Observer.md` - declared session role rows with their guidance; `Assistant.md` holds both Assistant profiles, private and shared channel.

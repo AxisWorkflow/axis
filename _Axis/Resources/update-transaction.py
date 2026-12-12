@@ -236,7 +236,10 @@ def identity(p):
 # The standing list of absent Manifest paths (owner's approval, 7 December 2026): a literal path the Manifest of a
 # release names but the release does not ship passes only when this list names it and its accepted sentence still
 # stands word for word in that Manifest. Any other absent path stops the update preparation, as before.
-MANIFEST_LITERAL=r'(?:_Axis|_Inbox|_Memos|_Temp|_Trash|_Wiki)/[A-Za-z0-9_./-]+|AGENTS\.md|CLAUDE\.md|GEMINI\.md'
+# MANIFEST_LITERAL is the exact path set `^update` item 7 names. A list entry stays inside the set of 3.34, the first
+# release with the list, whose engine refuses any other entry; an absent `_Instructions/` path is worded as no path.
+MANIFEST_LITERAL=r'(?:_Axis|_Inbox|_Instructions|_Memos|_Temp|_Trash|_Wiki)/[A-Za-z0-9_./-]+|AGENTS\.md|CLAUDE\.md|GEMINI\.md'
+ABSENT_LISTABLE=r'(?:_Axis|_Inbox|_Memos|_Temp|_Trash|_Wiki)/[A-Za-z0-9_./-]+|AGENTS\.md|CLAUDE\.md|GEMINI\.md'
 ABSENT_LIST='_Axis/Resources/manifest-absent.json'
 def manifest_presence(tree):
     """Read-only check of a release tree: every literal path in its `_Axis/MANIFEST.md` exists, or is on the tree's
@@ -274,10 +277,10 @@ def manifest_presence(tree):
     listed={};raw=load(ABSENT_LIST)
     if raw is not None:
         doc=parse(raw)
-        require(isinstance(doc,dict) and doc.get('schema')==1 and isinstance(doc.get('absent'),list),'invalid list of absent Manifest paths')
+        require(isinstance(doc,dict) and type(doc.get('schema')) is int and doc['schema']==1 and isinstance(doc.get('absent'),list),'invalid list of absent Manifest paths')
         for v in doc['absent']:
             require(isinstance(v,dict) and set(v)=={'path','sentence'} and isinstance(v['path'],str) and isinstance(v['sentence'],str),'invalid entry in the list of absent Manifest paths')
-            require(re.fullmatch(MANIFEST_LITERAL,v['path']) and '{' not in v['path'],'invalid path in the list of absent Manifest paths: '+repr(v['path']))
+            require(re.fullmatch(ABSENT_LISTABLE,v['path']) and '{' not in v['path'] and not any(x in ('','.','..') for x in (v['path'][:-1] if v['path'].endswith('/') else v['path']).split('/')),'invalid path in the list of absent Manifest paths: '+repr(v['path']))
             require('`'+v['path']+'`' in v['sentence'],'the accepted sentence does not name its path: '+v['path'])
             require(re.search('[A-Za-z0-9]',v['sentence'].replace('`'+v['path']+'`','')),'the accepted sentence holds nothing beyond its path: '+v['path'])
             require(v['path'] not in listed,'path listed twice in the list of absent Manifest paths: '+v['path']);listed[v['path']]=v['sentence']

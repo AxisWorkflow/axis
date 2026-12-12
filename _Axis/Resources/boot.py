@@ -442,6 +442,43 @@ def sync_directives():
     if dst.read_text()!=new:raise OSError('directive sync readback')
     return [n for n,_ in add]
 
+# Earlier shipped texts of default Directives (3.35): SHA-256 of each earlier section as sections() cuts it, by lower-case
+# name. A release that changes a default Directive adds the hash of the text it replaces here; refresh_directives() then
+# replaces a project's Directive that still equals one of them. Keep every earlier hash: an old project may skip releases.
+PRIOR_DIRECTIVES={
+ 'fault tolerance':('02ec8b4191a259f90d87dcde3b61bac0dd92a0016e3ba364bea3362af511c09f',),
+ 'maintain valid links':('31b50b3174a2f0d28f48ccc2c39cb2f19cb598748988a023bd6392596cc57c6c','5cfcb2dc5a0c3e731b6f131a16c35955e170dadc585f82a81ee3177602ebb5e0'),
+}
+
+def refresh_directives():
+    # Self-healing for default Directives (3.35, owner decision 2026-12-11): a project Directive that is byte for byte an
+    # earlier shipped default (PRIOR_DIRECTIVES) is replaced in place by the current default. A Directive the project
+    # changed is never touched; it comes back in the second list (the caller reports it once). The caller runs this only at
+    # the start that adopts an update. Missing Directives (sync_directives appends them), project-only Directives and Directives under
+    # <!-- axis:omit-directive: {name} --> are not touched here.
+    import hashlib
+    src=R/'Default-Directives.md';dst=root/'_Instructions/DIRECTIVES.md'
+    if not src.is_file() or not dst.is_file() or src.is_symlink() or dst.is_symlink():return [],[]
+    cur={}
+    for part in re.split(r'(?m)^(?=## )',src.read_text()):
+        if part.startswith('## '):cur.setdefault(part.splitlines()[0][3:].strip().casefold(),(part.splitlines()[0][3:].strip(),part.rstrip('\n')+'\n'))
+    have=dst.read_bytes().decode('utf-8')  # line endings as stored: a CRLF section never equals a listed default
+    omitted={m.strip().casefold() for m in re.findall(r'<!-- axis:omit-directive: (.+?) -->',have)}
+    out=[];replaced=[];edited=[]
+    for part in re.split(r'(?m)^(?=## )',have):
+        key=part.splitlines()[0][3:].strip().casefold() if part.startswith('## ') else None
+        if key in cur and key in PRIOR_DIRECTIVES and key not in omitted:
+            body=part.rstrip('\n')+'\n';tail=part[len(part.rstrip('\n')):]
+            if body!=cur[key][1]:
+                if hashlib.sha256(body.encode()).hexdigest() in PRIOR_DIRECTIVES[key]:
+                    out.append(cur[key][1].rstrip('\n')+(tail or '\n'));replaced.append(cur[key][0]);continue
+                edited.append(cur[key][0])
+        out.append(part)
+    if replaced:
+        new=''.join(out);tmp=dst.with_name('.DIRECTIVES.md.axis-refresh');tmp.write_bytes(new.encode('utf-8'));replace_shared(tmp,dst)
+        if dst.read_bytes()!=new.encode('utf-8'):raise OSError('directive refresh readback')
+    return replaced,edited
+
 def archive_module():
     """The shared lookup (archive.py), or None when it cannot load: the caller then uses the project alone."""
     try:
@@ -1005,7 +1042,8 @@ def config_receipt(root,session,source,target):
     body='Reference move\n\nby: Main Agent\nsession: '+session+'\n\n```axis-record-receipt\n'+json.dumps(value,sort_keys=True,indent=2)+'\n```\n'
     if len(body.encode())>8192:raise ConfigMove(f'the move receipt for `{source}` exceeds 8 KiB')
     try:
-        r=subprocess.run([sys.executable,'-B',str(root/'_Axis/Resources/startup-state.py'),'--root',str(root),'record','--session',session,'--family','Logs'],
+        r=subprocess.run([sys.executable,'-B',str(root/'_Axis/Resources/startup-state.py'),'--root',str(root),'record','--session',session,
+                          '--key-file','_Axis/Secrets/session-keys/'+session+'.key','--family','Logs'],
                          input=body.encode(),capture_output=True,cwd=str(root))
         out=json.loads((r.stdout.decode('utf-8','replace').strip().splitlines() or ['{}'])[-1])
     except (OSError,ValueError) as e:r,out=None,{'code':type(e).__name__}
@@ -1345,17 +1383,46 @@ sys.dont_write_bytecode = True
 spec = importlib.util.spec_from_file_location('axis_admission', Path(__file__).with_name('startup-state.py'))
 gate = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gate)
-o.effort = gate.deciding_effort(o.effort_reports)
-
-
-def host_effort():
-    """The effort the host's own settings give this session (host-effort.py), or None. A missing, failing or
-    unreadable source is None and changes nothing."""
+def effort_scale():
+    """host-effort.py, which reads the effort table Effort-Scale.md, or None when it is missing or fails to load."""
     try:
         spec = importlib.util.spec_from_file_location('axis_host_effort', Path(__file__).with_name('host-effort.py'))
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        seen = module.observe(harness=o.harness)
+        return module
+    except Exception:
+        return None
+
+
+scale = effort_scale()
+
+
+def scaled(value):
+    """A report the 3.34 names already place keeps its spelling; any other becomes the Axis level the effort table
+    gives it (a host-specific name such as `X-High` or `ultra`), or stays as reported and unknown (a bare number)."""
+    if scale is None or getattr(gate, 'fixed_effort_class', gate.effort_class)(value) != 'unknown':
+        return value
+    try:
+        return scale.axis_level(value) or value
+    except Exception:
+        return value
+
+
+if o.effort_reports:
+    o.effort_reports = [scaled(value) for value in o.effort_reports]
+o.effort = scaled(gate.deciding_effort(o.effort_reports))
+if scale is not None and gate.effort_class(o.effort) == 'unknown':
+    try:
+        o.effort = scale.model_level(o.model) or o.effort  # `Gemini 4 Neon (High)` states its level
+    except Exception:
+        pass
+
+
+def host_effort():
+    """The effort the host gives this session (host-effort.py), or None. A missing, failing or unreadable source is
+    None and changes nothing."""
+    try:
+        seen = scale.observe(harness=o.harness)
         return seen if isinstance(seen, dict) and isinstance(seen.get('effort'), str) else None
     except Exception:
         return None
@@ -1363,17 +1430,25 @@ def host_effort():
 
 # The lower of the reported and the host-observed effort decides; an unknown counts between low and medium, as
 # between two reports. Only an observed effort below medium can be lower, so the source can refuse, never admit.
-# The observed effort feeds the admission floor only; o.effort stays the reported one for every banner and record.
-floor_effort, effort_source = o.effort, None
+# The observed effort feeds the admission floor only; o.effort stays the reported one for every banner and record,
+# except that the effort Claude Code itself gives commands stands in for an unknown report.
+floor_effort, effort_source, effort_host = o.effort, None, None
 if gate.effort_class(o.effort) != 'below':
     observed = host_effort()
-    if observed and gate.effort_class(observed['effort']) == 'below':
-        floor_effort, effort_source = observed['effort'], observed.get('source') or 'the host settings'
+    level = scaled(observed['effort']) if observed else None
+    if observed and gate.effort_class(level) == 'below':
+        floor_effort, effort_source = level, observed.get('source') or 'the host settings'
+        effort_host = observed.get('host')
+    elif (observed and observed.get('host') == 'claude-code' and gate.effort_class(o.effort) == 'unknown'
+          and gate.effort_class(level) == 'eligible'):
+        o.effort = floor_effort = level
 
 
 def refused(receipt):
     message = receipt['message']
-    if effort_source:
+    if effort_source and effort_host == 'claude-code':
+        message += f' (Claude Code runs this session at {floor_effort} effort.)'
+    elif effort_source:
         message += f' (Codex is set to {floor_effort} effort in {effort_source}.)'
     print(json.dumps({'axis_boot': 'REFUSED', 'written': False}))
     print('REFUSED: ' + message)
@@ -1582,7 +1657,7 @@ try:
      notices.append(f"Axis was updated from {adopted['from']} to {adopted['to']} and the update is now adopted.")
      if adopted['unrelated_changes']:notices.append('Project files changed after the update was applied (reported, not blocking): '+', '.join(adopted['unrelated_changes'][:5]))
      h=adopted.get('harmonization')
-     if h:notices.append(f"Adoption scan: {h.get('repairs',0)} repairs; {len(h.get('residual',[]))} unresolved findings retained. Report: _Axis/Updates/{adopted['transaction']}/harmonization.json")
+     if h:notices.append(f"Adoption scan: {h.get('repairs',0)} repairs; {len(h.get('residual',[]))} folders and files left as they are. Report: _Axis/Updates/{adopted['transaction']}/harmonization.json")
  if config:
      # With an adopted update the move enters the adoption checkpoint; without one the step asks for its own.
      notices.append(config[0]);later.append(config[1])
@@ -1652,10 +1727,16 @@ try:
      if f.get('notice'):notices.append(f['notice'])
      elif f.get('status') not in ('disabled','already-checked','no-upstream','equal','local-ahead','fast-forwarded'):notices.append('Remote freshness is unverified; Axis remains usable locally.')
      if f.get('status')=='fast-forwarded':
-         if f.get('workflow_changed'):pending.append("incoming commits changed Axis's own files: tell the user in one line and ask them to start a fresh conversation; do not continue this one (_Axis/Practices/GIT.md > Incoming Change Validation)")
+         if f.get('workflow_changed'):pending.append("incoming commits changed Axis's own files: tell the user in one line, run ^shutdown (it ends this session and removes its record), and ask them to start a fresh conversation (_Axis/Practices/GIT.md > Incoming Change Validation)")
          else:
              if (root/'_Axis/Secrets/.capsule.age').exists():later.append('receive the encrypted Secrets: _Axis/Practices/GIT.md > Receive automatically')
              later.append('quietly run _Axis/Practices/Portability.md > Always-On Resume Revalidation for the received commits')
+ # Only the start that adopts an update refreshes (Main's decision, 11 December 2026): a wording the User restores later is kept.
+ refreshed,kept_edited=refresh_directives() if adopted else ([],[])
+ if refreshed:
+     notices.append('Replaced '+('a default Directive' if len(refreshed)==1 else f'{len(refreshed)} default Directives')+' you had not changed with the wording of this Axis version: '+', '.join(refreshed)+'.')
+     later.append('record one Log Event "Default Directives refreshed" naming: '+', '.join(refreshed))
+ if kept_edited and adopted:notices.append('Kept your edited '+('Directive' if len(kept_edited)==1 else 'Directives')+' '+', '.join(kept_edited)+'; this Axis version ships newer default wording in _Axis/Resources/Default-Directives.md, to adopt or ignore.')
  added=sync_directives()
  if added:
      notices.append('Added '+('a new default Directive' if len(added)==1 else f'{len(added)} new default Directives')+' from this Axis version: '+', '.join(added)+'.')
@@ -1682,8 +1763,11 @@ try:
  cleared=c.get('cleared',0)+m.get('cleared',0)-(len(m['took_over'])-len(taken))
  if cleared:
   swept=f"Cleared {cleared} stale session record(s)"
-  if taken:
-   swept+=f"; took over from idle Main {mains(taken)} at your word; that session stops at its next turn"
+  asked=[row for row in taken if row.get('basis')!='blocked'];blocked=[row for row in taken if row.get('basis')=='blocked']
+  if asked:
+   swept+=f"; took over from idle Main {mains(asked)} at your word; that session stops at its next turn"
+  if blocked:
+   swept+=f"; took over from Main {mains(blocked)}, which was blocked (low effort, a held merge, or a session from before the installed update); that session stops at its next turn"
   cleanup.insert(0,swept+'.')
  notices[cleanup_index:cleanup_index]=cleanup
  # 3.17: bind the host session to this Axis Session ID for the optional compaction hooks; never inside Startup.claim (N9).
@@ -1717,7 +1801,7 @@ try:
  except Exception:pass  # Practices > Status > Daily brief; without status.py, Boot-Manual step 12 applies
  print('Before any answer other than the greeting or a requested exact reply: read _Axis/Resources/Load-Starting-Context.md (core rules), _Axis/Roles/Main.md, _Instructions/GUIDANCE.md, _Instructions/MINDSET.md, _Instructions/DIRECTIVES.md, _Instructions/PLAN.md, _Instructions/TASKS.md, the newest Snapshots and the bounded Notes index in READY'+('; and: '+'; '.join(later) if later else '')+'.')
  print(f'On every later turn, first run: python3 _Axis/Resources/turn.py --session {sid}')
- print('Reply frame, required on every reply that hands the turn back to the user, this one included (exceptions: _Axis/Rules/Speaking.md > Final response boundary): this reply opens with the SID_ line and the banner instead of the per-turn banner; every later reply starts with the per-turn banner, with nothing before it, not even a sentence; on WhatsApp, SMS and equivalent messaging channels open every message with the three lines instead (A X I S   W O R K F L O W, then your role, version and model, then the Project name, each at the left margin with nothing before it) followed by a blank line, without dividers; on terminals every reply ends with one blank line and the status line; on WhatsApp, SMS and equivalent discrete-message channels that already identify the turn, omit the status line; on terminals, progress notes get neither. The status line is "> {project} - READY:", "> {project} - READY: Working in background..." while background work you started still runs, or "> {project} - STOPPED:" when this session has ended or may not continue; turn.py hands you these lines filled in on every later turn. A later terminal reply looks like this (the fence only marks the example; never print the fence itself):')
+ print('Reply frame, required on every reply that hands the turn back to the user, this one included (exceptions: _Axis/Rules/Speaking.md > Final response boundary): this reply opens with the SID_ line and the banner instead of the per-turn banner; every later reply starts with the per-turn banner, with nothing before it, not even a sentence; on WhatsApp, SMS and equivalent messaging channels open every message with the three lines instead (A X I S   W O R K F L O W, then your role, version and model, then the Project name, each at the left margin with nothing before it) followed by a blank line, without dividers; on terminals every reply ends with one blank line and the status line; on WhatsApp, SMS and equivalent discrete-message channels that already identify the turn, omit the status line; on terminals, progress notes get neither. The status line is "> {project} - READY:", "> {project} - READY: Working in background..." while background work you started still runs, "> {project} - BLOCKED:" when this session is held until the owner chooses, or "> {project} - STOPPED:" only when it has ended and retired its Marker; turn.py hands you these lines filled in on every later turn. A later terminal reply looks like this (the fence only marks the example; never print the fence itself):')
  if o.interaction=='channel':
   print(f'Later messaging reply: the same three lines ({channel_lines("Main",name,"" if ver=="Unavailable" else ver).replace(chr(10),", then ")}), one blank line, then the answer with blank lines between paragraphs; no status line.')
  else:

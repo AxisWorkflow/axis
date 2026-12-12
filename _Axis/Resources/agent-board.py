@@ -128,6 +128,8 @@ SCAN=2000           # work-folder entries read per seat
 MAX_WORK=5
 WAITING=re.compile(r'^waiting until ('+ID+r')(?:\s|$)')
 REISSUED=re.compile(r'^re-issued as ('+ID+r')(?:\s|$)')
+EXTENDED=re.compile(r'^('+ID+r') until ('+ID+r')(?:\s|$)')  # the spawner's `STATUS [bound] {seat} until {time}` (agent-monitor.py --extend)
+INTERIM=re.compile(r'^interim\b',re.I)  # a DONE whose text starts with "interim" hands work back, it does not finish
 ENDED_STATES=('stopped','ended','finished')
 
 def epoch(value):
@@ -165,8 +167,10 @@ def tracking_files(root):
         out[path.stem]={'lines':own,'mtime':path.stat().st_mtime}
     return out,skipped
 
-def scan_work(root,value,now):
-    """Newest modification time under at most five `work:` paths, reading at most SCAN entries; never follows links."""
+def scan_work(root,value,now,held=()):
+    """Newest modification time under at most five `work:` paths, reading at most SCAN entries; never follows links. A change
+    under a path of `held` ((project path, since) pairs: the paths a live continuation seat holds) made after its `since`
+    is that seat's and is not counted."""
     notes=[];newest=None;where=None;count=0
     paths=[p.strip() for p in (value or '').split(',') if p.strip()]
     if len(paths)>MAX_WORK:notes.append('work: more than five paths, extra ignored');paths=paths[:MAX_WORK]
@@ -183,7 +187,10 @@ def scan_work(root,value,now):
             path,info=stack.pop();count+=1
             if count>SCAN:return None,None,False,notes+['activity not checked (over %d entries)'%SCAN]
             moment=min(info.st_mtime,now)
-            if newest is None or moment>newest:newest,where=moment,path
+            if held:
+                rel_path=path.relative_to(root).as_posix() if path.is_relative_to(root) else ''
+                if any((rel_path==h or rel_path.startswith(h+'/')) and moment>since for h,since in held):moment=None
+            if moment is not None and (newest is None or moment>newest):newest,where=moment,path
             if stat.S_ISDIR(info.st_mode):
                 try:
                     with os.scandir(path) as it:
@@ -222,12 +229,17 @@ class Context:
         self.tracking,skipped=tracking_files(self.root);self.skipped+=skipped
         mains=[(s['mtime'],sid) for sid,s in self.seats.items() if s['subject']=='Main: session' and sid not in self.kills]
         self.main=max(mains)[1] if mains else None
-        self.spawns={};self.returns={};self.spawn_tokens=[]
+        self.spawns={};self.returns={};self.spawn_tokens=[];self.extensions={}
         for session,data in self.tracking.items():
             for e in data['lines']:
-                if e['type']!='STATUS' or e['scope'] not in ('spawn','return'):continue
+                if e['type']!='STATUS' or e['scope'] not in ('spawn','return','bound'):continue
                 words=e['text'].split()
                 if not words:continue
+                if e['scope']=='bound':
+                    # A later line of the same writer replaces an earlier one; delegate() takes only the seat's spawner's.
+                    m=EXTENDED.match(' '.join(words))
+                    if m and epoch(m.group(2)) is not None:self.extensions.setdefault(m.group(1),{})[session]=(epoch(m.group(2)),m.group(2))
+                    continue
                 if e['scope']=='spawn':
                     self.spawn_tokens.append((session,words[0]))
                     if not re.fullmatch(ID,words[0]) or words[0] in self.spawns:continue
@@ -255,6 +267,18 @@ class Context:
         if sid in self.seats:return False
         kill=self.kills.get(sid)
         return kill is None or self.now-kill>ORPHAN_HOURS*3600
+
+    def heirs(self,sid):
+        """(work path, since) for each live seat that continues `sid` (its `continues:` line or the spawner's re-issue line):
+        its Marker present, no tombstone. Changes under those paths after the heir's Session ID time are the heir's."""
+        out=[];names={s for s,x in self.seats.items() if x['register'].get('continues')==sid}
+        if sid in self.retired:names.add(self.retired[sid][0])
+        for heir in sorted(names):
+            if heir not in self.seats or heir in self.kills or epoch(heir) is None:continue
+            for item in (self.seats[heir]['register'].get('work') or '').split(',')[:MAX_WORK]:
+                item=item.strip().rstrip('/')
+                if item and not Path(item).is_absolute() and '..' not in Path(item).parts:out.append((Path(item).as_posix(),epoch(heir)))
+        return out
 
     def spawner_role(self,sid):
         return self.seats[sid]['role'] if sid in self.seats else None
@@ -308,6 +332,8 @@ class Context:
                 if not declared:raise ValueError
             except ValueError:quiet=QUIET;evidence.append('quiet-minutes unreadable, default used')
         bound=epoch(reg.get('bound')) if reg.get('bound') else spawn.get('bound')
+        extended=self.extensions.get(sid,{}).get(spawner)
+        if extended:bound=extended[0];evidence.append('bound extended by its spawner to '+extended[1])
         forecast=epoch(reg.get('forecast-until')) if reg.get('forecast-until') else None
         spawned=spawn.get('epoch') or epoch(sid)
         retired=self.retired.get(sid)
@@ -333,10 +359,11 @@ class Context:
         if spawned is not None:signs.append((spawned,'spawn'))
         life=max(signs) if signs else (None,None)
         # Open INTENTs in file order: a DONE or STATUS stopped closes its scope.
-        intents={};has_intent=False;has_done=False;status=None
+        intents={};has_intent=False;has_done=False;status=None;interim=False
         for e in own:
             if e['type']=='INTENT':intents[e['scope']]=e;has_intent=True
-            elif e['type']=='DONE':intents.pop(e['scope'],None);has_done=True
+            elif e['type']=='DONE':intents.pop(e['scope'],None);has_done=True;interim=INTERIM.match(e['text']) is not None
+            elif e['type']=='STATUS' and e['scope']=='bound':continue  # its own seats' bounds, not its own status
             elif e['type']=='STATUS':
                 status=e
                 if e['text'].lower().startswith('stopped'):intents.pop(e['scope'],None)
@@ -357,9 +384,13 @@ class Context:
         if stop_at:
             state='stopped';stopped=min(stop_at)
             evidence.append('tombstone' if sid in self.kills else 'return line: stopped')
-            if checked and newest is not None and newest>stopped:flags.append('write-after-stop');evidence.append('write after stop: '+(where or '?'))
+            after,place=(newest,where) if checked else (None,None)
+            heirs=self.heirs(sid) if after is not None and after>stopped else []
+            if heirs:after,place,checked_again,_=scan_work(self.root,reg.get('work'),now,heirs);after=after if checked_again else None
+            if after is not None and after>stopped:flags.append('write-after-stop');evidence.append('write after stop: '+(place or '?'))
         elif ret:
             state='finished' if done else 'ended';evidence.append('return line: '+ret['kind']+('' if done else ', no DONE'))
+        elif done and interim:state='waiting';evidence.append('interim DONE on disk: it waits for its spawner, not finished')
         elif done:state='finishing';evidence.append('DONE on disk')
         elif reg.get('tracking','').lower()=='none':
             if seat is None:state='ended';evidence.append('no Marker, no return')
@@ -376,7 +407,7 @@ class Context:
         else:state='quiet'
         if state in ('quiet','silent') and self.last_pass is not None and now-self.last_pass>=GAP:
             evidence.append('%s held: monitor gap of %d min'%(state,max(0,int((now-self.last_pass)//60))));state='unknown'
-        if state not in ENDED_STATES+('finishing',):
+        if state not in ENDED_STATES+('finishing',) and not (done and interim):
             if forecast is not None and now>forecast:flags.append('overdue')
             if bound is not None and now>bound:flags.append('past-bound')
         team=reg.get('team') or None
@@ -425,7 +456,8 @@ class Context:
                 alerts.append({'kind':'undeliverable','time':a['time'],'from':a['session'],'to':a['to'],'text':'ASK to a seat that is '+target['state']})
                 continue
             asker=self.delegates.get(a['session'])
-            if asker and target and asker['team'] and target['team'] and asker['team']!=target['team']:
+            # A seat asking its own spawner, or a spawner asking its own seat, is no peer exchange (a child-Team member and its sponsor).
+            if asker and target and asker['team'] and target['team'] and asker['team']!=target['team'] and a['to']!=asker['spawned_by'] and a['session']!=target['spawned_by']:
                 alerts.append({'kind':'not-peer','time':a['time'],'from':a['session'],'to':a['to'],'text':'ASK between seats of different Teams'})
             asks.append({'time':a['time'],'from':a['session'],'to':a['to'],'scope':a['scope'],'text':a['text'],'age_minutes':max(0,int((self.now-a['epoch'])//60))})
         alerts+=[r for r in self.redundant if relevant(r['from'],r['ask_from'])]
@@ -438,6 +470,16 @@ class Context:
 
 FLAGS=['overdue','past-bound','peer-waiting','not-reading','undeliverable','retired-identity','write-after-stop','register-missing']
 STATES=['starting','working','waiting','asking','quiet','silent','finishing','finished','ended','stopped','unknown','observed']
+
+def extension(root,spawner,seat,until,now=None):
+    """The checked line for agent-monitor.py --extend: (scope, text, label, current bound) of the spawner's Tracking line that
+    gives its running seat the later bound `until` (an identifier time). Raises ValueError with the reason otherwise."""
+    ctx=Context(root,now);d=ctx.delegates.get(seat);target=epoch(until)
+    if d is None or d['spawned_by']!=spawner:raise ValueError(f'{seat} is not a seat of {spawner}')
+    if d['state'] in ENDED_STATES+('finishing',):raise ValueError(f"{seat} is {d['state']}; only a running seat gets a later bound")
+    if target is None or target<=ctx.now:raise ValueError('the new bound is not in the future')
+    if d['bound'] is not None and target<=d['bound']:raise ValueError('the new bound is not later than the current one ('+stamp(d['bound'])+')')
+    return 'bound',seat+' until '+until,d['label'],d['bound']
 
 def monitor(root,spawner=None,team=None,now=None,last_pass=None):
     """States, flags and open questions of the seats `spawner` started (all seats when None), optionally of one Team."""
