@@ -14,7 +14,7 @@ redirection or write command (cp, mv, rm, tee, touch and the like) naming them, 
 after `--session`, `--caller` or `--session-of-caller`. These read command text only.
 For an OpenClaw agent listed under a guarded session role, the `axis-guardrails` plugin calls `--external {tool} {path}` or
 `--role {name} {tool} {path}`: no `_Axis/Secrets/`, no change to an existing file, and new files only where the role's row
-allows (today Project Subfolders, `_Axis/Submissions/` and `_Temp/`). The Claude Code hook reads JSON from stdin; both exit 2 with a reason to refuse, and 0 otherwise.
+allows (today Project Subfolders, `_Axis/Submissions/` and `_Temp/` outside `_Temp/Envelopes/` and `_Temp/Context/`). The Claude Code hook reads JSON from stdin; both exit 2 with a reason to refuse, and 0 otherwise.
 Python 3 standard library only; reads paths and status lines, never prints file contents. It does not see what a
 shell command or helper script writes. Adoption repairs run only through the verified, scope-bound update engine; they do not disable this hook for ordinary edits. During an adoption's reconciliation, Main may edit the Tasks and Follow-Ups its frozen plan names. It never affects User's own editing.
 
@@ -251,6 +251,8 @@ def guarded(row,rel,exists,write):
     parts=rel.split('/')
     if rel.startswith('_Axis/Submissions/') and '_Axis/Submissions/' in places:
         return None if len(parts)==3 and re.fullmatch(r'\d{4}(?:\.\d{2}){5}\.\d{3}Z\.md',parts[-1]) else 'Submissions permits only a new timestamped detail in the queue'
+    # 3.36 (CHK-SRT F6): a session role never adds a Marker, session Flag, prompt or block record of another session.
+    if lease_folder(rel):return who+' never writes Markers, session flags, prompts or context files'
     if ('_Temp/' in places and rel.startswith('_Temp/')) or ('subfolders' in places and len(parts)>=2 and not parts[0].startswith(('_','.'))):return None
     if not places:return who+' writes nothing'
     names=[PLACES[x] for x in places]
@@ -272,7 +274,9 @@ def reconciling(root,rel):
     return False
 
 def governing(rel):
-    return any(rel==g or (g.endswith('/') and rel.startswith(g)) for g in GOVERNING)
+    # In any letter case: a case-insensitive volume opens the same file under another spelling (3.36).
+    rel=rel.casefold()
+    return any(rel==g.casefold() or (g.endswith('/') and rel.startswith(g.casefold())) for g in GOVERNING)
 
 def helper_command(command):
     """A refusal reason when a helper's shell command runs a state-changing Axis helper script or starts an agent from
@@ -282,7 +286,10 @@ def helper_command(command):
         if '_Dev/' in m[1]:continue  # a development copy, not this project's helpers
         allowed=HELPER_SCRIPTS.get(m[2]);words=[w for w in m[3].split() if w]
         if m[2] in HELPER_READERS:
-            if '$(' in m[3] or '`' in m[3] or not all(w in words for w in HELPER_READERS[m[2]]):
+            # 3.36 (CHKPLG): `#`, `<` and `>` could hide a required option from the program (a comment, a here-string, a
+            # redirection target), so a reader with a required option refuses them.
+            hidden=('$(','`','#','<','>') if HELPER_READERS[m[2]] else ('$(','`')
+            if any(c in m[3] for c in hidden) or not all(w in words for w in HELPER_READERS[m[2]]):
                 return f'helpers run {m[2]} only in its read-only form'+(f' ({" ".join(HELPER_READERS[m[2]])})' if HELPER_READERS[m[2]] else '')
             continue
         sub=subcommand(words,('--root','--candidate-root','--controller-root'))
@@ -340,7 +347,7 @@ def lease_shell_write(command,root):
 
 def verdict(root,rel,exists,agent,tool):
     if agent and folded_secret(rel):return 'helpers never read or write _Axis/Secrets/'
-    if agent and rel in ('_Instructions/GUIDANCE.md','_Config/INSTRUCTIONS.md','_Axis/INSTRUCTIONS.md'):return 'helpers never read the User\'s Guidance; the contract carries the part meant for them'
+    if agent and rel.casefold() in ('_instructions/guidance.md','_config/instructions.md','_axis/instructions.md'):return 'helpers never read the User\'s Guidance; the contract carries the part meant for them'
     if tool not in WRITE_TOOLS:return None
     if agent and governing(rel):return 'helpers never write governing files; the spawner applies a change the contract grants'
     if agent and lease_folder(rel):return LEASE_WRITE

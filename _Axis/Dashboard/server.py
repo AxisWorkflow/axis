@@ -162,7 +162,7 @@ def normalize_request_path(target: str) -> tuple[tuple[str, ...], bool]:
     return parts, directory
 
 
-# Memos (2.08): User-facing Markdown messages and Reviews; listed and read like records, never written. The archive
+# Memos (2.08): User-facing Markdown memos, project reports among them; listed and read like records, never written. The archive
 # folder ([Settings > Archive Location]) stays outside the read contract: the Dashboard shows the project's live records.
 MEMO_DIRECTORIES = {("_Memos",)}
 

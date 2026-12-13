@@ -17,6 +17,7 @@ import contextlib
 import copy
 import importlib.util
 import os
+import re
 from pathlib import Path
 import time
 
@@ -641,7 +642,11 @@ def _census(store, team=None):
     live = []; minted = {}
     directory = store.path('_Axis/Agents', kind='directory')
     with os.scandir(directory) as entries:
-        names = sorted(entry.name for entry in entries if entry.name.endswith('.md'))
+        found = sorted(entry.name for entry in entries if entry.name.endswith('.md'))
+    # 3.36: a name that is not {Session ID}.md cannot be a Marker; it is reported and skipped (a damaged {ID}.md still refuses).
+    names = [n for n in found if re.fullmatch(r'\d{4}(?:\.\d{2}){5}\.\d{3}Z\.md', n)]
+    for n in found:
+        if n not in names: C.ignore(store.root, directory / n)
     for name in names:
         marker = directory / name
         C.identity(marker.stem)
@@ -1025,7 +1030,7 @@ def revise(store, team, predecessor, money_minor, slots, operation, source_relea
     grows = type(money_minor) is int and type(slots) is int and (money_minor > now['money_minor'] or slots > now['slots'])
     with context(store, parent, slot, team=team, lock=share['parent'], live=grows):
         with store.locked(team=share['parent']):
-            peer = C.Store(store.root, store.session, clock=store.clock)
+            peer = C.Store(store.root, store.session, clock=store.clock); peer.reclaimed = store.reclaimed
             peer._delegated_control = dict(store._delegated_control, lock=team)
             with peer.locked(team=team):
                 peer._check_lock(); store._peer_lock = peer
@@ -1054,7 +1059,7 @@ def drain(store, ident, wait):
     until = time.monotonic() + wait
     while True:
         try:
-            with store.locked(team=ident): pass
+            with store.locked(team=ident, wait=0): pass
             return 'drained'
         except C.CoordinationError as error:
             if error.code != 'locked': raise
@@ -1082,7 +1087,7 @@ def _fence(store, charter, wait):
         until = time.monotonic() + wait
         while True:
             try:
-                stack.enter_context(store.locked(team=ident)); break
+                stack.enter_context(store.locked(team=ident, wait=0)); break
             except C.CoordinationError as error:
                 if error.code != 'locked' or time.monotonic() >= until: raise
                 time.sleep(0.02)

@@ -61,6 +61,7 @@
 - **Unfinished start** - A startup that has yet to release its claim. Wait for a working starter, or follow [Startup admission](/_Axis/SPECIFICATION.md#startup-admission) to recover an abandoned one.
 - **Session Start** - The startup protocol in [Resources > Start-Session].
 - **Session ID** - Timestamp identifying one **Session** - printed on the `SID_{Session ID}` line that starts the first reply after successful Session Start validation, and after every per-turn `OK` of a role with a reply frame; see [Practices > Flags].
+- **Messaging Banner** - The two lines that open every reply handing the turn back to User, on every surface: the product name in capital letters with the version, then `{Role title} - {model}`; with the status line `{Project} - {STATE}...` at the end it forms the reply frame ([Rules > Speaking]).
 - **Capability** - A Host facility that conditionally enables an Axis feature - see [Rules > Capabilities].
 - **Host** - Agent harness on which **Axis** runs (e.g., Cowork, Cursor, Ollama).
 - **Host Harness** - Synonym for **Host**.
@@ -98,9 +99,9 @@
 ### Configuration and Behavior
 
 - **Guidance** - User's own standing guidance for the agents of the project, one of the **Instructions** - see [Guidance].
-- **Plugin** - A program added to a project: a folder `_Axis/Plugins/{name}/` with `PLUGIN.md`, on only while `_Axis/PLUGINS.md` enables it and its approval record, a Main Log with its fingerprint, fits its files; names starting `axis-` ship with Axis - see [Practices > Plugins].
+- **Plugin** - A program added to a project: a folder `_Axis/Plugins/{name}/` with `PLUGIN.md`, on only while `_Axis/PLUGINS.md` enables it, its approval record, a Main Log with its fingerprint, fits its files, and that approval was given on this computer; names starting `axis-` ship with Axis - see [Practices > Plugins].
 - **Connector** - A Plugin of kind `connector` that carries messages between one email, SMS or WhatsApp service and the assistant; the core decides what each message means. Axis ships `axis-gmail`, `axis-sms` and `axis-whatsapp` - see [Practices > Plugins].
-- **Customization** - An instruction in `_Axis/Customizations/{name}.md` that agents follow in place of named shipped text of Axis, on only while `_Axis/CUSTOMIZATIONS.md` enables it and its approval record, a Main Log with its fingerprint, fits its file - see [Practices > Customizations].
+- **Customization** - An instruction in `_Axis/Customizations/{name}.md` that agents follow in place of named shipped text of Axis, on only while `_Axis/CUSTOMIZATIONS.md` enables it and its approval record, a Main Log with its fingerprint, fits its file; one named `axis-` ships with Axis and is on while its file is as released, unless switched off - see [Practices > Customizations].
 - **Settings** - Tunable parameters and preferences - see [Settings].
 - **Application Settings** - **Settings** that configure operations (models, limits, language) rather than behavior - see [Settings].
 - **Mindset Settings** - **Settings** that shape Mindset - see the Mindset Settings section of [Settings].
@@ -123,7 +124,7 @@
 - **Log** - A WORM file that records an event - lives in `_Axis/Logs/`.
 - **Snapshot** - A WORM file that summarizes state at a meaningful point in time.
 - **Event** - Anything worth logging: decisions, milestones, mistakes, scope changes.
-- **Review** - A dated project summary from `^review`, saved as a Memo. It covers changes, health and Deliverables; Cross-Examination provides independent challenge.
+- **Project report** - A dated report on the project's state, saved as a Memo - see [Practices > Memos > Project report]. It covers changes, health and Deliverables; Cross-Examination provides independent challenge. Older records call it a Review or a Status Report.
 - **Memo** - An editable, dated message to User in `_Memos/` for decisions, findings or longer explanations. Project state also stays in canonical records - see [Practices > Memos].
 - **Status** - The quick look (`^status`): a one-screen summary of the project in the terminal, or a branded static web page. Built fresh each time; writes no record.
 - **Supervision Record** - A WORM parent-project report or action record under `_Axis/Supervision/`, with older active-window overflow in the archive folder.

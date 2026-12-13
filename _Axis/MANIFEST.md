@@ -9,7 +9,7 @@
 - **`_Axis/Secrets/`** - Secrets (keys, tokens, credentials).
 - **`_Instructions/`** - The Instructions: the project's own files, read together (Project, Plan, Initiatives, Task index, Guidance, Settings, Mindset and Directives), and any other file the project keeps there.
 - **`_Inbox/`** - Drop folder for new material; Main Agent files each item into its home.
-- **`_Memos/`** - Memos to User: decisions, next steps, findings and Reviews; finished ones move to the archive folder.
+- **`_Memos/`** - Memos to User: decisions, next steps, findings and project reports; finished ones move to the archive folder.
 - **`_Temp/`** - Scratch space for regenerable files and protected recovery. Preserve active recovery, including verified context-hook preimages in `_Temp/Context/hook-rollback/`, until its operation and any rollback are verified. `_Temp/Monitor/` holds one cursor file per monitoring spawner and is safe to delete.
 - **`_Trash/`** - Deletion staging - each item is kept through the end of the UTC day after the move, then an automatic sweep deletes it.
 - **`_Wiki/`** - Knowledge base for project.
@@ -107,11 +107,12 @@
 - Channel table (`_Axis/SURFACES.md`) - optional and User-owned ([Practices > Channels]); Main creates it on the User's first declaration, and absent means no declared channels.
 - `_Axis/Branding/` - the product brand package (stylesheet with light and dark themes, WOFF2 fonts, tokens, mark, logo, favicons), shipped read-only and replaced whole by each update; `manifest.json` lists every file with its SHA-256. Its assets are not under the MIT License (see `LICENSE-ASSETS.md`). A project updated by an updater older than 2.01 (from any earlier version) receives it with its next update after 2.01 (updaters before 2.01 cannot install a new folder); absent until then is valid, and the Dashboard and `^status` pages fall back to plain brand colours.
 - Plugins folder (`_Axis/Plugins/`) - optional ([Practices > Plugins]): one folder per Plugin with its `PLUGIN.md`. Folders named `axis-` ship with Axis, switched off, and `^update` replaces them; every other folder is the project's own and `^update` never changes or removes it.
-- `_Axis/Plugins/axis-gmail/` - Gmail connector Plugin: `PLUGIN.md`, `connector.py`, `start.py`, `axel-gmail-web.py`, `axel-gmail-ingress.py`, `axel-gmail-monitor.py`, `axel-gmail-enroll.py`, `axel-gmail-pilot.py`.
+- `_Axis/Plugins/axis-gmail/` - Gmail connector Plugin: `PLUGIN.md`, `connector.py`, `start.py`, `axel-gmail-web.py`, `axel-gmail-ingress.py`, `axel-gmail-monitor.py`, `axel-gmail-enroll.py`, `axel-gmail-pilot.py`, `axel-gmail-connect.py`.
 - `_Axis/Plugins/axis-sms/` - SMS connector Plugin: `PLUGIN.md`, `connector.py`, `start.py`, `axel-sms-ingress.py`.
 - `_Axis/Plugins/axis-whatsapp/` - WhatsApp connector Plugin: `PLUGIN.md`, `connector.py`, `start.py`, `axel-openclaw-phone.py` and the OpenClaw extension `openclaw-axel-phone/` (`INTEGRATION.md`, `index.mjs`, `openclaw.plugin.json`, `package.json`).
 - Plugin list (`_Axis/PLUGINS.md`) - optional and project-owned: which Plugins are on, their settings and the owner's approval. Absent means none is on; no release ships it.
-- Customizations folder (`_Axis/Customizations/`) and its list (`_Axis/CUSTOMIZATIONS.md`) - optional and project-owned ([Practices > Customizations]). Absent means none; a release ships nothing in them and `^update` never changes them.
+- Customizations folder (`_Axis/Customizations/`) and its list (`_Axis/CUSTOMIZATIONS.md`) - optional ([Practices > Customizations]). Files named `axis-` in the folder ship with Axis, and `^update` replaces them under the three-way rules; every other Customization is project-owned. The list is project-owned: absent means only the shipped Customizations are on; no release ships it and `^update` never changes it.
+- `_Axis/Customizations/axis-daily-brief.md` - the daily brief, the shipped example Customization ([Practices > Status > Daily brief]).
 
 ### Practices
 
@@ -237,7 +238,6 @@
 - `_Axis/Commands/save.md`
 - `_Axis/Commands/settings.md`
 - `_Axis/Commands/shutdown.md`
-- `_Axis/Commands/review.md`
 - `_Axis/Commands/status.md`
 - `_Axis/Commands/tasks.md`
 - `_Axis/Commands/track.md`
@@ -336,6 +336,8 @@
 - `_Axis/Resources/axel-setup.py`
 - `_Axis/Resources/axel-threads-view.py`
 - `_Axis/Resources/axel-threads.py`
+- `_Axis/Resources/axis-scheduled-start.py` - optional scheduled start of one approved routine: the scheduler command, the host callbacks, the woken Main's routine steps and the host timer.
+- `_Axis/Resources/Scheduled-Start.md` - guide to the scheduled start.
 - `_Axis/Resources/axel-wake.py`
 - `_Axis/Commands/axel.md` and `_Axis/Commands/openclaw.md` - project assistant and dedicated gateway setup.
 - `_Axis/Resources/assistant-accounts.py` - optional project channel account settings and sign-in guidance.

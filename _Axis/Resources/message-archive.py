@@ -136,7 +136,7 @@ def records(store,level=None):
         try:
             if not record.is_file():
                 if not os.path.lexists(support) or not (base/'_Axis/Teams'/(ident+'.md')).is_file():continue
-                c.need(not os.path.lexists(support/'control.lock'),'locked','_Axis/Teams/'+ident+'/control.lock')
+                c.need(store.team_lock_free(ident),'locked','_Axis/Teams/'+ident+'/control.lock')
                 moved,conflicts,failed=move(store,c,files(support))
                 conflicts,gone=host_litter(store,module,conflicts);tidy(support)
                 results.append(outcome({'team':ident},moved,conflicts,failed,gone));continue
@@ -153,7 +153,7 @@ def records(store,level=None):
             newest=max([m['id'] for m in messages]+[ident])
             if store.now()-c.timestamp(newest)<c.dt.timedelta(days=AGES[level]):
                 results.append({'team':ident,'status':'waiting','newest':newest});continue
-            c.need(not os.path.lexists(support/'control.lock'),'locked','_Axis/Teams/'+ident+'/control.lock')
+            c.need(store.team_lock_free(ident),'locked','_Axis/Teams/'+ident+'/control.lock')
             moved,conflicts,failed=move(store,c,files(support) if os.path.lexists(support) else [])
             conflicts,gone=host_litter(store,module,conflicts)
             if os.path.lexists(support):tidy(support)

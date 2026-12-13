@@ -1,12 +1,12 @@
 # Run Axel on a private operator host
 > **Purpose:** Deploy, qualify and dry-run an owner-private connector for a registered Axis project.
 
-The local bridge accepts an opaque provider delivery locator, captures the verified words for a registered project, and returns a Message authored in that project to its pinned owner route. The operator can qualify a dedicated Gmail mailbox, SMS number and a private WhatsApp conversation, each carried by its connector Plugin ([Connector Plugins](axel-connectors-README.md#connector-plugins)). Provider qualification, project authorization, and delivery are separate observations. A provider acceptance alone leaves delivery unconfirmed.
+The local bridge accepts an opaque provider delivery locator, captures the verified words for a registered project, and returns a Message authored in that project to its pinned owner route. The operator can qualify a dedicated Gmail mailbox, SMS number and a private WhatsApp conversation, each carried by its connector Plugin ([Connector Plugins](axel-connectors-README.md#connector-plugins)). Provider qualification, project authorization, and delivery are separate observations. A provider acceptance alone leaves delivery unconfirmed. For the dedicated Gmail mailbox of a single owner, Main runs **Connect Gmail** instead, which does every step below from project records and the owner's own mail ([Gmail Plugin](../Plugins/axis-gmail/PLUGIN.md#set-up)); this guide stays the route for SMS, WhatsApp and a gateway that serves several people.
 
 ## Register the owner's choices
 
 1. Ask which project receives private requests. Record its existing UUID, canonical absolute root, existing local Main session, and an existing Axel or Assistant session admitted on a manual project-wide surface. Confirm that the active Main owns the local placement. The supervisor updates session IDs only after normal Axis admission or placement handoff. Group audiences and OpenClaw chat sessions remain unavailable. Qualify the fixed return service separately for each private phone route. [Strict chat gate](../Practices/OpenClaw.md#strict-chat-gate)
-2. Install the reviewed Axis tree, `_Axis/Resources/` with the connector Plugins in `_Axis/Plugins/` beside it, in an operator-controlled directory outside every served project. In each served project the owner turns the route's Plugin on with `^plugins`; until then the route is held. Use an OS service identity or equivalent isolation that prevents projects, model tools, other users and incoming events from reading or writing its code, credentials, ledgers and review files. Grant the service only the required project access. A process sharing that privilege can act as the operator. The shipped CLI requires POSIX ownership and no-follow file access. A host with insufficient isolation stays unavailable.
+2. Install the reviewed Axis tree, `_Axis/Resources/` with the connector Plugins in `_Axis/Plugins/` beside it, in an operator-controlled directory outside every served project. In each served project the owner turns the route's Plugin on with `^plugins`; until then the route is held. Use an OS service identity or equivalent isolation that prevents projects, model tools, other users and incoming events from reading or writing its code, credentials, ledgers and review files. Grant the service only the required project access. A process sharing that privilege can act as the operator. The shipped CLI requires POSIX ownership and no-follow file access. A host with insufficient isolation stays unavailable, except that a gateway only the owner uses may run under the owner's own login with Main as its operator (`OPERATOR_UNDER_OWNER_LOGIN` in `axel-host.py`, on). There the OS does not stop a misbehaving Main from changing gateway files; the route approval's target detects a change and holds the route until a new route approval.
 3. In the operator's shell, set `AXEL_RUNTIME` to the installed resource directory and `AXEL_SERVICE` to a canonical private path outside every project. The following commands create the directory for a new installation. Existing installations retain their ledgers across restarts.
 
 ```sh
@@ -66,9 +66,9 @@ For Axel's dedicated Gmail mailbox, register the email route with `"driver": "gm
 }
 ```
 
-Use mode 0600 for the registry, connector settings, credentials, review, and evidence. Private JSON is UTF-8, with unique keys, and limited to 128 KiB per file. Set the route to `unavailable` to hold it explicitly. An operator can use `trial` only with an injected transport in a disposable project under `AXEL_SERVICE/trial-projects/`. A production service cannot dispatch a trial.
+Use mode 0600 for the registry, connector settings, credentials, route approval, and evidence. Private JSON is UTF-8, with unique keys, and limited to 128 KiB per file. Set the route to `unavailable` to hold it explicitly. An operator can use `trial` only with an injected transport in a disposable project under `AXEL_SERVICE/trial-projects/`. A production service cannot dispatch a trial.
 
-## Review one route
+## Approve one route
 
 Run the read-only status check. Its exit status is zero for a readable pending, trial, unavailable or qualified registration. A refused check exits 2 and prints a reason.
 
@@ -76,7 +76,7 @@ Run the read-only status check. Its exit status is zero for a readable pending, 
 python3 -I -B "$AXEL_RUNTIME/axel-host.py" --host-dir "$AXEL_SERVICE" status owner-sms
 ```
 
-When ready for an owner-authorized account review, set only the registration mode to `reviewed` and repeat the command. Until review and evidence are present, it reports `pending` with a target digest. This identifies the binding, settings, driver, code, runtime, private service directory, both delivery ledger identities, project roots and surfaces. The status check makes no network requests. Independently qualify the dedicated account, authenticated inbound identity, complete private audience, exact authored return, receipt correlation, and recovery from an uncertain effect under this build. Preserve the real observations in the operator's private records. Each check below takes the SHA-256 of its retained evidence. The operator attests these facts. The program verifies the binding and integrity of the attestation.
+When ready for an owner-authorized route approval, set only the registration mode to `reviewed` and repeat the command. Until the route approval and evidence are present, it reports `pending` with a target digest. This identifies the binding, settings, driver, code, runtime, private service directory, both delivery ledger identities, project roots and surfaces. The status check makes no network requests. Independently qualify the dedicated account, authenticated inbound identity, complete private audience, exact authored return, receipt correlation, and recovery from an uncertain effect under this build. Preserve the real observations in the operator's private records. Each check below takes the SHA-256 of its retained evidence. The operator attests these facts. The program verifies the binding and integrity of the attestation.
 
 Write `evidence.owner-sms.json` with these keys. Replace the illustrative values with the reviewed target and actual evidence digests.
 
@@ -95,9 +95,9 @@ Write `evidence.owner-sms.json` with these keys. Replace the illustrative values
 }
 ```
 
-A `gmail-web/v1` route also requires `primary-mailbox`, `header-authenticity`, `thread-continuity`, `sent-copy-readback` and `model-change-continuity`. A review with only the six standard checks holds the route.
+A `gmail-web/v1` route also requires `primary-mailbox`, `header-authenticity`, `thread-continuity`, `sent-copy-readback` and `model-change-continuity`. A route approval with only the six standard checks holds the route.
 
-Digest the evidence document as canonical JSON. An independent operator review produces the separate `review.owner-sms.json` with schema `axis.axel-live-review/v1`, the same `target`, a `reviewer` identity, the resulting `evidence_sha256`, and timezone-aware ISO `reviewed_at` and `expires` timestamps.
+Digest the evidence document as canonical JSON. An independent operator's route approval is the separate `review.owner-sms.json` with schema `axis.axel-live-review/v1`, the same `target`, a `reviewer` identity, the resulting `evidence_sha256`, and timezone-aware ISO `reviewed_at` and `expires` timestamps.
 
 ```sh
 python3 -I -c 'import hashlib,json,sys; value=json.load(open(sys.argv[1],encoding="utf-8")); print(hashlib.sha256(json.dumps(value,ensure_ascii=False,separators=(",",":"),sort_keys=True,allow_nan=False).encode()).hexdigest())' "$AXEL_SERVICE/evidence.owner-sms.json"
@@ -105,7 +105,13 @@ python3 -I -B "$AXEL_RUNTIME/axel-host.py" --host-dir "$AXEL_SERVICE" status own
 python3 -I -B "$AXEL_RUNTIME/axel-host.py" --host-dir "$AXEL_SERVICE" check owner-sms
 ```
 
-`status` returns the qualified route pin. `check` performs the session and placement dry run, opens no provider connection and sends nothing. The service rechecks the registration and receipt at each effect. A changed binding, credential pin, implementation, moved author project, changed review, expired review, revoked session or lost placement holds the affected operation. Disable a route by atomically replacing the registry with mode `unavailable`, or withdrawing its review. Keep both ledgers intact for reconciliation. A replacement database invalidates the review; restoring earlier contents can lose the record of an effect. Resolve all outstanding operations before authorizing replacement storage. Once an effect has started, a revocation can prevent further attempts but cannot recall an accepted packet.
+Where the route's projects name different Project Owners, the gateway serves several people: the evidence also names its `operator`, and a route approval whose `reviewer` is that operator holds the route (`reviewer-is-operator`). Program identifiers, file names (`review.ROUTE.json`) and record schemas keep the word review.
+
+### The owner's route approval
+
+A Gmail route whose authoring projects all name the same Project Owner, who is the route's correspondent, can be approved by that owner instead of a second person. Connect Gmail writes it after the owner's round trip: an authenticated challenge carrying the binding fingerprint, the fixed reply, and the owner's one-word answer in the same thread. `review.ROUTE.json` then has schema `axis.axel-owner-review/v1`, `target`, `evidence_sha256`, `reviewed_at`, `expires` (a record of the expiry under the Setting at the time, null for No Expiration), `owner_messages` (the challenge's and the answer's Message-IDs) and `verdicts` (`verified` for both). The evidence has source `program-observed`, the `operator` session and `program` `axel-gmail-connect/v1`. Any other route, or projects that name different owners, refuses it (`owner-review-needs-one-owner`, `owner-review-not-allowed`); `OWNER_REVIEW` in `axel-host.py` turns it off. It expires only by the Gmail Plugin's Setting Route approval expiry (default No Expiration; the shortest Setting of the route's projects applies). Because the route approval binds the target, a changed binding, program, settings or account needs a new round trip whatever the Setting says. `status` shows which kind of route approval a route has (`review.kind`: `owner` or `operator`) and when it expires.
+
+`status` returns the qualified route pin. `check` performs the session and placement dry run, opens no provider connection and sends nothing. The service rechecks the registration and receipt at each effect. A changed binding, credential pin, implementation, moved author project, changed or expired route approval, revoked session or lost placement holds the affected operation. Disable a route by atomically replacing the registry with mode `unavailable`, or withdrawing its route approval. Keep both ledgers intact for reconciliation. A replacement database invalidates the route approval; restoring earlier contents can lose the record of an effect. Resolve all outstanding operations before authorizing replacement storage. Once an effect has started, a revocation can prevent further attempts but cannot recall an accepted packet.
 
 ## Operator entry points
 
@@ -118,6 +124,7 @@ Only a trusted local supervisor runs these commands. The supervisor fixes the se
 | `clarify ROUTE` | `project` UUID and imported `predecessor` Message ID | Main requests the saved clarification for a private ambiguous intake. The host checks its capture receipt, records Axel’s question on the neutral topic and sends it once. The response contains the operation and its current delivery state. |
 | `reply ROUTE` | Author `project` UUID, local `predecessor` Message ID, stable `operation` and exact reply `body` | Main authors an answer on the recorded thread and branch, then sends it on the predecessor's retained private return pin. A restart between authoring and dispatch reuses that exchange. `reference` identifies the authored Message. |
 | `send ROUTE` | Author project UUID, authored `message` ID, stable `operation`, original `pin`, `audience` equal to `private` | The host loads the project's original words and return destination, records preparation, commits one claim, and checks session and qualification at the provider effect. Reusing the same input reconciles the original intent. |
+| `reply-outside ROUTE` | `project`, captured `event_key`, exact `message`, stable `operation`, and `approval` when the Plugin's Replies setting needs the owner's approval | Answers the one sender of a captured open message, only as the connector Plugin's Replies and Answer unverified mail settings allow. `approval` is the SHA-256 of the canonical JSON of `[event_key, message]`. The same four fields reconcile an earlier send; it is never sent twice. |
 | `inspect ROUTE` | `project`, `operation` | Local ledger state, evidence, pin, body digest and historical observations. A retained terminal provider failure is exposed alongside the last evidenced positive state. |
 
 If Axel’s registered private session is closed, automatic ingress keeps the authenticated words and the original routing decision in the private service ledger. The callback returns only after retention. Run `pending ROUTE` to see waiting tickets, then `resume ROUTE` with `{"ticket":"…"}` after normal project entry and registration. Resume uses the retained message even when the provider is offline. A revoked route, another project or a changed account cannot consume a ticket.
@@ -173,15 +180,3 @@ uses revoke-principal with project, event_key, pin and the capture submission.
 The subject is the registered owner, across all linked handles in that project.
 Revocation persists across restarts and route reenrollment. Filing never executes a
 command found in forwarded text. Both operations require an active project Main.
-
-## Rehearse offline in a development checkout
-
-From a development checkout, run these checks before selecting any account. Each uses disposable copies and synthetic I/O.
-
-```sh
-python3 -B _Dev/Scripts/Tests/Candidate/test-axel-host.py --candidate-root _Dev/Candidate
-python3 -B _Dev/Scripts/Tests/Candidate/axel-connectors-test.py --candidate-root _Dev/Candidate
-python3 -B _Dev/Scripts/Tests/Candidate/test-axel-routines.py --candidate-root _Dev/Candidate
-```
-
-The first command exercises an actual copied Axis project, captures through its private Axel session, imports with Main, sends one authored return, interrupts a send and reconciles after restart. Fixture observations carry `offline-fixture`. The old simulator and local handoff CLI remain available. [Offline routing](axel-routing-handoff.md)

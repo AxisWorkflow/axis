@@ -1490,16 +1490,33 @@ def repair_barriers(root, session, txid):
     return {'status': 'prepared', 'transaction': txid, 'barriers': 'verified'}
 
 
+def host_file(path):
+    """A file the operating system writes into any folder (.DS_Store, ._*, Thumbs.db, desktop.ini): a regular file with
+    one name and no link. It is never a merge journal entry, so the journal is read past it and the result names it."""
+    name = path.name
+    if name not in ('.DS_Store', 'Thumbs.db', 'desktop.ini') and not name.startswith('._'):
+        return False
+    try:
+        info = path.lstat()
+    except OSError:
+        return False
+    return stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+
+
 def status(root):
-    """Data-only admission for both historical v1 and current v2 journals."""
+    """Data-only admission for both historical v1 and current v2 journals. Host files in _Axis/Merges/ are passed over
+    and named under 'ignored'."""
     root = plain(root, 'dir')
     pending = root / '_Axis/Flags/merge-pending'
     retired = root / '_Axis/Merges/retired.json'
     folder = root / '_Axis/Merges'
-    rows = []
+    rows, ignored = [], []
+    if os.path.lexists(folder) and plain(folder, 'dir'):
+        ignored = sorted('_Axis/Merges/' + p.name for p in folder.iterdir() if host_file(p))
+    named = {'ignored': ignored} if ignored else {}
     if not os.path.lexists(retired) and not os.path.lexists(pending) and (
-            not os.path.lexists(folder) or (plain(folder, 'dir') and not any(p.name != '.gitkeep' for p in folder.iterdir()))):
-        return {'status': 'clear', 'transactions': []}
+            not os.path.lexists(folder) or not any(p.name != '.gitkeep' and not host_file(p) for p in folder.iterdir())):
+        return dict({'status': 'clear', 'transactions': []}, **named)
     root, pid, _ = project(root)
     if os.path.lexists(retired):
         value = json.loads(read(retired))
@@ -1518,7 +1535,7 @@ def status(root):
         entries = list(folder.iterdir())
         need(len(entries) <= 1000, 'merge journal inventory limit')
         for path in entries:
-            if path.name in ('.gitkeep', 'retired.json'):
+            if path.name in ('.gitkeep', 'retired.json') or host_file(path):
                 continue
             need(ID.fullmatch(path.name), 'unexpected merge journal entry')
             plain(path, 'dir')
@@ -1533,7 +1550,7 @@ def status(root):
             need(len(terminal) <= 1, 'conflicting terminal merge receipts')
             if not terminal:
                 rows.append(path.name)
-    return {'status': 'recovery' if rows else 'clear', 'transactions': sorted(set(rows))}
+    return dict({'status': 'recovery' if rows else 'clear', 'transactions': sorted(set(rows))}, **named)
 
 
 def main():

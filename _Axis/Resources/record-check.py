@@ -8,12 +8,16 @@ Run from the project root:
       does not ignore, and in the older-layout Archive folders until the migration empties them; on disk and as
       staged. A name that is not exactly yyyy.mm.dd.hh.mm.ss.xxxZ.md refuses the commit (^fix refresh repairs it); a
       .000Z name new since the last commit (or, without Git, at or after --since) is reported. A folder whose whole
-      tree holds no file other than .gitkeep and .DS_Store and no link is a note ("empty folder"), not a refusal.
+      tree holds no file other than .gitkeep and .DS_Store and no link is a note ("empty folder"), not a refusal. So
+      is an entry on disk that Git ignores (a host or editor file, a temporary file a stopped writer left), which no
+      commit can take, and a Team's or Message's support folder whose record is at the same path in the archive
+      folder (a record moved before its folder); a staged file is judged as before.
   python3 _Axis/Resources/record-check.py write-once
       Staged changes against HEAD. A modified write-once file refuses the commit, also when it moves with changes;
       moving one unchanged (to any place) and deleting one pass. A file in an archive folder inside the project is
       judged by its project path: the default _Archive and the top-level folder of every folder inside the project the
-      Archive Location names in the working tree, the index or HEAD, compared as Git compares paths. An edit passes
+      Archive Location names in the working tree, the index, HEAD or one of the last 200 commits on HEAD's history that
+      changed the Settings, compared as Git compares paths. An edit passes
       when update evidence or a Fault Tolerance repair receipt added in the same commit binds it to the exact staged
       bytes.
   python3 _Axis/Resources/record-check.py links [--scope {folder or file} ...] [--staged]
@@ -186,7 +190,7 @@ def _archive_info(root):
     key=os.path.abspath(str(root))
     if key not in _PREFIXES:
         values={DEFAULT_ARCHIVE};places=CONFIG_PLACES['SETTINGS.md']
-        copies=list(blobs(root,[view+rel for rel in places for view in (':','HEAD:')]).values()) if exact_repo(root) else []
+        copies=list(blobs(root,[view+rel for rel in places for view in (':','HEAD:')]).values())+_history_settings(root,places) if exact_repo(root) else []
         for rel in places:
             try:copies.append((Path(key)/rel).read_bytes() if (Path(key)/rel).is_file() else None)
             except OSError:pass
@@ -206,6 +210,16 @@ def _archive_info(root):
         folded=sorted({tuple(_fold(p,ignorecase) for p in rel.split('/')) for rel in written},key=len,reverse=True)
         _PREFIXES[key]=(ignorecase,folded,written)
     return _PREFIXES[key]
+
+HISTORY=200
+
+def _history_settings(root,places):
+    """Each copy of the Settings in the last HISTORY commits on HEAD's history that changed them: an archive folder inside
+    the project that only an older commit's Setting named stays protected after the Setting moves on. Read in one git
+    log and one git cat-file call; nothing without history."""
+    raw=git(root,'log','--format=%H','-n',str(HISTORY),'HEAD','--',*places)
+    commits=raw.decode('ascii','replace').split() if raw else []
+    return [data for data in blobs(root,[c+':'+rel for c in commits for rel in places]).values() if data]
 
 def _fresh(root):
     """Forget the archive folders read for root: each check reads the Settings as they are when it starts."""
@@ -328,7 +342,7 @@ def _staged_malformed(root,path,mode,indexed):
     while todo:
         name=todo[0];last=len(todo)==1
         kind=('link' if mode=='120000' else 'file' if mode in ('100644','100755') else 'other') if last else 'dir'
-        def companion(strict,rel=base+own+'/'+name+'.md'):return _companion(root/rel,strict) or rel in indexed()
+        def companion(strict,rel=base+own+'/'+name+'.md'):return _companion(root/rel,strict) or rel in indexed() or not base and _archived_record(root,rel)
         verdict=_verdict(own,name,kind,companion)
         if verdict in ('individual','archive'):own+='/'+name;todo=todo[1:];continue
         if verdict=='teams':
@@ -344,11 +358,49 @@ def _older(own):
     folder there is refused as before, never noted."""
     parts=own.split('/');return own.startswith('_Axis/Archive/') or 'Archive' in parts[1:]
 
+_ARCHIVED={}
+
+def _archived_record(root,rel):
+    """True when the record rel (a project path) is a regular file at the same path in the archive folder, as when a
+    Team's record moved before its support folder. False when archive.py cannot load or the folder is not reachable."""
+    key=os.path.abspath(str(root))
+    if key not in _ARCHIVED:
+        module=archive_module();bases=[]
+        if module is not None:
+            try:bases=[base for where,base in module.places(key) if where=='archive']
+            except Exception:bases=[]
+        _ARCHIVED[key]=bases
+    for base in _ARCHIVED[key]:
+        try:
+            path=Path(base)/rel
+            if path.is_file() and not path.is_symlink():return True
+        except OSError:continue
+    return False
+
+def _support_folder(own,entry):
+    """True for a folder that may be a record's support folder: in Teams, or in a Messages folder, named as a record."""
+    return (own.endswith(('/Teams','/Messages')) or own.startswith('_Axis/Messages/')) and valid(entry.name+'.md') and entry.is_dir() and not entry.is_symlink()
+
+def _ignored(root,entries):
+    """The (path, is folder) entries Git ignores, read in one git check-ignore call. A tracked or staged path is never
+    ignored; nothing is when Git cannot say. A .gitignore never is: it decides what Git takes from its folder, so one in a
+    record folder that ignores itself would keep later records out of every commit; it stays refused."""
+    entries=[(p,folder) for p,folder in entries if p.rsplit('/',1)[-1]!='.gitignore']
+    if not entries:return set()
+    asked=[p+('/' if folder else '') for p,folder in entries]
+    try:r=subprocess.run(['git','-C',str(root),'check-ignore','--stdin','-z'],input=''.join(p+'\0' for p in asked).encode('utf-8','surrogateescape'),capture_output=True,timeout=60)
+    except (OSError,subprocess.TimeoutExpired):return set()
+    if r.returncode not in (0,1):return set()
+    said={p.rstrip('/') for p in r.stdout.decode('utf-8','surrogateescape').split('\0') if p}
+    return {p for p,_ in entries if p in said}
+
 def names(root,since):
     """Record filenames in every record folder: in the project, in each in-project archive folder Git does not ignore
     and in the older-layout Archive folders, on disk; and in every staged addition. The archive folder may hold anything
-    else the User keeps there: a file in it that is not a record name is a note, and refuses only when staged as new."""
-    _fresh(root);malformed=[];zero=[];found=[];bases=[''];kept=[];empty=[]
+    else the User keeps there: a file in it that is not a record name is a note, and refuses only when staged as new.
+    In the project's own record folders, an entry Git ignores and a support folder whose record is in the archive folder
+    are notes: no commit takes the first, and the second holds the record's own files."""
+    _fresh(root);_ARCHIVED.pop(os.path.abspath(str(root)),None);malformed=[];zero=[];found=[];bases=[''];kept=[];empty=[];loose=[];support=[]
     for prefix in archive_folders(root):
         if git(root,'check-ignore','-q','--',prefix+'/') is None:bases.append(prefix+'/')
     folders=[(base+'_Axis/'+f,'_Axis/'+f,bool(base)) for base in bases for f in FAMILIES]
@@ -366,11 +418,19 @@ def names(root,since):
                     if team.name in IGNORED:continue
                     if team.is_dir() and not team.is_symlink() and valid(team.name+'.md'):folders.append((relative+'/'+team.name,own+'/Teams/'+team.name,archived))
                     elif not archived and not _older(own) and team.is_dir() and not team.is_symlink() and _empty_tree(team):empty.append(relative+'/'+team.name)
-                    else:bad.append(relative+'/'+team.name)
+                    else:
+                        bad.append(relative+'/'+team.name)
+                        if not archived and not _older(own):loose.append((relative+'/'+team.name,_kind(team)=='dir'))
             elif verdict=='malformed':
                 if not archived and not _older(own) and entry.is_dir() and not entry.is_symlink() and _empty_tree(entry):empty.append(relative)
-                else:bad.append(relative)
+                elif not archived and not _older(own) and _support_folder(own,entry) and _archived_record(root,relative+'.md'):support.append(relative)
+                else:
+                    bad.append(relative)
+                    if not archived and not _older(own):loose.append((relative,_kind(entry)=='dir'))
             elif verdict=='record':found.append(relative)
+    # An entry of the project's own record folders that Git ignores never reaches a commit: a note, never a refusal.
+    ignored=_ignored(root,loose) if loose and exact_repo(root) else set()
+    malformed=[p for p in malformed if p not in ignored];ignored=[p for p,_ in loose if p in ignored]
     known=None
     if exact_repo(root):
         staged=staged_additions(root)
@@ -398,8 +458,11 @@ def names(root,since):
     kept=[p for p in kept if p not in malformed]
     # A folder refused for a staged file inside it is reported once, as refused, never also noted (CHK-B1 D4).
     empty=[p for p in empty if not any(m==p or m.startswith(p+'/') for m in malformed)]
+    support=[p for p in support if not any(m==p or m.startswith(p+'/') for m in malformed)]
     lines+=['NOTE: not a record name, kept in the archive folder: '+p for p in kept[:LIMIT]]+(['NOTE: ... '+str(len(kept)-LIMIT)+' more'] if len(kept)>LIMIT else [])
     lines+=['NOTE: empty folder (it holds no file but .gitkeep or .DS_Store): '+p+'; remove it' for p in empty[:LIMIT]]+(['NOTE: ... '+str(len(empty)-LIMIT)+' more empty folder(s)'] if len(empty)>LIMIT else [])
+    lines+=['NOTE: ignored by Git, not a record (no commit takes it): '+p for p in ignored[:LIMIT]]+(['NOTE: ... '+str(len(ignored)-LIMIT)+' more ignored'] if len(ignored)>LIMIT else [])
+    lines+=['NOTE: support folder of a record in the archive folder: '+p+'; move it to the same path there' for p in support[:LIMIT]]+(['NOTE: ... '+str(len(support)-LIMIT)+' more support folder(s)'] if len(support)>LIMIT else [])
     lines+=['MALFORMED '+p for p in malformed[:LIMIT]]+(['MALFORMED ... '+str(len(malformed)-LIMIT)+' more'] if len(malformed)>LIMIT else [])
     lines+=['ZERO-MS '+p for p in zero[:LIMIT]]+(['ZERO-MS ... '+str(len(zero)-LIMIT)+' more'] if len(zero)>LIMIT else [])
     if malformed:return 1,lines+[f'REFUSED: {len(malformed)} malformed record name(s); do not commit; ^fix refresh repairs record names']

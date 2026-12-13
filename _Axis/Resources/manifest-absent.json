@@ -4,11 +4,7 @@
   "absent": [
     {
       "path": "_Axis/CUSTOMIZATIONS.md",
-      "sentence": "Customizations folder (`_Axis/Customizations/`) and its list (`_Axis/CUSTOMIZATIONS.md`) - optional and project-owned ([Practices > Customizations]). Absent means none; a release ships nothing in them and `^update` never changes them."
-    },
-    {
-      "path": "_Axis/Customizations/",
-      "sentence": "Customizations folder (`_Axis/Customizations/`) and its list (`_Axis/CUSTOMIZATIONS.md`) - optional and project-owned ([Practices > Customizations]). Absent means none; a release ships nothing in them and `^update` never changes them."
+      "sentence": "Customizations folder (`_Axis/Customizations/`) and its list (`_Axis/CUSTOMIZATIONS.md`) - optional ([Practices > Customizations]). Files named `axis-` in the folder ship with Axis, and `^update` replaces them under the three-way rules; every other Customization is project-owned. The list is project-owned: absent means only the shipped Customizations are on; no release ships it and `^update` never changes it."
     },
     {
       "path": "_Axis/PLUGINS.md",

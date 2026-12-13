@@ -65,7 +65,7 @@ def role_of(first):
 a=argparse.ArgumentParser(description='Axis per-turn lease check');a.add_argument('--session',required=True);a.add_argument('--boot-version');a.add_argument('--recover',action='store_true',help='read-only: list the recovery set and state pointers; renews nothing')
 a.add_argument('--check-only',action='store_true',help='validate the existing lease without renewing it or writing context/host state')
 a.add_argument('--prove',nargs=2,metavar=('CHECK_ID','ANSWERS'),help="answer a context check: 'a | b | c'");a.add_argument('--reloaded',action='store_true',help='record a reload the context check ordered');a.add_argument('--gate',action='store_true',help='before a commit, push, spawn, publication or deletion: a context check is due after 10 minutes')
-a.add_argument('--model',help='your model id, for the per-turn banner (for Main, the model this session started with)');a.add_argument('--effort',help='your model effort when known')
+a.add_argument('--model',help='your model id, for the Messaging Banner (for Main, the model this session started with)');a.add_argument('--effort',help='your model effort when known')
 a.add_argument('--interaction',help='channel on WhatsApp, SMS and equivalent messaging channels; interactive on a terminal or desktop app')
 a.add_argument('--recover-id',action='store_true',help='read-only: re-establish a Main Session ID when the remembered one and the latest SID_ line differ or one is missing')
 a.add_argument('--remembered',default='');a.add_argument('--transcript',default='');a.add_argument('--host',default='')
@@ -75,6 +75,16 @@ o=a.parse_args()
 if o.check_only and (o.recover or o.prove or o.reloaded or o.gate):a.error('--check-only cannot combine with --recover, --prove, --reloaded or --gate')
 if o.retire_stopped and (o.check_only or o.recover or o.prove or o.reloaded or o.gate or o.recover_id):a.error('--retire-stopped runs alone')
 if o.check_only:sys.dont_write_bytecode=True
+# The helpers this turn loads (host-effort.py and others) leave no bytecode in _Axis/Resources: the turn writes nothing there.
+sys.dont_write_bytecode=True
+# Form F, the owner's choice of 11 December 2026: the reply frame's lines start with this typed bar. An output stream that
+# cannot encode it (a legacy code page) switches to UTF-8, else escapes it, so the frame never fails a turn.
+BAR='▌'
+for change in ({'encoding':'utf-8'},{'errors':'backslashreplace'}):
+    try:BAR.encode(sys.stdout.encoding or 'ascii');break
+    except (UnicodeError,LookupError):
+        try:sys.stdout.reconfigure(**change)
+        except (AttributeError,ValueError,OSError):pass
 root=Path.cwd().resolve();agents=root/'_Axis/Agents'
 if os.path.lexists(root/'_Axis/Flags/rebase-pending'):
     print('STOP: local history cutover pending. Follow _Axis/Resources/Rebase.md to recover before startup or writes.');sys.exit(9)
@@ -199,7 +209,7 @@ if o.recover_id:
     for p in (sorted(agents.glob('*Z.md')) if agents.is_dir() else []):
         try:
             if not safe_file(p):continue
-            lines=p.read_text().splitlines();age=time.time()-p.stat().st_mtime
+            lines=p.read_text(errors='replace').splitlines();age=time.time()-p.stat().st_mtime
         except OSError:continue
         if lines[:1]!=[MAIN_SUBJECT]:continue
         exact=len(lines)==4 and lines[1]=='' and lines[2]=='session: '+p.stem and lines[3].startswith('host: ') and lines[3][6:].strip()
@@ -232,6 +242,9 @@ if o.recover_id:
 CHOICES = ('You can continue in the new Main\'s window; type "start" to join here as a second session beside it; '
            'or type "^retire" to end the new Main and make this window Main again.')
 UNKNOWN = 'This window is read-only. The records do not show who took over. ' + CHOICES
+# 3.36 (LIVE F1): a window taken over while its rules are older than the installed release can only end; offering
+# ^retire would hand the project to out-of-date rules and leave no Main once the version check stops them.
+OUTDATED = 'This window is no longer Main because Axis was updated since it started. Start a new session to continue.'
 STAMP = re.compile(r'\d{4}(?:\.\d{2}){5}\.\d{3}Z')
 
 
@@ -324,9 +337,15 @@ def project_title():
     return 'Not set'
 
 
+def frame_status(project,word,plain=False):
+    """The status line: `{Project} - {WORD}...`, in Form F with the bar and bold; plain for SMS and other plain-text channels."""
+    text=f'{project} - {word}...'
+    return text if plain else f'{BAR} **{text}**'
+
+
 def status_line(word):
     """STOPPED only for a session that has ended and retired its Marker; BLOCKED for one that is held but may continue."""
-    return f'Status line, the last line on terminals: > {project_title()} - {word}:'
+    return 'Status line, the last line: '+frame_status(project_title(),word)
 
 
 def save_context(name,record,create=False):
@@ -469,7 +488,7 @@ def held(label,code,reason,*,starting=False,after=()):
     for p in sorted(agents.glob('*Z.md')):
         if p.stem==o.session or not safe_file(p) or (agents/(p.stem+'.kill')).exists():continue
         try:
-            lines=p.read_text().splitlines();age=time.time()-p.stat().st_mtime
+            lines=p.read_text(errors='replace').splitlines();age=time.time()-p.stat().st_mtime
             if lines[:1]==[MAIN_SUBJECT] and lines[2:3]==['session: '+p.stem] and 0<=age<3600:
                 live.append({'session':p.stem,'host':next((v[6:] for v in lines if v.startswith('host: ')),'unverified'),'idle_seconds':int(age)})
         except OSError:pass
@@ -482,13 +501,18 @@ def held(label,code,reason,*,starting=False,after=()):
     print(label+': '+reason+' '+advice)
     print(json.dumps({'state':'contested' if label=='FOREIGN MAIN' else 'displaced-or-context-held','reason':label,'session':o.session,'live_mains':live,'installed_version':installed,'boot_version':booted,'displacement_time':when or 'unverified; consult actual takeover records','writes_allowed':False}))
     for line in after:print(line)
+    outdated=label=='TAKEN OVER' and bool(installed) and bool(booted) and installed!=booted
     if label=='KILLED' and not retired:
         print('This session was stopped. The records do not show by whom. Type "start" to open a new session here.')
+    elif outdated:
+        print((notice or UNKNOWN).removesuffix(CHOICES).rstrip())  # who took over and why, without the three choices
+        print(OUTDATED)
     elif label in ('LOST LEASE','TAKEN OVER','FOREIGN MAIN','KILLED'):
         notice=notice or UNKNOWN
         print(notice.removesuffix(CHOICES).rstrip() if starting else notice)
-    # A tombstone ends this identity and its Marker is gone or going: STOPPED. Every other hold awaits the owner: BLOCKED.
-    print(status_line('STOPPED' if label=='KILLED' else 'BLOCKED'))
+    # A tombstone ends this identity and its Marker is gone or going: STOPPED, as for an out-of-date window whose Marker
+    # the takeover cleared. Every other hold awaits the owner: BLOCKED.
+    print(status_line('STOPPED' if label=='KILLED' or (outdated and not os.path.lexists(marker)) else 'BLOCKED'))
     sys.exit(code)
 
 def taken_over(owner, reason):
@@ -552,7 +576,7 @@ def check_main_lease():
     for p in agents.glob('*Z.md'):
         if p==marker or (agents/(p.stem+'.kill')).exists():continue
         if not safe_file(p):held('FOREIGN MAIN',6,'Another Marker is unsafe; ownership is unverified.')
-        try:fresh=now-p.stat().st_mtime<3600;subject=(p.read_text().splitlines() or [''])[0]
+        try:fresh=now-p.stat().st_mtime<3600;subject=(p.read_text(errors='replace').splitlines() or [''])[0]
         except OSError:continue
         if fresh and subject==MAIN_SUBJECT:
             held('FOREIGN MAIN',6,f'another Main session ({p.stem}) is live; ownership is contested.')
@@ -625,7 +649,7 @@ def retire_own(label,reason):
             settings=(root/'_Instructions/SETTINGS.md').read_text() if safe_file(root/'_Instructions/SETTINGS.md') else ''
             tracking=re.search(r'^### Tracking\n(?:(?!\n### ).)*?\*\*Value:\*\* ([^\n]+)',settings,re.M|re.S)
             if safe_file(own) and not (tracking and tracking[1].strip().lower()=='off'):
-                line=f'{utc_stamp()} - {o.session} - STATUS [session] Session retired: {label}; own Marker removed\n'
+                line=f'{utc_stamp()} - {o.session} - STATUS [session] Session retiring: {label}; removing own Marker\n'
                 out=os.open(own,os.O_WRONLY|os.O_APPEND|getattr(os,'O_NOFOLLOW',0))
                 try:os.write(out,line.encode())
                 finally:os.close(out)
@@ -668,15 +692,28 @@ if role['version_bound'] and (root/'_Axis/CHANGELOG.md').exists():
 if o.retire_stopped:
     print('RETIRE REFUSED: no stop applies to this session (its loaded Axis version matches the installed one); nothing changed.');sys.exit(2)
 effort_floor=['medium']  # the table's floor once effort_below() has read it; named in the EFFORT LOW advice
+effort_helper=[]
+def effort_scale():
+    """host-effort.py, which reads the effort table Effort-Scale.md, loaded once (no bytecode); raises when it cannot load."""
+    if not effort_helper:
+        helper=root/'_Axis/Resources/host-effort.py'
+        if not safe_file(helper):raise ValueError('unsafe helper')
+        spec=importlib.util.spec_from_file_location('axis_turn_effort',helper);scale=importlib.util.module_from_spec(spec);spec.loader.exec_module(scale)
+        effort_helper.append(scale)
+    return effort_helper[0]
+def effort_shown(value):
+    """The effort as the banners show it, as boot.py shows it: a report the 3.34 names place keeps its spelling; another the
+    effort table places shows as its Axis level (`X-High` as `xhigh`); any other stays as reported."""
+    if value.lower() in ('none','minimal','off','fast','low','medium','standard','default','high','xhigh','max'):return value
+    try:return effort_scale().axis_level(value) or value
+    except (Exception,SystemExit):return value
 def effort_below(value):
     """One effort scale (EFS, Task 2026.12.11.07.46.28.954Z): host-effort.py effort_class() over Effort-Scale.md decides; the
     3.34 names decide when that helper cannot load or answer."""
     value=(value or '').strip()
     if not value:return False
     try:
-        helper=root/'_Axis/Resources/host-effort.py'
-        if not safe_file(helper):raise ValueError('unsafe helper')
-        spec=importlib.util.spec_from_file_location('axis_turn_effort',helper);scale=importlib.util.module_from_spec(spec);spec.loader.exec_module(scale)
+        scale=effort_scale()
         below=scale.effort_class(value)=='below'
         try:effort_floor[0]=scale.floor()
         except Exception:pass
@@ -956,7 +993,7 @@ def recover(exit=True):
         if role['exclusive'] or role['name'] in ('Auxiliary','Assistant'):
             try:
                 logs=sorted(p for p in (root/'_Axis/Logs').glob('*Z.md') if safe_file(p))[-3:]
-                state+=['Log '+p.stem+': '+(p.read_text().splitlines() or [''])[0][:80] for p in reversed(logs)]
+                state+=['Log '+p.stem+': '+(p.read_text(errors='replace').splitlines() or [''])[0][:80] for p in reversed(logs)]
             except OSError:pass
         if role['exclusive']:
             try:
@@ -1023,8 +1060,8 @@ if role['name'] in ('Main','Auxiliary','Assistant') and not o.gate:
         for x in brief.due_lines(root,o.session):print(x)
     except Exception:pass
 if role['reply_frame']:
-    project=project_title()  # the messaging opening names the Project as the startup banner does
-    # User design of 26 November 2026: the per-turn banner, the status line and the messaging opening, filled in. Model, effort
+    project=project_title()  # the status line names the Project as the startup banner does
+    # The reply frame filled in: the Messaging Banner and the status line. Model, effort
     # and surface come from --model/--effort/--interaction, else from the frame boot.py wrote for this session, else (Main) the model Flag.
     frame={}
     try:
@@ -1038,11 +1075,20 @@ if role['reply_frame']:
         except (OSError,IndexError,UnicodeError):model=''
     effort=(o.effort if o.effort is not None else frame.get('effort') if isinstance(frame.get('effort'),str) else '') or ''
     effort=effort.strip() if re.fullmatch(r'[A-Za-z][A-Za-z0-9-]{0,15}',effort.strip()) and effort.strip().lower() not in ('unknown','none','cleared') else ''
+    effort=effort_shown(effort) if effort else ''
     shown=model_label(model)+(' '+effort if effort else '');surface=o.interaction or (frame.get('interaction') if isinstance(frame.get('interaction'),str) else '')
-    name=role['short']
-    print('Reply frame: open every reply that hands the turn back to the user with these lines, then one blank line; on terminals end it with one blank line and the status line as its last line. '+'On WhatsApp, SMS and equivalent messaging channels, every message you send, including interim notes sent through a message tool, opens with the three lines; on terminals, progress notes get no frame.')
-    if surface!='channel':
-        print(f"Per-turn banner (terminals and desktop apps):\n>  A X I S   W O R K F L O W\n>  Project:  {project}\n>  Model:    {shown}\n>  Agent:    {name}{' v'+installed if installed else ' (version unavailable)'}")
-        print(f'Status line, the last line on terminals: > {project} - READY:\nWhile background work you started still runs: > {project} - READY: Working in background...\nWhen this session is held and cannot make changes until the owner chooses: > {project} - BLOCKED:\nOnly when this session has ended and retired its Marker: > {project} - STOPPED:')
+    # Owner's design of 11 December 2026 in Form F: the two-line Messaging Banner and the status line, on every surface.
+    title=f'AXIS WORKFLOW v{installed}' if installed else 'AXIS WORKFLOW (version unavailable)'
+    who=next((r['title'] for r in SESSION_ROLES if r['name']==role['short']),role['title'])+' - '+shown  # an Assistant on a shared channel shows as Assistant
+    print('Reply frame: open every reply that hands the turn back to the user with the two banner lines and one blank line; end it with one blank line and the status line as its last line, on every surface. '
+          'A message with nothing new is one line beginning "* ", with no banner, no status line and no Log; a report worth giving is logged first. '
+          'Every message you send that carries something new, including interim notes sent through a message tool, gets the Messaging Banner and the status line; a message with nothing new is one line beginning `* `, with no frame; on terminals, text written while you keep working gets no frame.')
+    print(f'Messaging Banner (terminals, desktop apps and WhatsApp):\n{BAR} **{title}**\n{BAR} {who}')
+    print('Status line, the last line; when two apply, the first of these:\n'
+          f'{frame_status(project,"STOPPED")} only when this session has ended and retired its Marker\n'
+          f'{frame_status(project,"BLOCKED")} when this session is held and cannot make changes until the owner chooses\n'
+          f'{frame_status(project,"ASKING")} when the turn ends on a question the work depends on\n'
+          f'{frame_status(project,"WORKING")} while background work you started will report back\n'
+          f'{frame_status(project,"WAITING")} when the turn is complete and nothing you started runs')
     if surface not in ('interactive','terminal'):
-        print(f"Messaging opening (WhatsApp, SMS and equivalent channels; no status line):\nA X I S   W O R K F L O W\n{name}{' '+installed if installed else ''} {shown}\n{project}")
+        print(f'SMS and other plain-text channels, the same lines with no bar and no asterisks:\n{title}\n{who}\n{frame_status(project,"WAITING",plain=True)}')

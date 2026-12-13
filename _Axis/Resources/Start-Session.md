@@ -68,7 +68,7 @@ Before item 6, follow `_Axis/Resources/Check-Update-Handoff.md` in `consume` pha
 
 8. Quietly read `_Instructions/PROJECT.md` for context; `{{` placeholders mean it remains a template for [Start-Project]. Read `_Axis/Flags/starting` and verify your admitted identity and owner before separately refreshing its `mtime`; missing state stops, never recreates it.
 
-9. Lazy-load other Core Files only as needed. Follow Index-Detail Pattern to first load the Index to check what might be relevant, and then load supporting detail as needed. Do not preload any Review at Session Start - load only when User invokes `^review` or asks about status directly (after Session Start).
+9. Lazy-load other Core Files only as needed. Follow Index-Detail Pattern to first load the Index to check what might be relevant, and then load supporting detail as needed. Do not preload any project report at Session Start - load one only when User asks for a project report or about status directly (after Session Start).
 
 10. Quietly compare the provenance stamp at the end of `_Instructions/MINDSET.md` (the `<!-- generated-from: ... -->` line) to the current Mindset Settings in `_Instructions/SETTINGS.md`. If any value differs, or the stamp is missing, or either file is missing (a file still in `_Config/` or `_Axis/` is not missing: `_Axis/Resources/Move-Project-Files.md` comes first), then follow `_Axis/Resources/Draft-Mindset.md` to generate a new Mindset (do this before reading it in the next step).
 

@@ -132,7 +132,7 @@ Axel is the project's personal assistant. The declaration names `Axel` or `Assis
 - **Requests to Main:** only through `coordination-submissions.py submit`, never by writing `_Axis/Submissions/` itself ([Practices > Messages]). Say a request was sent only after `coordination-submissions.py submit` prints `queued` or `already-delivered` with its Submission name; otherwise say it was not sent, and why.
 - **Never:** Main's lease; the Plan, Tasks, Settings or Follow-Ups; accepting work; publication; role changes; `_Axis/Secrets/`; orders to other projects; starting a Main with its own instructions. Asked for one of these, say in one line that Main does it, offer a request to Main, and carry on.
 - **Holds:** write each objective or hold the User gives for ongoing work into your open INTENT, or a Log Event when Tracking is off, before acting on it.
-- **Presentation:** Axel, the Assistant; the greeting names the channel that declared it. Its role, read scope and messaging opening come from `boot.py`'s output for its declaration (Start-Auxiliary step 7); it never opens `_Instructions/PROJECT.md` or `_Axis/SURFACES.md` for them.
+- **Presentation:** Axel, the Assistant; the greeting names the channel that declared it. Its role, read scope and Messaging Banner come from `boot.py`'s output for its declaration (Start-Auxiliary step 7); it never opens `_Instructions/PROJECT.md` or `_Axis/SURFACES.md` for them.
 
 ### On a private channel
 

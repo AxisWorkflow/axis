@@ -7,6 +7,7 @@
           [--route embedded|file|contract-file] [--governance LIST SHA256] [--instructions] [--save-contract]
   python3 _Axis/Resources/envelope.py launch --spawner SID --team ID --spec FILE [--parent COPY] [--json] [--key-file F | --key K]
   python3 _Axis/Resources/envelope.py reissue --spawner SID --from OLD [--bound-minutes N] [--json] [--key-file F | --key K]
+  python3 _Axis/Resources/envelope.py restart --by SEAT --key K --from OLD [--check] [--json]
   python3 _Axis/Resources/envelope.py governance [--include PATH] [--write | --verify LIST]
   python3 _Axis/Resources/envelope.py instructions                 print the "For every agent" Instructions section
 `check` checks the assembled prompt as [Start-Subagent > Envelope Validation] describes: the first three and final
@@ -23,11 +24,16 @@ Session ID and Marker with its register lines through `startup-state.py record`,
 (`_Temp/Envelopes/{ID}.prompt.txt`), launch-ledger entry and spawn line, and prints one launch card per seat; one
 seat is all or nothing. The spec is a JSON list of seats: slot, role, contract (a file; `{SESSION}` becomes the
 Session ID), work (at most five paths), forecast_minutes, bound_minutes, optional quiet_minutes, tracking, label,
-expected_return, instructions and growth (starts, depth, roles, write_scope, runtime_minutes). `--parent` starts a
+expected_return, instructions and growth (starts, depth, roles, write_scope, runtime_minutes); or an object with
+`seats`, an optional `leader` slot and an optional Team `restart` grant. `--parent` starts a
 grown seat's children after the growth checks; a Lookup, CX, Wiki or Local seat launches alone. `reissue` refuses a
 seat with a live Marker, fences it through `startup-state.py stop` whether or not it finished (3.35: a finished seat
 too, so a cleared successor never lets it write again), then gives its contract a new Session ID and a Marker with
-`continues:`; the old ID is never revived. Seat keys (3.35): `launch` and `reissue` give each seat a fresh key, put its
+`continues:`; the old ID is never revived. `restart` (3.36) is the Team's own re-issue of a stopped or ended seat under
+the restart grant its launch spec gave (`"restart": {"by": "leader"|"peers", "starts": N}`, written into each TEAM:
+part): the leader seat or a peer, proven by its own seat key, gets the same contract under a new Session ID whose Marker
+keeps `spawned-by:` the spawner and adds `restarted-by:`, never past the old seat's bound; `--check` writes nothing.
+Seat keys (3.35): `launch`, `reissue` and `restart` give each seat a fresh key, put its
 SHA-256 in the seat's Marker (`key-sha256:`) and ledger entry, write the prompt file with a placeholder in its SEAT KEY
 line and print the key only on the launch card (with `--json`, also the filled prompt text); the spawner sends the
 prompt with the key filled in and never saves it or runs launch in the background. The record helper then refuses a
@@ -89,8 +95,13 @@ CONTRACT_PIN=re.compile(r'CONTRACT COPY: `(_Temp/Envelopes/([^`]+)\.contract\.md
 CONTRACT_FILE=re.compile(r'CONTRACT FILE: `(_Temp/Envelopes/(\d{4}(?:\.\d{2}){5}\.\d{3}Z)\.contract\.md)` in project root `([^`\n]+)` sha256 ([0-9a-f]{64})\.')
 SHORT_MAX=3500  # bytes of a contract-file prompt
 SLOT=r'[A-Za-z0-9][A-Za-z0-9-]{0,31}'
-TEAM_PART=re.compile(r'Team (?P<team>\d{4}(?:\.\d{2}){5}\.\d{3}Z); slot (?P<slot>'+SLOT+r'); leader (?P<leader>'+SLOT+r'); peers (?P<peers>none|'+SLOT+r' = \d{4}(?:\.\d{2}){5}\.\d{3}Z(?:, '+SLOT+r' = \d{4}(?:\.\d{2}){5}\.\d{3}Z)*); growth (?P<growth>none|up to (?P<starts>\d{1,3}) starts?, depth (?P<depth>\d), roles (?P<roles>[A-Za-z]+(?: [A-Za-z]+)*), write scope (?P<scope>`[^`\n]+`(?: `[^`\n]+`)*), runtime share (?P<share>\d{1,6}) minutes)\.?')
+TEAM_PART=re.compile(r'Team (?P<team>\d{4}(?:\.\d{2}){5}\.\d{3}Z); slot (?P<slot>'+SLOT+r'); leader (?P<leader>'+SLOT+r'); peers (?P<peers>none|'+SLOT+r' = \d{4}(?:\.\d{2}){5}\.\d{3}Z(?:, '+SLOT+r' = \d{4}(?:\.\d{2}){5}\.\d{3}Z)*); growth (?P<growth>none|up to (?P<starts>\d{1,3}) starts?, depth (?P<depth>\d), roles (?P<roles>[A-Za-z]+(?: [A-Za-z]+)*), write scope (?P<scope>`[^`\n]+`(?: `[^`\n]+`)*), runtime share (?P<share>\d{1,6}) minutes)(?:; restart by (?P<restart_by>leader|peers), up to (?P<restart_starts>\d{1,2}) starts?)?\.?')
 GROWTH_ROLES=('Worker','Lookup','CX')
+# Team restart (3.36): a launch may grant the Team itself the restart of a stopped or ended seat, by its leader seat or
+# by any peer, up to RESTART_MAX starts for the whole Team. `restart` re-issues under that grant without the spawner.
+RESTART_BY=('leader','peers')
+RESTART_MAX=10
+LEDGER_WAIT=60  # seconds a launch, re-issue or restart waits for the Team's launch ledger before it refuses
 FIXED_SHAPE=('Lookup','CX','Wiki','Local')  # always a Team of one: no peers, no growth
 SESSION_ID=re.compile(r'\d{4}(?:\.\d{2}){5}\.\d{3}Z')
 CREDENTIAL=re.compile(r'(AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|sk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}|xox[abpr]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|AGE-SECRET-KEY-[0-9A-Z]{20,})')
@@ -136,7 +147,7 @@ def contract_file_line(path,root,digest):
 def team_part(value):
     """(fields, None) for a well-formed TEAM: part value, else (None, one reason)."""
     m=TEAM_PART.fullmatch(value.strip())
-    if m is None:return None,'malformed (Team {ID}; slot {slot}; leader {slot}; peers none | {slot} = {ID}, ...; growth none | up to {N} starts, depth {D}, roles {roles}, write scope `{path}` ..., runtime share {M} minutes)'
+    if m is None:return None,'malformed (Team {ID}; slot {slot}; leader {slot}; peers none | {slot} = {ID}, ...; growth none | up to {N} starts, depth {D}, roles {roles}, write scope `{path}` ..., runtime share {M} minutes[; restart by leader | peers, up to {N} starts])'
     peers=[] if m['peers']=='none' else [tuple(x.split(' = ')) for x in m['peers'].split(', ')]
     if any(slot==m['slot'] for slot,_ in peers) or len({x for _,x in peers})!=len(peers):return None,'peers repeat a seat or name the seat itself'
     growth=None
@@ -150,7 +161,11 @@ def team_part(value):
         scope=re.findall(r'`([^`]+)`',m['scope'])
         if any(not project_path(x) for x in scope):return None,'growth write scope must be project paths'
         growth={'starts':int(m['starts']),'depth':depth,'roles':roles,'scope':scope,'share':int(m['share'])}
-    return {'team':m['team'],'slot':m['slot'],'leader':m['leader'],'peers':peers,'growth':growth},None
+    restart=None
+    if m['restart_by']:
+        if not 1<=int(m['restart_starts'])<=RESTART_MAX:return None,f'restart starts must be 1 to {RESTART_MAX}'
+        restart={'by':m['restart_by'],'starts':int(m['restart_starts'])}
+    return {'team':m['team'],'slot':m['slot'],'leader':m['leader'],'peers':peers,'growth':growth,'restart':restart},None
 
 def project_path(value):
     """True for a relative, normalized project path that is not under _Axis/Secrets/ or a parent folder."""
@@ -480,9 +495,18 @@ class Ledger:
         safe_write_dirs(root,('_Temp','Envelopes'))
         self.path=folder/(team+'.launches.jsonl');self.team=team
         self.fd=os.open(self.path,os.O_RDWR|os.O_APPEND|os.O_CREAT|getattr(os,'O_NOFOLLOW',0),0o644)
-        try:
-            import fcntl;fcntl.flock(self.fd,fcntl.LOCK_EX)
-        except (ImportError,OSError):pass  # without advisory locks the count is advisory, as the session count is
+        # A bounded back-off (3.36): a holder that hangs never holds every later launch; the lock ends with its process.
+        try:import fcntl
+        except ImportError:return  # without advisory locks the count is advisory, as the session count is
+        until=time.monotonic()+LEDGER_WAIT;attempt=0
+        while True:
+            try:fcntl.flock(self.fd,fcntl.LOCK_EX|fcntl.LOCK_NB);return
+            except (BlockingIOError,PermissionError):pass  # a macOS share reports a held lock as permission denied
+            except OSError:return
+            if time.monotonic()>=until:
+                os.close(self.fd);self.fd=None
+                raise LaunchError(f'the launch ledger of Team {team} stayed busy for {LEDGER_WAIT} seconds; another launch, re-issue or restart holds it')
+            time.sleep(min(0.5,0.02*2**min(attempt,5)));attempt+=1
     def entries(self):
         os.lseek(self.fd,0,os.SEEK_SET);raw=b''
         while True:
@@ -620,12 +644,21 @@ def seat_spec(raw,index):
         seat['growth']=g
     return seat
 
-def team_line(team,seat,leader,peers):
+def team_line(team,seat,leader,peers,restart=None):
     growth='none'
     g=seat.get('growth')
     if g:growth=f'up to {g["starts"]} start{"s" if g["starts"]!=1 else ""}, depth {g["depth"]}, roles {" ".join(g["roles"])}, write scope '+' '.join(f'`{w}`' for w in g['scope'])+f', runtime share {g["share"]} minutes'
     named=', '.join(f'{slot} = {sid}' for slot,sid in peers) or 'none'
-    return f'TEAM: Team {team}; slot {seat["slot"]}; leader {leader}; peers {named}; growth {growth}.'
+    again=f'; restart by {restart["by"]}, up to {restart["starts"]} start{"s" if restart["starts"]!=1 else ""}' if restart else ''
+    return f'TEAM: Team {team}; slot {seat["slot"]}; leader {leader}; peers {named}; growth {growth}{again}.'
+
+def restart_spec(raw,leader):
+    """The Team's restart grant from a launch spec ({"by": "leader"|"peers", "starts": N}), None, or LaunchError."""
+    if raw is None:return None
+    if not isinstance(raw,dict) or set(raw)!={'by','starts'} or raw['by'] not in RESTART_BY or type(raw['starts']) is not int or not 1<=raw['starts']<=RESTART_MAX:
+        raise LaunchError(f'restart must be {{"by": "leader" or "peers", "starts": 1 to {RESTART_MAX}}}')
+    if raw['by']=='leader' and leader=='spawner':raise LaunchError('restart by leader needs a leader seat; with the spawner as leader, grant restart by peers or re-issue')
+    return dict(raw)
 
 def seat_contract(root,seat,sid,team_text):
     """The seat's contract text with its Session ID, Marker paths and TEAM: part; LaunchError if it cannot carry them."""
@@ -713,8 +746,8 @@ def launch(root,spawner,team,seats_raw,parent=None,now=None,clock=time.time,proo
     the filled prompt text; the prompt file keeps the placeholder."""
     proof=tuple(proof)
     if not SESSION_ID.fullmatch(spawner):raise LaunchError('--spawner needs a Session ID')
-    if isinstance(seats_raw,dict):leader_word=seats_raw.get('leader');seats_raw=seats_raw.get('seats')
-    else:leader_word=None
+    if isinstance(seats_raw,dict):leader_word=seats_raw.get('leader');restart_raw=seats_raw.get('restart');seats_raw=seats_raw.get('seats')
+    else:leader_word=restart_raw=None
     if not isinstance(seats_raw,list) or not seats_raw:raise LaunchError('the spec is a JSON list of seats')
     seats=[seat_spec(x,i) for i,x in enumerate(seats_raw)]
     if len({x['slot'] for x in seats})!=len(seats):raise LaunchError('two seats share a slot')
@@ -753,10 +786,13 @@ def launch(root,spawner,team,seats_raw,parent=None,now=None,clock=time.time,proo
         elif earlier:leader=team_leader(root,earlier) or 'spawner'
         else:leader=seats[0]['slot'] if len(seats)==1 else 'spawner'
         if not re.fullmatch(SLOT,str(leader)):raise LaunchError('leader must be a slot or "spawner"')
+        restart=restart_spec(restart_raw,leader)
+        if restart and not many:raise LaunchError('restart: a Team of one has no peer to restart it; its spawner re-issues it')
+        if restart and parent_id:raise LaunchError('restart: the grant is given when the Team starts, never to grown children')
         def team_text(x,ids):
             if x['row']['name'] in FIXED_SHAPE or not (many or x.get('growth')):return ''
             peers=[(y['slot'],ids[y['slot']]) for y in seats if y is not x and y['row']['name'] not in FIXED_SHAPE]+[p for p in others if p[0]!=x['slot']]
-            return team_line(team,x,leader,peers)
+            return team_line(team,x,leader,peers,restart)
         # Check every seat with nothing written; a refusal here starts nobody.
         fake={x['slot']:PLACEHOLDER[:-4]+f'{i:03d}Z' for i,x in enumerate(seats)}
         for x in seats:
@@ -879,6 +915,139 @@ def reissue(root,spawner,old,now=None,bound_minutes=None,forecast_minutes=None,p
                              'key':key,'prompt_text':text}],'failed':None}
     finally:ledger.close()
 
+def epoch_of(ident):
+    """Seconds since the epoch for a UTC identifier time."""
+    return datetime.datetime.strptime(ident[:-1],'%Y.%m.%d.%H.%M.%S.%f').replace(tzinfo=datetime.timezone.utc).timestamp()
+
+def seat_key_holds(root,sid,key):
+    """True when SID's Marker has exactly one `key-sha256:` line and KEY is the seat key it names."""
+    try:text=(Path(root)/'_Axis/Agents'/(sid+'.md')).read_text(encoding='utf-8')
+    except (OSError,UnicodeError):return False
+    anchors=[x.split(':',1)[1].strip() for x in text.splitlines() if x.startswith('key-sha256:')]
+    if len(anchors)!=1 or not isinstance(key,str) or not SEAT_KEY.fullmatch(key):return False
+    return secrets.compare_digest(hashlib.sha256(key.encode('ascii')).hexdigest(),anchors[0])
+
+def restart_grant(root,entry):
+    """(grant, leader slot, None) from the TEAM: part of ENTRY's own contract copy, checked against its ledger SHA-256;
+    (None, None, reason) when the seat has no restart grant."""
+    copy=Path(root)/(entry.get('copy') or '')
+    try:raw=copy.read_bytes()
+    except OSError:return None,None,f'contract copy of {entry["seat"]} is missing'
+    if not entry.get('copy') or copy.is_symlink() or not entry.get('copy_sha256') or hashlib.sha256(raw).hexdigest()!=entry['copy_sha256']:
+        return None,None,f'contract copy of {entry["seat"]} changed since launch'
+    text=raw.decode('utf-8','replace');region=contract_region(text)
+    hit=re.search(r'(?m)^[ \t]*TEAM:[ \t]*([^\n]*)$',text[region[0]:region[1]]) if region else None
+    fields=team_part(hit[1])[0] if hit else None
+    if not fields or not fields.get('restart'):return None,None,f'seat {entry["seat"]} carries no restart grant; its spawner re-issues it'
+    return fields['restart'],fields['leader'],None
+
+def startup_module(root):
+    """The project's record helper, loaded in-process (the installed one when the project's copy is a link or missing)."""
+    import importlib.util
+    script=Path(root)/STARTUP
+    if script.is_symlink() or not script.is_file():script=PRODUCT/STARTUP
+    spec=importlib.util.spec_from_file_location('axis_envelope_startup',script);module=importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module);return module
+
+def restart(root,by,old,key,now=None,check_only=False):
+    """Restart OLD, a stopped or ended seat of BY's Team, under the restart grant in OLD's own contract copy (3.36): the
+    Team's leader or a peer, never the spawner, re-issues the same contract to a new Session ID. The successor keeps the
+    spawner's register (`spawned-by:` the spawner, so its Monitoring and stop ladder still hold), adds `restarted-by:`,
+    and never outlasts the old seat's bound. Nothing is fenced here: the old seat must already carry a stop record or
+    have no Marker. CHECK_ONLY checks everything and writes nothing. Returns a launch card with the new seat key."""
+    if not SESSION_ID.fullmatch(by or '') or not SESSION_ID.fullmatch(old or '') or by==old:raise LaunchError('--by and --from need two different Session IDs')
+    if not marker_live(root,by,now):raise LaunchError(f'restarter {by} has no live Marker')
+    if not seat_key_holds(root,by,key):raise LaunchError(f'restarter {by}: pass its own seat key with --key')
+    first,found=marker_lines(root,old)
+    if first is not None and first.endswith('Delegated Team member'):raise LaunchError(f'seat {old} is a child-Team member; its sponsor replaces it through the Team (team-delegation.py replace)')
+    if marker_live(root,old,now):raise LaunchError(f'seat {old} is still live; the Team restarts a seat only after it stopped or ended (its spawner stops a quiet seat: Practices/Monitoring.md > Stop ladder)')
+    killed=os.path.lexists(Path(root)/'_Axis/Agents'/(old+'.kill'))
+    if first is not None and not killed:raise LaunchError(f'seat {old} has a Marker and no stop record; its spawner fences it first, then the Team restarts it')
+    team,entry=find_entry(root,old)
+    if entry is None:raise LaunchError(f'seat {old} was not started by envelope.py launch; its spawner re-issues it')
+    _,mine=marker_lines(root,by)
+    if mine.get('team')!=team:raise LaunchError(f'restarter {by} is not a seat of Team {team}')
+    spawner=entry.get('spawned_by')
+    if not SESSION_ID.fullmatch(spawner or ''):raise LaunchError(f'seat {old} names no spawner')
+    if by==spawner:raise LaunchError(f'{by} is the spawner of {old}; a spawner re-issues its own seat (envelope.py reissue)')
+    # A member that finished (DONE with nothing open, or its spawner's return line) and left no Marker was not stopped:
+    # the Team never re-runs accepted work. Its spawner decides (CHK-ADM R-DONE).
+    if not killed and finished(root,spawner,old):raise LaunchError(f'seat {old} finished its work; its spawner decides whether to re-issue it')
+    ledger=Ledger(root,team)
+    try:
+        tree=Tree(ledger.entries())
+        later=[e['seat'] for e in tree.by.values() if e.get('continues')==old]
+        if later:raise LaunchError(f'seat {old} was already re-issued as {later[0]}')
+        me=tree.by.get(by)
+        if me is None:raise LaunchError(f'restarter {by} was not started in Team {team} by envelope.py launch')
+        if tree.canon(by)==tree.canon(old):raise LaunchError(f'{by} continues {old}; a seat never restarts its own line')
+        if me.get('role') in FIXED_SHAPE:raise LaunchError(f'a {me["role"]} seat never restarts another')
+        grant,leader,why=restart_grant(root,entry)
+        if grant is None:raise LaunchError('restart: '+why)
+        if grant['by']=='leader' and me['slot']!=leader:raise LaunchError(f'restart: the grant names the leader ({leader}); {by} holds slot {me["slot"]}')
+        used=sum(1 for e in tree.by.values() if e.get('restarted_by'))
+        if used>=grant['starts']:raise LaunchError(f'restart: the Team has used {used} of its {grant["starts"]} restart start{"s" if grant["starts"]!=1 else ""}; its spawner decides')
+        holder=tree.canon(old)
+        running=[e['seat'] for e in tree.by.values() if e.get('parent') and tree.canon(e['parent'])==holder and not finished(root,spawner,e['seat'])]
+        if running:raise LaunchError('children still running: '+', '.join(running)+'; restart after their DONE or stop')
+        copy=Path(root)/entry['copy'];text=copy.read_bytes().decode('utf-8');region=contract_region(text)
+        if region is None:raise LaunchError(f'contract copy of {old} has no TASK CONTRACT:')
+        body=text[region[0]+len('TASK CONTRACT:'):region[1]].strip()
+        # Never wider than the original grant: the same contract, work paths and limits, and the old seat's bound.
+        clock=time.time() if now is None else now
+        try:began=epoch_of(entry['time']);bound_at=began+60*int(entry['bound_minutes']);forecast_at=began+60*int(entry.get('forecast_minutes',entry['bound_minutes']))
+        except (KeyError,TypeError,ValueError):raise LaunchError(f'the launch record of {old} has no start time or bound') from None
+        left=int((bound_at-clock)//60)
+        if left<1:raise LaunchError(f'seat {old} is past its bound; its spawner decides whether to re-issue it')
+        seat={'slot':entry['slot'],'label':entry.get('label',entry['slot']),'role':entry['role'],'row':role_row(entry['role']),'contract':str(copy),'work':entry.get('work',[]),
+              'forecast_minutes':max(1,min(left,int((forecast_at-clock)//60))),'bound_minutes':left,
+              'quiet_minutes':int(entry.get('quiet_minutes',30)),'tracking':entry.get('tracking','writes'),'expected_return':None}
+        if seat['row'] is None:raise LaunchError('unknown role '+str(entry['role']))
+        if entry.get('parent'):growth_check(root,tree,tree.canon(entry['parent']),[seat])
+        limit=max_sessions(root)
+        if live_sessions(root,now)+1>limit:raise LaunchError(f'Max Concurrent Sessions: the limit of {limit} is reached')
+        state,every=instructions(root);every=every if state=='sorted' else None
+        def contract_for(sid):
+            out=body.replace(old,sid)
+            sources=re.search(r'(?m)^[ \t]*SOURCES:[^\n]*$',out)
+            if sources is None:raise LaunchError('contract: missing SOURCES:')
+            return (out[:sources.end()]+f' Earlier seat {old} (restarted as you by your Team): its notes in your work folder and its Tracking file `_Axis/Tracking/{old}.md`;'
+                    f' pick up its work from them. Every open ASK addressed to {old} is yours: answer each once with a REPLY.'+out[sources.end():])
+        build(root,seat,PLACEHOLDER,contract_for(PLACEHOLDER),every,False)
+        try:role=spawner_role(root,spawner)
+        except LaunchError:role=found.get('starter-role') or 'Main'
+        fenced='stopped' if killed else 'missing'
+        if check_only:
+            return {'ready':{'seat':old,'slot':seat['slot'],'team':team,'spawner':spawner,'grant':grant,'used':used,'bound_minutes':left,'fenced':fenced},'launched':[],'failed':None}
+        start=clock;key_new,key_sha256=new_key()
+        marker=register(seat,spawner,role,team,start,continues=old,key_sha256=key_sha256)[0]+f'restarted-by: {by}\n'
+        module=startup_module(root);session=module.Session(str(root),by,proof=(key,None))
+        try:
+            session.guard()
+            sid,_=session.record('Agents',lambda _:marker,renew_lease=False)
+        except module.Fault as e:raise LaunchError('Marker: '+e.code+(' '+e.path if e.path else '')) from None
+        finally:session.close()
+        written=[];entered=False
+        try:
+            prompt,copy_rel,digest,route=build(root,seat,sid,contract_for(sid),every,True);written.append(copy_rel)
+            prompt_rel=f'_Temp/Envelopes/{sid}.prompt.txt';safe_write(root,('_Temp','Envelopes'),f'{sid}.prompt.txt',prompt);written.append(prompt_rel)
+            text_filled=filled(prompt,key_new)
+            _,bound=register(seat,spawner,'',team,start)
+            ledger.append({'seat':sid,'slot':seat['slot'],'label':seat['label'],'role':seat['role'],'team':team,'spawned_by':spawner,'parent':entry.get('parent'),'continues':old,
+                           'restarted_by':by,'work':seat['work'],'bound_minutes':seat['bound_minutes'],'forecast_minutes':seat['forecast_minutes'],'quiet_minutes':seat['quiet_minutes'],
+                           'tracking':seat['tracking'],'copy':copy_rel,'copy_sha256':digest,'prompt_sha256':hashlib.sha256(prompt.encode()).hexdigest(),'time':identifier(start),
+                           'key_sha256':key_sha256});entered=True
+            code,out=helper(root,'track','--session',by,'--key',key,'--type','STATUS','--scope','restart','--text',f'{old} restarted as {sid} {seat["label"]} bound {bound} (Team restart {used+1} of {grant["starts"]}; spawner {spawner})')
+            if code!=0 or out.get('status')!='appended':raise LaunchError('restart line: '+str(out.get('code','track failed')))
+        except (LaunchError,ValueError,OSError) as e:
+            if entered:ledger.append({'seat':sid,'withdrawn':True})
+            remove(root,*written,f'_Axis/Agents/{sid}.md')
+            raise LaunchError(str(e)) from None
+        return {'launched':[{'slot':seat['slot'],'seat':sid,'role':seat['role'],'token':seat['row']['token'],'agent_type':seat['row']['agent_type'],'route':route,'prompt':prompt_rel,
+                             'prompt_bytes':len(prompt.encode()),'copy':copy_rel,'copy_sha256':digest,'marker':f'_Axis/Agents/{sid}.md','bound':bound,'continues':old,'fenced':fenced,
+                             'restarted_by':by,'key':key_new,'prompt_text':text_filled}],'failed':None}
+    finally:ledger.close()
+
 def finished(root,spawner,seat):
     """True when SEAT has a tombstone, its spawner closed it with a return line, or it wrote DONE and left no INTENT open."""
     if os.path.lexists(Path(root)/'_Axis/Agents'/(seat+'.kill')):return True
@@ -899,13 +1068,14 @@ def card_text(card):
     lines=[f'SEAT {card["slot"]} {card["seat"]} {card["role"]} ({card["token"]}, host agent type {card["agent_type"] or "none"})',
            f'  prompt: {card["prompt"]} ({card["prompt_bytes"]} bytes, route {card["route"]})']
     if card['copy']:lines.append(f'  contract copy: {card["copy"]} sha256 {card["copy_sha256"]}')
-    lines.append(f'  marker: {card["marker"]}; bound {card["bound"]}'+(f'; continues {card["continues"]}' if card.get('continues') else '')+(f'; child of {card["parent"]}' if card.get('parent') else ''))
-    if card.get('fenced'):lines.append(f'  fenced: {card["continues"]} '+('has no Marker' if card['fenced']=='missing' else 'stopped (tombstone, killed-by the spawner)')+' before re-issue')
+    lines.append(f'  marker: {card["marker"]}; bound {card["bound"]}'+(f'; continues {card["continues"]}' if card.get('continues') else '')+(f'; child of {card["parent"]}' if card.get('parent') else '')+(f'; restarted by {card["restarted_by"]}' if card.get('restarted_by') else ''))
+    if card.get('fenced') and card.get('restarted_by'):lines.append(f'  fenced: {card["continues"]} '+('has no Marker' if card['fenced']=='missing' else 'carries a stop record')+' before the restart')
+    elif card.get('fenced'):lines.append(f'  fenced: {card["continues"]} '+('has no Marker' if card['fenced']=='missing' else 'stopped (tombstone, killed-by the spawner)')+' before re-issue')
     if card.get('key'):lines.append(f'  seat key: {card["key"]} (send the prompt with this key in place of {KEY_PLACEHOLDER}; never save it)')
     return '\n'.join(lines)
 
 def main():
-    p=argparse.ArgumentParser(description='Axis envelope tools (reads only, except governance --write, assemble copies, launch and reissue)')
+    p=argparse.ArgumentParser(description='Axis envelope tools (reads only, except governance --write, assemble copies, launch, reissue and restart)')
     sub=p.add_subparsers(dest='command',required=True);sub.add_parser('new')
     c=sub.add_parser('check');c.add_argument('--file');c.add_argument('--max-bytes',type=int);c.add_argument('--role');c.add_argument('--contract',action='store_true');c.add_argument('--root',default='.')
     s=sub.add_parser('assemble');s.add_argument('--role',required=True);s.add_argument('--contract-file',required=True);s.add_argument('--root',default='.')
@@ -919,8 +1089,19 @@ def main():
     for x in (l,r):
         # The spawner's own proof, passed on to the record helper: Main's key file path, or a keyed seat's key.
         proven=x.add_mutually_exclusive_group();proven.add_argument('--key-file');proven.add_argument('--key')
+    t=sub.add_parser('restart');t.add_argument('--root',default='.');t.add_argument('--by',required=True);t.add_argument('--key',required=True);t.add_argument('--from',dest='old',required=True)
+    t.add_argument('--check',action='store_true');t.add_argument('--json',action='store_true')
     a=p.parse_args()
     if a.command=='new':print(secrets.token_hex(16));return 0
+    if a.command=='restart':
+        try:result=restart(a.root,a.by,a.old,a.key,check_only=a.check)
+        except (LaunchError,ValueError,OSError) as e:
+            print(json.dumps({'launched':[],'failed':str(e)}) if a.json else 'FAIL: '+str(e));return 1
+        if a.json:print(json.dumps(result,sort_keys=True));return 0
+        if a.check:
+            r=result['ready'];print(f'READY: {r["seat"]} ({r["slot"]}) can be restarted by your Team: restart {r["used"]+1} of {r["grant"]["starts"]}, bound {r["bound_minutes"]} minutes; nothing was written');return 0
+        for card in result['launched']:print(card_text(card))
+        print('OK: restarted; start the seat now with your host\'s agent tool and its seat key filled in. If your host refuses the start, ASK its spawner to re-issue it (Practices/Teams.md > Restart)');return 0
     if a.command in ('launch','reissue'):
         proof=('--key-file',a.key_file) if a.key_file is not None else ('--key',a.key) if a.key is not None else ()
         try:

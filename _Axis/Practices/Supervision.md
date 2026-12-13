@@ -118,7 +118,7 @@ Feature-detect the exact adapter at the point of use. Require one unambiguous Ho
 
 ## `^^status [child|all]`
 
-1. Default to `all`. Resolve the requested scope, then collect a portfolio synopsis from each child's Project, Plan, active and Blocked Tasks, newest Status and Snapshot, open Follow-Ups and Reminders, Agent picture, Tracking tails, and Message Subjects. Do not run the child's `^review` command or edit anything there.
+1. Default to `all`. Resolve the requested scope, then collect a portfolio synopsis from each child's Project, Plan, active and Blocked Tasks, newest Status and Snapshot, open Follow-Ups and Reminders, Agent picture, Tracking tails, and Message Subjects. Do not write a project report in the child or edit anything there.
 
 2. Parent Main may use Supervisor Subagents under [Practices > Supervision > Supervisor Subagents]; Auxiliary performs the read itself and cannot spawn.
 

@@ -11,14 +11,14 @@
   Follow Up, and Agent Activity. The full-width Teams, Messages and Jobs card
   follows, then a conditional Wiki card when data exists. Another thin divider
   leads to the full-width Plan card (with the ^plan diagram rendered inline
-  when possible), followed directly by an always-visible full-width Review
-  card and the Snapshots card. Metrics sit in the header; the fixed footer
+  when possible), followed directly by an always-visible full-width Project
+  report card and the Snapshots card. Metrics sit in the header; the fixed footer
   carries the refresh timestamp and Reload control.
 
   The Dashboard is the LIVE view of the project and it always refreshes on its
   own; there is no static or snapshot mode and no way to turn refreshing off.
-  The static views are `^status web` (a quick-look page) and a Review
-  (`^review`, a dated report). That split is deliberate: see [Practices > Dashboard].
+  The static views are `^status web` (a quick-look page) and a project report
+  (a dated report; ask your Agent). That split is deliberate: see [Practices > Dashboard].
 
   How to launch:
   - Best: ask your Agent to run the `^dashboard` command.
@@ -27,7 +27,7 @@
     then open  http://127.0.0.1:8000/_Axis/Dashboard/
   - A web server is REQUIRED - live file reads and directory listings do not
     work from a `file://` page. Without one there is no Dashboard; use
-    `^status web` or `^review` instead.
+    `^status web` or a project report instead.
   - Never substitute a general-purpose project-root server. The bundled server
     is loopback-only, read-only, and exposes only the Dashboard read contract.
   - Mermaid diagrams use the pinned same-origin bundle shipped beside this
@@ -263,7 +263,7 @@
       <a href="./#doc=../SPECIFICATION.md" target="_blank" rel="noopener" role="menuitem">Specification</a>
       <hr>
       <div class="menu-head">Browse records</div>
-      <a href="./#family=Reviews" target="_blank" rel="noopener" role="menuitem">Reviews</a>
+      <a href="./#family=Reviews" target="_blank" rel="noopener" role="menuitem">Project reports</a>
       <a href="./#family=CX" target="_blank" rel="noopener" role="menuitem">Cross-examinations (CX)</a>
       <a href="./#family=Audit" target="_blank" rel="noopener" role="menuitem">Audits</a>
       <a href="./#family=Snapshots" target="_blank" rel="noopener" role="menuitem">Snapshots</a>
@@ -317,7 +317,7 @@
   <section class="card wide" id="wiki" style="display:none"><h2>Wiki</h2><div class="muted">loading…</div></section>
   <hr class="section-divider" aria-hidden="true">
   <section class="card wide" id="plan"><h2>Plan</h2><div class="muted">loading…</div></section>
-  <section class="card wide listcard" id="status"><h2>Review</h2><div class="muted">loading…</div></section>
+  <section class="card wide listcard" id="status"><h2>Project report</h2><div class="muted">loading…</div></section>
   <section class="card wide" id="snapshots"><h2>Snapshots</h2><div class="muted">loading…</div></section>
 </div>
 <main id="reader" hidden></main>
@@ -419,13 +419,13 @@ async function listDir(url){
 }
 const MEMOS = "../../_Memos/";
 function reviewKey(path){ const f = path.split("/").pop(); return /^\d{4}-\d\d-\d\d - /.test(f) ? f.slice(0,10).replace(/-/g, ".") + f.slice(10) : f; }
-async function listReviews(){                     // live Review memos (2.08), plus legacy Reviews/ and pre-2.01 Status/; newest first, as paths
+async function listReviews(){                     // project reports (3.36) and Review memos (2.08), plus legacy Reviews/ and pre-2.01 Status/; newest first, as paths
   const out = []; let ok = false, err = null;
   for (const d of [MEMOS, DIRS.Reviews, "../Status/"]) {
-    try { for (const f of await listDir(d)) if (!d.startsWith(MEMOS) || f.includes(" - Review - ")) out.push(d + f); ok = true; }
+    try { for (const f of await listDir(d)) if (!d.startsWith(MEMOS) || f.includes(" - Project report - ") || f.includes(" - Review - ")) out.push(d + f); ok = true; }
     catch(e){ if (!e || e.status !== 404) err = e; }
   }
-  if (!ok && err) throw err;                       // every folder missing is simply "no Review yet"
+  if (!ok && err) throw err;                       // every folder missing is simply "no project report yet"
   return out.sort((a,b) => reviewKey(b).localeCompare(reviewKey(a)));
 }
 async function listAgentEntries(){                 // one listing carries Markers and their kill tombstones
@@ -813,32 +813,32 @@ async function renderMindset(partial){             // every Mindset Setting in a
     (items.length ? `<dl class="detail-list">` + items.join("") + `</dl>` : `<div class="muted">None</div>`);
 }
 
-async function renderStatus(partial){              // newest Review distilled to its opening synopsis
+async function renderStatus(partial){              // newest project report distilled to its opening synopsis
   let files = [];
   try { files = await listReviews(); }
-  catch(e){ markPartial(partial, "Review"); el("status").innerHTML = "<h2>Review</h2><div class='muted'>Could not read Reviews.</div>"; return; }
+  catch(e){ markPartial(partial, "Project report"); el("status").innerHTML = "<h2>Project report</h2><div class='muted'>Could not read project reports.</div>"; return; }
   if (!files.length) {
-    el("status").innerHTML = "<h2>Review</h2><div class='muted'>No Review yet - use <code>^review</code>.</div>";
+    el("status").innerHTML = "<h2>Project report</h2><div class='muted'>No project report yet - ask your Agent for one.</div>";
     return;
   }
   let html = "";
   try {
     const md = await read(files[0]);
     const lines = md.split("\n");
-    const topic = lines[0].replace(/^#*\s*(?:Review|Status)\s*[:-]\s*/i, "").trim() || "Review";
-    const summary = md.split(/^## Summary[ \t]*$/m)[1];   // a Review memo keeps its synopsis under ## Summary
+    const topic = lines[0].replace(/^#*\s*(?:Project report|Review|Status)\s*[:-]\s*/i, "").trim() || "Project report";
+    const summary = md.split(/^## Summary[ \t]*$/m)[1];   // a project report keeps its synopsis under ## Summary
     const body = summary !== undefined ? summary.split(/^#/m)[0] : lines.slice(2).join("\n");
     const paras = body.split(/\n\s*\n/).map(s => s.trim()).filter(s => s && !/^#/.test(s));
     let syn = (paras[0] || "").replace(/\*\*/g, "");
     if (syn.length > 420) syn = syn.slice(0, 420) + "…";
-    const age = await recordAgeHours(files[0].split("/").pop(), files[0], partial, "Review");
+    const age = await recordAgeHours(files[0].split("/").pop(), files[0], partial, "Project report");
     const when = age === null ? "" : age < 1 ? "under an hour ago" : age < 48 ? Math.round(age) + "h ago" : Math.round(age/24) + "d ago";
     html = `<div class="kv"><b>${esc(topic)}</b>${when ? ` <span class="muted">· ${esc(when)}</span>` : ""}</div>` +
            (syn ? `<div>${esc(syn)}</div>` : `<div class="muted">No synopsis in the latest report.</div>`);
-  } catch(e){ markPartial(partial, "Review"); el("status").innerHTML = "<h2>Review</h2><div class='muted'>Could not read the newest Review.</div>"; return; }
-  el("status").innerHTML = `<h2>Review</h2><div class="scrollbody">` + html + `</div>` +
-    `<a class="more" href="${esc(files[0])}" data-doc="${esc(files[0])}">Read the full Review…</a>` +
-    `<button type="button" class="more" onclick="showFamily('Reviews')">All Reviews…</button>`;
+  } catch(e){ markPartial(partial, "Project report"); el("status").innerHTML = "<h2>Project report</h2><div class='muted'>Could not read the newest project report.</div>"; return; }
+  el("status").innerHTML = `<h2>Project report</h2><div class="scrollbody">` + html + `</div>` +
+    `<a class="more" href="${esc(files[0])}" data-doc="${esc(files[0])}">Read the full report…</a>` +
+    `<button type="button" class="more" onclick="showFamily('Reviews')">All project reports…</button>`;
 }
 
 async function collectOperationalNotices(partial){ // actionable notices for the Status assessment
@@ -865,7 +865,7 @@ async function collectOperationalNotices(partial){ // actionable notices for the
               const age = await fileAgeHours(base + href + "/", partial, "Status");
               if (age !== null && age > LOCK_TIMEOUT_HOURS)
                 locks.push(decodeURIComponent(href).split("/").pop() + ".lock/");
-            } } catch(e){ markUnlessMissing(partial, "Status", e); }   // Reviews/ is absent until the first ^review
+            } } catch(e){ markUnlessMissing(partial, "Status", e); }   // Reviews/ is a legacy folder; most projects have none
     }
     const u = [...new Set(locks)];
     if (u.length) notices.push({html:`A stale write lock may be blocking work: ${esc(u.slice(0,3).join(", "))}${u.length>3?" …":""}.`, important:false});
@@ -968,12 +968,12 @@ async function renderAgentActivity(partial){       // Agent-owned due work, rank
       else if (age !== null && age > 48) rows.push({ rank: age, warn: true,
         html: `Last Snapshot ${Math.round(age/24)}d ago - <code>^save</code>` });
     } catch(e){ markPartial(partial, "Agent Activity"); }
-    try {                                           // Review cadence (7-day window)
+    try {                                           // project report cadence (7-day window)
       const sf = (await listReviews())[0];
       const age = sf ? await recordAgeHours(sf.split("/").pop(), sf, partial, "Agent Activity") : null;
-      if (!sf) rows.push({ rank: 800, warn: true, html: `No Review yet - <code>^review</code>` });
+      if (!sf) rows.push({ rank: 800, warn: true, html: `No project report yet - ask your Agent for one` });
       else if (age !== null && age > 168) rows.push({ rank: age, warn: true,
-        html: `Last Review ${Math.round(age/24)}d ago - <code>^review</code>` });
+        html: `Last project report ${Math.round(age/24)}d ago - ask your Agent for a new one` });
     } catch(e){ markPartial(partial, "Agent Activity"); }
   }
   try {                                             // Ideas that have never been reviewed
@@ -1291,9 +1291,9 @@ async function renderMetrics(partial){             // count line in the header, 
   let anyFail = false;
   let anyLogs = false;                             // same activity gate as Next Actions: a brand-new project is not overdue
   try { anyLogs = (await listDir(DIRS.Logs)).length > 0; } catch(e){ markPartial(partial, "Header Metrics"); }
-  const CADENCE = { Snapshots: 48, Reviews: 168 }; // hours - the documented 48-hour Snapshot and 7-day Review cadences
+  const CADENCE = { Snapshots: 48, Reviews: 168 }; // hours - the documented 48-hour Snapshot and 7-day project report cadences
   for (const [label,dir] of Object.entries(DIRS)) {
-    const displayLabel = label;
+    const displayLabel = label === "Reviews" ? "Project reports" : label;
     try {
       const paths = label === "Reviews" ? await listReviews() : null;
       const files = paths ? paths.map(x => x.split("/").pop()) : await listDir(dir); const n = files.length;
@@ -1335,7 +1335,7 @@ function banner(){
    Every view reads only paths the bundled server already allows; nothing here writes, and nothing runs at load
    except reader-tab routing. Pop-ups use one <dialog>; the menu opens reader tabs (./#doc=... or ./#family=...). */
 const FAMILY_DIRS = { ...DIRS, Followups:FOLLOWUPS_DIR, Reminders:REMINDERS_DIR };
-const FAMILY_TITLES = { CX:"Cross-examinations (CX)", Audit:"Audits", Followups:"User Follow-Ups", Tasks:"Task details" };
+const FAMILY_TITLES = { CX:"Cross-examinations (CX)", Audit:"Audits", Followups:"User Follow-Ups", Tasks:"Task details", Reviews:"Project reports" };
 function fmtStamp(stem){
   const ms = axisTimestampMs(String(stem || "").replace(/\.md$/, ""));
   return ms === null ? "" : new Date(ms).toLocaleString([], {year:"numeric", month:"short", day:"numeric", hour:"2-digit", minute:"2-digit"});
@@ -1613,7 +1613,7 @@ if (document.addEventListener) {                   // browser only: pop-up links
   document.addEventListener("keydown", event => { if (event.key === "Escape" && !el("menu").hidden) { toggleMenu(false); el("menuButton").focus(); } });
   window.addEventListener("hashchange", () => { toggleMenu(false); if (readerTarget()) { window.scrollTo(0, 0); loadAll(); } else location.reload(); });
 }
-window._axisTimer = setInterval(loadAll, 30000);   // always live - a Dashboard that is not refreshing is a Review
+window._axisTimer = setInterval(loadAll, 30000);   // always live - a Dashboard that is not refreshing is a worse project report
 loadAll();
 </script>
 </body>

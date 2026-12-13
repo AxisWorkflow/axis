@@ -151,6 +151,21 @@ def without_comments(value):
     return "".join(result)
 
 
+def signing_domain(props):
+    """The one domain a DKIM pass signed for: its header.d when it names one, else the domain of its header.i.
+    A header.i outside a named header.d, or a repeated value, gives None."""
+    def ends(name):
+        return [value.rsplit("@", 1)[-1] for value in props.get(name, [])]
+    signed, identity = ends("header.d"), ends("header.i")
+    if "header.d" not in props:
+        return identity[0] if len(identity) == 1 and identity[0] else None
+    if len(signed) != 1 or not signed[0] or len(identity) > 1:
+        return None
+    if identity and not (identity[0] == signed[0] or identity[0].endswith("." + signed[0])):
+        return None
+    return signed[0]
+
+
 def provider_authentication(msg, authserv, peer):
     """Accept SPF, DKIM and DMARC passes aligned with the owner's domain from the mailbox provider's own verdict.
 
@@ -188,8 +203,8 @@ def provider_authentication(msg, authserv, peer):
     spf, dmarc = outcomes["spf"], outcomes["dmarc"]
     require(len(spf) == 1 and spf[0][0] == "pass" and spf[0][1].get("smtp.mailfrom") == [peer.casefold()],
             "owner-spf-not-for-owner-address")
-    require(any(result == "pass" and domain in (one(props, "header.d"), one(props, "header.i"))
-                for result, props in outcomes["dkim"]), "owner-dkim-not-aligned")
+    require(any(result == "pass" and signing_domain(props) == domain for result, props in outcomes["dkim"]),
+            "owner-dkim-not-aligned")
     require(len(dmarc) == 1 and dmarc[0][0] == "pass" and one(dmarc[0][1], "header.from") == domain,
             "owner-dmarc-failed")
 
@@ -264,7 +279,7 @@ def sender_verdicts(msg, authserv, sender):
             if method == "spf" and result == "pass" and len(ends("smtp.mailfrom")) == 1 and "." in ends("smtp.mailfrom")[0]:
                 verdict["spf"] = True  # a pass that names the domain it passed for
                 verdict["spf_aligned"] = aligned(ends("smtp.mailfrom")[0], domain)
-            elif method == "dkim" and result == "pass" and any(aligned(d, domain) for d in ends("header.d") + ends("header.i")):
+            elif method == "dkim" and result == "pass" and aligned(signing_domain(props), domain):
                 verdict["dkim"] = True
             elif method == "dmarc" and result == "pass" and ends("header.from") == [domain]:
                 verdict["dmarc"] = True

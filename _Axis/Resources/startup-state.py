@@ -268,7 +268,7 @@ def caller_proof(root, sid, marker_text, key=None, key_file=None):
     return None if secrets.compare_digest(sha256_hex(key.encode('ascii')), anchors[0]) else 'seat-key'
 
 FAMILIES = ('Agents','Audit','CX','Followups','Ideas','Logs','Notes','Reminders','Reviews','Snapshots','Status','Supervision','Tasks','Teams','Messages','Jobs','Schedules')
-# Reviews/ arrives with the first ^review on projects updated from 2.00; Status/ is the pre-2.01 name it replaces.
+# Reviews/ holds reports written by 2.01 to 2.07 on projects updated from 2.00; Status/ is the pre-2.01 name it replaces.
 OPTIONAL_FAMILIES = ('Reviews','Status','Teams','Messages','Jobs','Schedules')
 # The inspected indexes: (family, index file, prefix of its links to the records under _Axis/).
 INDEXES = (('Tasks','_Instructions/TASKS.md','../_Axis/'),('Snapshots','_Axis/SNAPSHOTS.md',''))
@@ -957,6 +957,7 @@ class MainActivity(SurfaceReader):
         found = []
         installed = self.installed_version()
         for path in sorted(self.path('_Axis/Agents', kind='directory').glob('*.md')):
+            if not re.fullmatch(r'\d{4}(?:\.\d{2}){5}\.\d{3}Z', path.stem):continue
             name = path.relative_to(self.root).as_posix()
             lines = self.read(name).splitlines()
             if lines[:1] != ['Main: session'] or self.exists(name[:-3] + '.kill'):
@@ -1190,6 +1191,7 @@ class Startup(MainActivity):
     def foreign_mains(self, displaced=()):
         found=[];now=time.time()
         for path in sorted(self.path('_Axis/Agents',kind='directory').glob('*.md')):
+            if not re.fullmatch(r'\d{4}(?:\.\d{2}){5}\.\d{3}Z',path.stem):continue
             if path.stem in displaced:continue
             if self.state and self.state['phase']!='claiming' and path.name==self.sid+'.md':continue
             name=path.relative_to(self.root).as_posix();text=self.read(name)

@@ -126,6 +126,7 @@ ASK_DAYS=7          # older ASKs are no longer open
 ORPHAN_HOURS=24     # an ASK whose author has no Marker is an orphan unless a tombstone is younger than this
 SCAN=2000           # work-folder entries read per seat
 MAX_WORK=5
+MAX_CLAIMS=20       # claimed paths read per other seat when a stopped seat's work path changed
 WAITING=re.compile(r'^waiting until ('+ID+r')(?:\s|$)')
 REISSUED=re.compile(r'^re-issued as ('+ID+r')(?:\s|$)')
 EXTENDED=re.compile(r'^('+ID+r') until ('+ID+r')(?:\s|$)')  # the spawner's `STATUS [bound] {seat} until {time}` (agent-monitor.py --extend)
@@ -146,6 +147,26 @@ def register(text):
         key,sep,value=raw.partition(':')
         key=key.strip().lower()
         if sep and key in REGISTER and key not in out:out[key]=value.strip()
+    return out
+
+def relative(item):
+    """A project path as posix text without a trailing slash, or None for an absolute path, `..` or nothing."""
+    item=item.strip().rstrip('/')
+    if not item or Path(item).is_absolute() or '..' in Path(item).parts:return None
+    return Path(item).as_posix()
+
+def work_paths(value):
+    """The at most five paths of a `work:` line."""
+    return [p for p in (relative(i) for i in (value or '').split(',')[:MAX_WORK]) if p]
+
+def claim_paths(text):
+    """The project paths an INTENT scope or a `STATUS [claims]` line names: words with a slash, quotes and brackets dropped."""
+    out=[]
+    for word in re.split(r'[\s,;]+',text or ''):
+        word=word.strip('`\'"()[]{}<>:')
+        if '/' in word and '://' not in word:
+            p=relative(word)
+            if p and p!='.' and p not in out:out.append(p)
     return out
 
 def tracking_files(root):
@@ -169,8 +190,9 @@ def tracking_files(root):
 
 def scan_work(root,value,now,held=()):
     """Newest modification time under at most five `work:` paths, reading at most SCAN entries; never follows links. A change
-    under a path of `held` ((project path, since) pairs: the paths a live continuation seat holds) made after its `since`
-    is that seat's and is not counted."""
+    under a path of `held` ((project path, since, until) triples: the paths another seat of the same spawner holds, until
+    None while it runs) made after `since` and not after `until` is that seat's and is not counted; so is the own time of
+    a folder that holds such a path deeper down, which that seat's writes change."""
     notes=[];newest=None;where=None;count=0
     paths=[p.strip() for p in (value or '').split(',') if p.strip()]
     if len(paths)>MAX_WORK:notes.append('work: more than five paths, extra ignored');paths=paths[:MAX_WORK]
@@ -189,7 +211,9 @@ def scan_work(root,value,now,held=()):
             moment=min(info.st_mtime,now)
             if held:
                 rel_path=path.relative_to(root).as_posix() if path.is_relative_to(root) else ''
-                if any((rel_path==h or rel_path.startswith(h+'/')) and moment>since for h,since in held):moment=None
+                folder=stat.S_ISDIR(info.st_mode)
+                if any((rel_path==h or rel_path.startswith(h+'/') or (folder and h.startswith(rel_path+'/'))) and moment>since and (until is None or moment<=until)
+                       for h,since,until in held):moment=None
             if moment is not None and (newest is None or moment>newest):newest,where=moment,path
             if stat.S_ISDIR(info.st_mode):
                 try:
@@ -269,15 +293,39 @@ class Context:
         return kill is None or self.now-kill>ORPHAN_HOURS*3600
 
     def heirs(self,sid):
-        """(work path, since) for each live seat that continues `sid` (its `continues:` line or the spawner's re-issue line):
-        its Marker present, no tombstone. Changes under those paths after the heir's Session ID time are the heir's."""
+        """(work path, since, None) for each live seat that continues `sid` (its `continues:` line or the spawner's re-issue
+        line): its Marker present, no tombstone. Changes under those paths after the heir's Session ID time are the heir's."""
         out=[];names={s for s,x in self.seats.items() if x['register'].get('continues')==sid}
         if sid in self.retired:names.add(self.retired[sid][0])
         for heir in sorted(names):
             if heir not in self.seats or heir in self.kills or epoch(heir) is None:continue
-            for item in (self.seats[heir]['register'].get('work') or '').split(',')[:MAX_WORK]:
-                item=item.strip().rstrip('/')
-                if item and not Path(item).is_absolute() and '..' not in Path(item).parts:out.append((Path(item).as_posix(),epoch(heir)))
+            out+=[(p,epoch(heir),None) for p in work_paths(self.seats[heir]['register'].get('work'))]
+        return out
+
+    def holders(self,sid,spawner):
+        """(path, since, until) that another seat of the same spawner holds while `sid` is stopped: its heirs (above), and
+        each other seat of `spawner` that is live (Marker present, no tombstone, no return line; until None) or was closed by
+        a return line other than `stopped` or a re-issue (until that line). It holds its `work:` paths from its Session ID
+        time and the paths its own INTENT scopes and `STATUS [claims]` lines name from each line's time. A stopped,
+        re-issued or ended seat holds nothing."""
+        out=self.heirs(sid);seats=dict(self.spawner_of)
+        for other,r in self.returns.items():seats.setdefault(other,r['spawner'])  # a returned seat's Marker is gone
+        for other,sp in sorted(seats.items()):
+            start=epoch(other)
+            if other==sid or sp!=spawner or other in self.kills or start is None:continue
+            r=self.returns.get(other);until=None
+            if r:
+                if r['kind']=='stopped' or r['new'] or r['epoch'] is None:continue
+                until=r['epoch']
+            elif other not in self.seats:continue
+            reg=self.seats.get(other,{}).get('register',{})
+            out+=[(p,start,until) for p in work_paths(reg.get('work'))]
+            claims=[]
+            for e in self.tracking.get(other,{'lines':[]})['lines']:
+                if until is not None and e['epoch']>until:continue
+                if e['type']=='INTENT':claims+=[(p,e['epoch']) for p in claim_paths(e['scope'])]
+                elif e['type']=='STATUS' and e['scope']=='claims':claims+=[(p,e['epoch']) for p in claim_paths(e['text'])]
+            out+=[(p,since,until) for p,since in claims[:MAX_CLAIMS]]
         return out
 
     def spawner_role(self,sid):
@@ -312,7 +360,7 @@ class Context:
         for sid,sp in self.spawns.items():
             r=self.returns.get(sid)
             if sid not in names and (r is None or r['kind']=='stopped'):names[sid]=(sp['spawner'],sid in self.seats)
-        out={}
+        out={};self.spawner_of={sid:spawner for sid,(spawner,_) in names.items()}
         for sid,(spawner,missing) in names.items():out[sid]=self.delegate(sid,spawner,missing)
         for a in self.open:
             target=out.get(a['to'])
@@ -385,8 +433,8 @@ class Context:
             state='stopped';stopped=min(stop_at)
             evidence.append('tombstone' if sid in self.kills else 'return line: stopped')
             after,place=(newest,where) if checked else (None,None)
-            heirs=self.heirs(sid) if after is not None and after>stopped else []
-            if heirs:after,place,checked_again,_=scan_work(self.root,reg.get('work'),now,heirs);after=after if checked_again else None
+            held=self.holders(sid,spawner) if after is not None and after>stopped else []
+            if held:after,place,checked_again,_=scan_work(self.root,reg.get('work'),now,held);after=after if checked_again else None
             if after is not None and after>stopped:flags.append('write-after-stop');evidence.append('write after stop: '+(place or '?'))
         elif ret:
             state='finished' if done else 'ended';evidence.append('return line: '+ret['kind']+('' if done else ', no DONE'))

@@ -67,7 +67,21 @@ def memo_files(root, pattern):
     if not p.is_dir() or p.is_symlink():
         return []
     shape = re.compile('.*'.join(re.escape(x) for x in pattern.split('*')))
-    return [f for f in sorted(p.iterdir()) if shape.fullmatch(f.name) and f.is_file() and not f.is_symlink()]
+    return [f for f in entries(p, '_Memos') if shape.fullmatch(f.name) and f.is_file() and not f.is_symlink()]
+
+
+# Folders ^status could not read this run (fault tolerance, 3.36): shown under "Not checked", never treated as empty.
+SKIPPED = []
+
+
+def entries(p, name):
+    """A folder's entries, sorted; an unreadable folder is noted in SKIPPED and read as no entries."""
+    try:
+        return sorted(p.iterdir())
+    except OSError:
+        if name not in SKIPPED:
+            SKIPPED.append(name)
+        return []
 
 
 ARCHIVE_COUNT_SECONDS = 3
@@ -116,7 +130,7 @@ def records(root, *dirs):
     for d in dirs:
         p = root / d
         if p.is_dir() and not p.is_symlink():
-            out += [f for f in p.iterdir() if TS.match(f.name) and f.is_file() and not f.is_symlink()]
+            out += [f for f in entries(p, d) if TS.match(f.name) and f.is_file() and not f.is_symlink()]
     return sorted(out, key=lambda f: f.name, reverse=True)
 
 
@@ -224,6 +238,7 @@ def first_paragraph(text, after=None):
 def collect(root, detail):
     now = dt.datetime.now(dt.timezone.utc)
     ax = root / '_Axis'
+    SKIPPED.clear()
     # Until the first start after an update has moved a project file, it is still in _Axis/: the either-place rule.
     cfg = lambda name: project_file(root, name)
     project = read(cfg('PROJECT.md'))
@@ -269,9 +284,13 @@ def collect(root, detail):
     memos_waiting = waiting_memos(root)
     agents = []
     ad = ax / 'Agents'
-    for f in (ad.iterdir() if ad.is_dir() else []):
+    for f in (entries(ad, '_Axis/Agents') if ad.is_dir() else []):
         if f.suffix == '.md' and TS.match(f.name) and not f.with_suffix('.kill').exists():
-            fresh = now.timestamp() - f.stat().st_mtime < 3600
+            try:
+                fresh = now.timestamp() - f.stat().st_mtime < 3600
+            except OSError:
+                SKIPPED.append('_Axis/Agents/' + f.name)
+                continue
             if fresh:
                 agents.append(shown_subject(subject(f)))
     git = ''
@@ -284,7 +303,7 @@ def collect(root, detail):
             git = ''
     def n(d):
         p = root / d
-        return len([f for f in p.iterdir() if TS.match(f.name)]) if p.is_dir() else 0
+        return len([f for f in entries(p, d) if TS.match(f.name)]) if p.is_dir() else 0
     active = [t for t in tasks if t['status'] == 'Active']
     model = (read(ax / 'Flags/model').splitlines() or [''])[0].strip()
     blocked = [t for t in tasks if t['status'] == 'Blocked']
@@ -306,6 +325,8 @@ def collect(root, detail):
         'archive': archive_state(root),
         'detail': detail,
     }
+    if SKIPPED:
+        data['not_checked'] = list(SKIPPED)
     if detail == 'full':
         data['recent_completed'] = [t for t in tasks if t['status'] == 'Completed'][-8:]
         data['plan_sections'] = [h for h, _ in blocks(plan)]
@@ -331,8 +352,9 @@ def memo_order(path):
 
 
 def review_memos(root):
-    """Review memos (2.08), newest first, from _Memos/ in the project and in the archive folder."""
-    return sorted((f for f in memo_files(root, '* - Review - *') if memo_date(f.name) is not None), key=memo_order, reverse=True)
+    """Project reports (3.36; Review memos 2.08-3.35), newest first, from _Memos/ in the project and in the archive folder."""
+    found = {f: None for p in ('* - Project report - *', '* - Review - *') for f in memo_files(root, p)}
+    return sorted((f for f in found if memo_date(f.name) is not None), key=memo_order, reverse=True)
 
 
 def shown_path(root, f):
@@ -349,7 +371,7 @@ def waiting_memos(root):
     if not p.is_dir() or p.is_symlink():
         return []
     out = []
-    for f in sorted(p.iterdir(), key=memo_order, reverse=True):
+    for f in sorted(entries(p, '_Memos'), key=memo_order, reverse=True):
         if f.is_file() and not f.is_symlink() and memo_date(f.name) is not None and re.search(r'^- \*\*Status:\*\* waiting on you\s*$', read(f)[:2000], re.M):
             out.append(f.name[:-3])
     return out
@@ -448,11 +470,13 @@ def text(d, width, color):
                                for f in d['followups'][:5]] + [item('- Memo: ' + m) for m in d['memos_waiting'][:5]], 'Nothing.')
     section('Reminders', [item('- ' + r['subject'] + (' - ' + due_text(r['due']) if r['due'] else '')) for r in d['reminders'][:3]], 'None.')
     recent = [item('- ' + l['age'] + '  ' + l['subject']) for l in d['logs']]
-    tail = ([f"last Snapshot {d['snapshot']['age']}"] if d['snapshot'] else []) + ([f"last Review {d['review']['age']}"] if d['review'] else [])
+    tail = ([f"last Snapshot {d['snapshot']['age']}"] if d['snapshot'] else []) + ([f"last project report {d['review']['age']}"] if d['review'] else [])
     if tail:
         recent.append(item('; '.join(tail)))
     section('Recent activity', recent, 'No Logs yet.')
     section('Next decisions', [item('- ' + x['initiative'] + ': ' + x['next']) for x in d['decisions'][:6 if full else 3]], 'None recorded.')
+    if d.get('not_checked'):
+        section('Not checked', [item('- ' + plain(x, 200) + ' (could not be read)') for x in d['not_checked'][:8]], '')
     if full:
         if d['initiatives']:
             section('Initiatives', [item(i['name'] + ' (' + i['status'] + (', ' + phase if phase else '') + ')')
@@ -525,8 +549,10 @@ def page(d, root, out):
     ]
     if d['detail'] == 'full' and d.get('recent_completed'):
         cards.append(('Recently completed', li([x['name'] for x in d['recent_completed']])))
+    if d.get('not_checked'):
+        cards.append(('Not checked', li([x + ' (could not be read)' for x in d['not_checked']])))
     last = '; '.join(filter(None, [f"last Snapshot {d['snapshot']['age']}" if d['snapshot'] else '',
-                                   f"last Review {d['review']['age']}" if d['review'] else '', 'Archive: ' + d['archive']['line']]))
+                                   f"last project report {d['review']['age']}" if d['review'] else '', 'Archive: ' + d['archive']['line']]))
     body = (f'<header class="band"><div class="wrap">{logo}<h1>{e(d["project"])}</h1>'
             f'<div class="meta">Version {e(d["version"])} · {e(d["generated"])} UTC</div></div></header>'
             f'<main class="wrap"><p class="axis-eyebrow">Project status</p><p class="lede">{e(clip(d["direction"], 600))}</p>'
@@ -534,7 +560,7 @@ def page(d, root, out):
             f'<div class="grid">' + ''.join(f'<section class="card"><h2>{e(h)}</h2><ul>{b}</ul></section>' for h, b in cards) + '</div>'
             f'<p class="muted">{e(last)}</p>'
             '<footer>A snapshot of this project\'s own records, generated by <code>^status</code>; it does not refresh. '
-            'For the live view run <code>^dashboard</code>; for a dated report run <code>^review</code>.<br>'
+            'For the live view run <code>^dashboard</code>; for a dated report ask your Agent for a project report.<br>'
             'Axis Workflow&trade; is free and open source (MIT License), from Kenneth Younge Advisory - training and consulting at kennethyounge.com.</footer></main>')
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>{e(d["project"])} - Axis Workflow status</title>{head}<style>{PAGE_CSS}</style></head>'
@@ -564,6 +590,24 @@ SHOWN = {'Done': ('Done', 'done'), 'Blocked': ('Blocked, updated', 'blocked (upd
 
 class NotForSession(Exception):
     pass
+
+
+# The daily brief comes from the shipped Customization axis-daily-brief (Practices > Status > Daily brief): the brief and
+# its due notice are given only while plugins.py reports it usable. "What needs me?" does not depend on it.
+BRIEF_CUSTOMIZATION = 'axis-daily-brief'
+
+
+def brief_customization(root):
+    """(on, why): whether axis-daily-brief is on in this project. Never raises; a missing or failing plugins.py counts as off."""
+    try:
+        spec = importlib.util.spec_from_file_location('axis_plugins_brief', Path(__file__).with_name('plugins.py'))
+        m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+        item = next((i for i in m.scan_customizations(Path(root))['items'] if i['name'] == BRIEF_CUSTOMIZATION), None)
+    except (Exception, SystemExit):
+        return False, f'Customization {BRIEF_CUSTOMIZATION} not checked'
+    if item is None:
+        return False, f'Customization {BRIEF_CUSTOMIZATION} absent'
+    return (True, 'on') if item.get('usable') else (False, f"Customization {BRIEF_CUSTOMIZATION} {item.get('reason') or 'off'}")
 
 
 def parse_id(s):
@@ -803,11 +847,15 @@ def due_state(root, sid, now=None, clock_uncertain=False):
     s = brief_settings(root, notices)
     now = now or dt.datetime.now(dt.timezone.utc)
     day = now.astimezone(s['tz']).date().isoformat()
+    switch = []  # the Customization is read only when the brief or Memo would otherwise be due: no cost on an ordinary turn
     def check(want, done):
         if not want: return False, 'Setting No'
         if clock_uncertain: return False, 'clock unverified'
         if not project_ready(root): return False, 'project not set up'
         if done(): return False, 'shown today' if done is shown else 'written today'
+        if not switch: switch.append(brief_customization(root))
+        on, off_why = switch[0]
+        if not on: return False, off_why
         return True, 'due'
     folder, unsafe = day_folder(root)
     if unsafe: notices.append('No day file is written or read: ' + unsafe + '.')
@@ -1190,6 +1238,9 @@ def brief_main(a, root):
         print(json.dumps({'items': items, 'problems': problems, 'notices': notices}, default=json_value, indent=1) if a.format == 'json'
               else render_needs(items, problems, now, tz, today, a.surface, a.clock_uncertain))
         return 0
+    on, off_why = brief_customization(root)
+    if not on:
+        print(f'BRIEF: off ({off_why}). The daily brief comes from that Customization; ^brief me and ^status still work.'); return 0
     if a.format == 'memo':
         print(render_memo(brief_data(root, now, tz, a.clock_uncertain, notices), now, tz), end=''); return 0
     if a.if_due:

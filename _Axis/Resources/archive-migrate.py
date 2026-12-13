@@ -618,8 +618,12 @@ class Trash:
         if self.base is None:
             trash = self.root / '_Trash'
             trash.mkdir(exist_ok=True)
-            if not (trash / '.gitkeep').exists():
-                (trash / '.gitkeep').write_text('')
+            if not os.path.lexists(trash / '.gitkeep'):
+                # Created new and never through a link: a dangling link at that name is left as it is.
+                try:
+                    os.close(os.open(trash / '.gitkeep', os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), 0o644))
+                except OSError:
+                    pass
             stem = dt.datetime.now(dt.timezone.utc).date().isoformat() + '--Archive-migration'
             name, n = stem, 1
             while os.path.lexists(trash / name):

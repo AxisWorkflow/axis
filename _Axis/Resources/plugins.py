@@ -4,13 +4,15 @@ per _Axis/Practices/Plugins.md and _Axis/Practices/Customizations.md. Python 3 s
 
 `state(root, name)` is what other programs use: it reads and hashes, never raises on project content and never runs or
 imports Plugin code. A Plugin or Customization is usable only while its list says `Enabled: yes` and its `Approved:` Log,
-written by the Main Agent, holds the enable line with the present fingerprint. `list` and `check` write nothing; `scan`,
+written by the Main Agent, holds the enable line with the present fingerprint. A Plugin is also bound to the computer
+its approval was given on: its `Computers:` line must hold the check value this computer makes from its own identity
+(`~/.axis/computer-id`, outside the project) for that name and fingerprint. `list` and `check` write nothing; `scan`,
 `enable-record`, `disable` and `remove` change only the lists (and move a removed item to `_Trash/`), for a live Main
 session. `activate` runs the start steps of usable Plugins after start-up; `run` runs one usable tool Plugin. Both use a
 stripped environment, the declared time limit and capped output. Without Python the agent makes the same checks by hand.
 """
 from pathlib import Path
-import argparse, datetime, hashlib, json, os, re, shlex, shutil, stat, subprocess, sys, tempfile, time
+import argparse, datetime, hashlib, hmac, json, os, re, secrets, shlex, shutil, stat, subprocess, sys, tempfile, time
 
 sys.dont_write_bytecode = True
 
@@ -46,6 +48,14 @@ FLOOR = ('AGENTS.md', 'CLAUDE.md', 'GEMINI.md',
          '_Axis/Practices/Plugins.md', '_Axis/Practices/Customizations.md')
 FLOOR_FOLDED = {f.casefold() for f in FLOOR}
 ROLE_FILE = re.compile(r'_axis/roles/[a-z]+\.md\Z')
+# Shipped Customizations (Practices/Customizations.md > Shipped and own): the SHA-256 of each file as released. One in
+# exactly this form is on without the owner's approval unless its list section says otherwise; any other content needs it.
+SHIPPED_CUSTOMIZATIONS = {'axis-daily-brief': 'd81057ef64164461cc76bf3aeffe9078a9a730d6505de07406e0fedf89ec03d5'}
+# The computer binding: a random identity kept outside every project, read on need; the list holds only check values.
+COMPUTER_ID = ('.axis', 'computer-id')
+COMPUTER_KEY = re.compile(r'[0-9a-f]{64}\Z')
+COMPUTER_TAG = re.compile(r'[0-9a-f]{32}\Z')
+MAX_COMPUTERS = 8
 
 
 class Bad(ValueError):
@@ -169,6 +179,90 @@ def approval(root, family, name, log, fingerprint):
         return 'ok'
     prefix = '%s: enable %s fingerprint=' % (family, name)
     return 'changed' if any(x.startswith(prefix) for x in lines) else 'not-approved'
+
+
+# --- The computer an approval was given on -------------------------------------------------------------------------
+
+def computer_file():
+    """`~/.axis/computer-id` of the account running this program, or None when there is no home folder."""
+    home = os.path.expanduser('~')
+    if not home or home.startswith('~') or not os.path.isabs(home):
+        return None
+    return Path(home).joinpath(*COMPUTER_ID)
+
+
+def _read_key(p):
+    """The 64-hex identity in P, or None. An ordinary, single-linked file of this account in an unlinked folder only."""
+    try:
+        need(plain_dir(p.parent), 'the folder is a link')
+        fd = os.open(p, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0))
+        try:
+            st = os.fstat(fd)
+            need(stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and st.st_size <= 4096, 'not an ordinary file')
+            need(not hasattr(os, 'getuid') or st.st_uid == os.getuid(), 'owned by another account')
+            data = os.read(fd, 4097)
+        finally:
+            os.close(fd)
+        value = data.decode('ascii').strip()
+        return value if COMPUTER_KEY.match(value) else None
+    except (Bad, OSError, UnicodeError, ValueError):
+        return None
+
+
+def computer_key(create=False):
+    """This computer's identity, or None when it cannot be read. It is random, made once, never copied into a project
+    and never printed. Only CREATE (an approval by the owner's yes) makes it when absent; start-up only reads it."""
+    p = computer_file()
+    if p is None:
+        if create:
+            raise Bad('this computer has no home folder for its identity (~/.axis/computer-id)')
+        return None
+    key = _read_key(p)
+    if key or not create:
+        return key
+    if os.path.lexists(p):
+        raise Bad('~/.axis/computer-id is not a readable identity; move it aside to make a new one '
+                  '(every Plugin approved on this computer then needs the owner\'s yes again)')
+    try:
+        if not os.path.lexists(p.parent):
+            os.makedirs(p.parent, mode=0o700, exist_ok=True)
+        need(plain_dir(p.parent), '~/.axis is a link or not a folder')
+        fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), 0o600)
+        try:
+            os.write(fd, (secrets.token_hex(32) + '\n').encode('ascii'))
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    except FileExistsError:
+        pass  # made at the same moment by another approval: read that one
+    except OSError as ex:
+        raise Bad('cannot make this computer\'s identity in ~/.axis/ (%s)' % ex.strerror)
+    for _ in range(20):
+        key = _read_key(p)
+        if key:
+            return key
+        time.sleep(0.05)
+    raise Bad('~/.axis/computer-id could not be read back')
+
+
+def computer_tag(family, name, fingerprint, key):
+    """The check value a list records: it shows this computer approved this exact content, and reveals nothing else."""
+    message = ('axis-approval-computer/1\n%s\n%s\n%s' % (family, name, fingerprint)).encode('utf-8')
+    return hmac.new(bytes.fromhex(key), message, hashlib.sha256).hexdigest()[:32]
+
+
+def computers_of(section):
+    """The check values on a section's `Computers:` line (anything else on it is ignored)."""
+    return [x for x in re.split(r'[\s,;]+', get(section, 'Computers') or '') if COMPUTER_TAG.match(x)]
+
+
+def approved_here(family, name, fingerprint, section, key=None):
+    """True when the section records this computer's check value for NAME at FINGERPRINT."""
+    key = key or computer_key()
+    if not key or not fingerprint:
+        return False
+    mine = computer_tag(family, name, fingerprint, key)
+    return any(hmac.compare_digest(mine, t) for t in computers_of(section))
 
 
 # --- The two lists ---------------------------------------------------------------------------------------------------
@@ -310,7 +404,7 @@ def settings_spec(value):
             continue
         key, sep, vals = entry.partition('=')
         key = key.strip()
-        need(sep and re.fullmatch(r'[A-Za-z][A-Za-z ]{0,38}[A-Za-z]', key) and key.casefold() not in ('enabled', 'approved'), 'a setting name is words and spaces: ' + entry[:40])
+        need(sep and re.fullmatch(r'[A-Za-z][A-Za-z ]{0,38}[A-Za-z]', key) and key.casefold() not in ('enabled', 'approved', 'computers'), 'a setting name is words and spaces: ' + entry[:40])
         values = tuple(v.strip() for v in vals.split('|'))
         need(values and all(re.fullmatch(r'[a-z0-9][a-z0-9-]*', v) for v in values) and len(set(values)) == len(values), 'setting values are lowercase tokens: ' + key)
         need(key.casefold() not in (k.casefold() for k, _ in out), 'repeated setting: ' + key)
@@ -436,7 +530,7 @@ def _plugin(root, name, lst, deadline=None, full=True, notes=None):
         if d['kind'] == 'connector':
             r['provides'] = tuple(d['provides'].split(' '))
         r['settings'] = settings_of(d['settings-spec'], section, notes, name)
-        known = {'enabled', 'approved'} | {k.casefold() for k, _ in d['settings-spec']}
+        known = {'enabled', 'approved', 'computers'} | {k.casefold() for k, _ in d['settings-spec']}
         r['unknown_keys'] = [k for k in (section or {}) if k.casefold() not in known]
     except (Bad, OSError, UnicodeError) as ex:
         r['reason'] = 'not-checked' if 'not checked (limit)' in str(ex) else 'malformed'
@@ -449,6 +543,8 @@ def _plugin(root, name, lst, deadline=None, full=True, notes=None):
         return r
     log = re.fullmatch(r'Log (\d{4}(?:\.\d{2}){5}\.\d{3}Z)', (get(section, 'Approved') or '').strip())
     verdict = approval(root, 'plugins', name, log.group(1), r['fingerprint']) if log else 'not-approved'
+    if verdict == 'ok' and not approved_here('plugins', name, r['fingerprint'], section):
+        verdict = 'elsewhere'  # approved, but not on this computer: a copied or pulled project, or an approval before 3.36
     if verdict == 'ok':
         r['usable'], r['reason'] = True, None
     else:
@@ -474,7 +570,7 @@ def state(root, name):
     except Exception:
         r = {'name': name, 'present': False, 'kind': None, 'provides': None, 'enabled': False, 'usable': False,
              'reason': 'malformed', 'settings': {}, 'fingerprint': None, 'folder': None}
-    if r['reason'] not in (None, 'absent', 'malformed', 'off', 'not-approved', 'changed'):
+    if r['reason'] not in (None, 'absent', 'malformed', 'off', 'not-approved', 'elsewhere', 'changed'):
         r['reason'] = 'malformed'
     return {k: r[k] for k in ('name', 'present', 'kind', 'provides', 'enabled', 'usable', 'reason', 'settings', 'fingerprint', 'folder')}
 
@@ -641,7 +737,8 @@ def scan_customizations(root, deadline=None):
             rep['unchecked'] += 1
             continue
         section = lst['sections'].get(name)
-        item = {'name': name, 'enabled': (get(section, 'Enabled') or '').strip().casefold() == 'yes', 'usable': False, 'reason': 'off', 'fingerprint': None}
+        item = {'name': name, 'enabled': (get(section, 'Enabled') or '').strip().casefold() == 'yes', 'usable': False, 'reason': 'off', 'fingerprint': None,
+                'shipped_on': False}
         try:
             data = plain(base / (name + '.md'), GUIDE_LIMIT)
             spent += len(data)
@@ -657,10 +754,14 @@ def scan_customizations(root, deadline=None):
                 item['reason'], item['why'] = 'refused', ', '.join(s[1] for s in found)
             elif d['kind'] == 'rewrite':
                 item['reason'], item['why'] = 'not-supported', 'kind rewrite'
-            elif item['enabled']:
+            elif SHIPPED_CUSTOMIZATIONS.get(name) == item['fingerprint'] and (section is None or item['enabled']):
+                item['usable'], item['reason'], item['shipped_on'] = True, None, True
+            elif item['enabled'] or (name in SHIPPED_CUSTOMIZATIONS and section is None):
                 log = re.fullmatch(r'Log (\d{4}(?:\.\d{2}){5}\.\d{3}Z)', (get(section, 'Approved') or '').strip())
                 spent += LOG_LIMIT if log else 0
                 verdict = approval(root, 'customizations', name, log.group(1), item['fingerprint']) if log else 'not-approved'
+                if verdict == 'not-approved' and name in SHIPPED_CUSTOMIZATIONS:
+                    verdict = 'changed'
                 item['usable'], item['reason'] = (True, None) if verdict == 'ok' else (False, verdict)
         except (Bad, OSError, UnicodeError) as ex:
             item['reason'], item['why'], item['usable'] = 'malformed', str(ex), False
@@ -693,12 +794,16 @@ def conflicts(rep):
 # --- Start-up --------------------------------------------------------------------------------------------------------
 
 LABELS = (('on', 'on'), ('off', 'found, not enabled'), ('not-approved', "enabled but waiting for the owner's yes"),
+          ('elsewhere', 'found, not enabled on this computer (approved elsewhere or before 3.36)'),
           ('changed', 'changed, off until enabled again'), ('conflict', 'in conflict, both off'),
           ('not-supported', 'not supported in this version'), ('refused', 'refused (floor)'), ('malformed', 'malformed'))
 
 
 def quiet(item):
-    """A shipped Plugin that is simply off: every project holds the axis- folders, so start-up does not name it."""
+    """A shipped Plugin that is simply off, or a shipped Customization on as released: every project holds them, so
+    start-up does not name them. A shipped Customization the owner switched off, or one changed, is named."""
+    if 'shipped_on' in item:
+        return item['shipped_on']
     return item['name'].startswith('axis-') and not item['usable'] and item['reason'] == 'off'
 
 
@@ -742,7 +847,7 @@ def startup(root, budget=0.3):
         return 'Plugins and Customizations not checked.', None, False
     parts = describe('Plugins', p) + describe('Customizations', c)
     on_p = [i for i in p['items'] if i['usable']]
-    on_c = [i for i in c['items'] if i['usable']]
+    on_c = [i for i in c['items'] if i['usable'] and not i['shipped_on']]
     starts = any(i.get('start') for i in on_p)
     if starts:
         parts.append('start steps run after start-up and report on the next turn')
@@ -934,46 +1039,75 @@ def enable_plugin(root, name, log, session, expect):
     text, by = read_log(root, log)
     need(by == session, 'the Log is not by this Main session')
     need(enable_line('plugins', name, r['fingerprint']) in text.splitlines(), 'the Log does not hold the fingerprint shown')
+    key = computer_key(create=True)
+    mine = computer_tag('plugins', name, r['fingerprint'], key)
+    # Other computers keep their check values only while the list's earlier approval is for these same files.
+    section = read_list(root, PLUGIN_LIST)['sections'].get(name)
+    prior = re.fullmatch(r'Log (\d{4}(?:\.\d{2}){5}\.\d{3}Z)', (get(section, 'Approved') or '').strip())
+    kept = computers_of(section) if prior and approval(root, 'plugins', name, prior.group(1), r['fingerprint']) == 'ok' else []
+    tags = ([t for t in kept if t != mine] + [mine])[-MAX_COMPUTERS:]
     defaults = list(r['settings'].items())
-    write_list(root, PLUGIN_LIST, set_keys(name, {'Enabled': 'yes', 'Approved': 'Log ' + log}, defaults))
+    write_list(root, PLUGIN_LIST, set_keys(name, {'Enabled': 'yes', 'Approved': 'Log ' + log, 'Computers': ', '.join(tags)}, defaults))
     after = state(root, name)
     need(after['usable'], 'enabled but not usable: %s' % after['reason'])
-    return {'status': 'enabled', 'plugin': name, 'log': log, 'shipped': name.startswith('axis-')}
+    return {'status': 'enabled', 'plugin': name, 'log': log, 'shipped': name.startswith('axis-'), 'computers': len(tags)}
 
 
 def renew(root, session, log):
     """After an update the owner started: enable again each shipped Plugin that was on (Enabled: yes with an approval
     pointer) and whose files the release changed. Needs the live Main record and a Log by that session holding the enable
-    line for the new fingerprint of each. Never touches a Plugin that is off, never approved, or not shipped."""
+    line for the new fingerprint of each. Never touches a Plugin that is off, never approved, not shipped, or whose
+    earlier approval was given on another computer (or before approvals were bound to a computer)."""
     live_main(root, session)
     text, by = read_log(root, log)
     need(by == session, 'the Log is not by this Main session')
     lines = text.splitlines()
     lst = read_list(root, PLUGIN_LIST)
     need(not lst['error'], lst['error'] or '')
+    key = computer_key()
     due, skipped = [], {}
     for name, section in sorted(lst['sections'].items()):
         if not name.startswith('axis-'):
             continue
         r = state(root, name)
-        was_on = r['enabled'] and re.fullmatch(r'Log \d{4}(?:\.\d{2}){5}\.\d{3}Z', (get(section, 'Approved') or '').strip())
+        prior = re.fullmatch(r'Log (\d{4}(?:\.\d{2}){5}\.\d{3}Z)', (get(section, 'Approved') or '').strip())
+        was_on = r['enabled'] and prior
         if was_on and r['reason'] == 'changed' and r['fingerprint']:
-            due.append((name, r['fingerprint']))
+            if approved_here_before(root, name, prior.group(1), section, key):
+                due.append((name, r['fingerprint']))
+            else:
+                skipped[name] = 'not approved on this computer'
         else:
-            skipped[name] = 'usable' if r['usable'] else ('off' if not r['enabled'] else 'never approved' if not was_on else r['reason'])
+            skipped[name] = 'usable' if r['usable'] else ('off' if not r['enabled'] else 'never approved' if not was_on else
+                                                          'not approved on this computer' if r['reason'] == 'elsewhere' else r['reason'])
     missing = [n for n, fp in due if enable_line('plugins', n, fp) not in lines]
     need(not missing, 'the Log does not hold the enable line for: ' + ', '.join(missing))
-    for name, _ in due:
-        write_list(root, PLUGIN_LIST, set_keys(name, {'Approved': 'Log ' + log}))
+    for name, fp in due:
+        # The new files were approved here only: another computer's check value cannot be carried to them.
+        write_list(root, PLUGIN_LIST, set_keys(name, {'Approved': 'Log ' + log, 'Computers': computer_tag('plugins', name, fp, key)}))
         need(state(root, name)['usable'], 'renewed but not usable: ' + name)
     return {'status': 'renewed', 'renewed': [n for n, _ in due], 'skipped': skipped, 'log': log}
+
+
+def approved_here_before(root, name, log, section, key):
+    """True when the list's earlier approval (the fingerprint its Log names) carries this computer's check value."""
+    if not key:
+        return False
+    try:
+        text, _ = read_log(root, log)
+    except (Bad, OSError, UnicodeError):
+        return False
+    prefix = enable_line('plugins', name, '')
+    old = [x[len(prefix):] for x in text.splitlines() if x.startswith(prefix)]
+    return any(re.fullmatch(r'[0-9a-f]{64}', fp) and approved_here('plugins', name, fp, section, key) for fp in old)
 
 
 def disable(root, rel, name, session):
     live_main(root, session)
     need(NAME.match(name or ''), 'not a name')
-    need(name in read_list(root, rel)['sections'], 'not listed: ' + name)
-    write_list(root, rel, set_keys(name, {'Enabled': 'no', 'Approved': None}))
+    need(name in read_list(root, rel)['sections'] or (rel == CUSTOM_LIST and name in SHIPPED_CUSTOMIZATIONS
+         and os.path.lexists(Path(root) / CUSTOMS / (name + '.md'))), 'not listed: ' + name)
+    write_list(root, rel, set_keys(name, {'Enabled': 'no', 'Approved': None, 'Computers': None}))
     return {'status': 'disabled', 'name': name}
 
 
@@ -997,10 +1131,11 @@ def remove(root, rel, name, session):
     need(NAME.match(name or ''), 'not a name')
     plugin = rel == PLUGIN_LIST
     need(not (plugin and name.startswith('axis-')), 'a shipped Plugin is turned off, not removed: an update would bring it back')
+    need(plugin or name not in SHIPPED_CUSTOMIZATIONS, 'a shipped Customization is turned off, not removed: an update would bring it back')
     src = Path(root) / (PLUGINS + '/' + name if plugin else CUSTOMS + '/' + name + '.md')
     need(os.path.lexists(src), 'no such item: ' + name)
     if name in read_list(root, rel)['sections']:
-        write_list(root, rel, set_keys(name, {'Enabled': 'no', 'Approved': None}))
+        write_list(root, rel, set_keys(name, {'Enabled': 'no', 'Approved': None, 'Computers': None}))
     moved = to_trash(root, src, ('Plugin-' if plugin else 'Customization-') + name + ('' if plugin else '.md'))
     write_list(root, rel, drop_section(name))
     return {'status': 'removed', 'name': name, 'trash': moved}
@@ -1012,8 +1147,9 @@ def scan_custom_list(root, session):
     need(not rep['error'] and not rep['list_error'], rep['error'] or rep['list_error'] or '')
     lst = read_list(root, CUSTOM_LIST)
     added = [i['name'] for i in rep['items'] if i['name'] not in lst['sections']]
+    on = {i['name'] for i in rep['items'] if i['shipped_on']}
     for name in added:
-        write_list(root, CUSTOM_LIST, set_keys(name, {'Enabled': 'no'}))
+        write_list(root, CUSTOM_LIST, set_keys(name, {'Enabled': 'yes' if name in on else 'no'}))
     for name in rep['missing']:
         write_list(root, CUSTOM_LIST, drop_section(name))
     return {'status': 'scanned', 'added': added, 'removed': rep['missing']}

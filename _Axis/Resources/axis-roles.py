@@ -8,7 +8,7 @@
   axis start [project] [--agent codex|claude|none]
 
 User mode is for the person at a terminal: it shows the target session and asks for the typed word RETIRE (or takes
---yes from the User's own scripts). Prompt mode checks a one-use code prepared by another session. In supervisor mode the caller names its own
+--yes from the User's own scripts). Prompt mode checks a one-use code prepared by another session. In agent mode the caller names its own
 Main session, the target must be a direct child of the caller's project, and a Log or Supervision record written by that
 session must carry `requested-by: owner`, `action:` and the exact `target:` child path; Main writes it only for the
 verified owner, never for another allowed sender. Both modes write the same tombstone `^kill` writes and remove the Marker;
@@ -678,7 +678,8 @@ def start(args, launch):
     future = next((main for main in mains if main['idle_minutes'] is None), None)
     if future:
         raise RoleActionError(describe_main(future) + ' End it with `axis retire` first, or open the project to join as Auxiliary.')
-    need(not mains, f"{root} has a live Main {mains[0]['session'] if mains else ''}; end it with `axis retire` first, or open the project to join as Auxiliary")
+    need(not mains, f"{root} has a live Main {mains[0]['session'] if mains else ''}; end it with `axis retire` first, or open the project to join as Auxiliary "
+                    "(if that Main reported low effort or a held merge, opening the project in a new window makes it Main without asking)")
     return launch(root, args)
 
 

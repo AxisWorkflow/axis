@@ -32,6 +32,8 @@ Verify the retained `OWNER` token and your lease immediately before writing. Pre
 2. Re-read `OWNER` and require the retained exact token. On missing or different ownership, STOP; never remove another holder's directory by pathname.
 3. Remove only your own `BATCH` if present, then `OWNER`, then the empty directory with `rmdir`. A failed removal is reported and left for recovery; never recursively remove a possibly replaced active path.
 
+A Team's `control.lock` is the one exception to holding a stale lock: when its `OWNER` names a holder whose Marker is gone or tombstoned and the lock is older than the 10-second hold, `coordination.py` reclaims and reports it ([Practices > Coordination > Retained locks and uncertain effects]). Every other stale lock follows Quiescent Recovery.
+
 ## Shared Network Folders
 
 A project on a LAN share (SMB, CIFS, NFS) runs in Degraded Mode: startup classifies it as `serialized`, so one writer works at a time. Behaviours to expect even with one writer:

@@ -15,6 +15,6 @@
 - Routing: new material goes to `_Inbox/` for filing, and Wiki-only sources may go straight to `_Wiki/_Inbox/`; ordinary project content lives in Project Subfolders; a complete nested Axis Project (a Subproject) may live anywhere in the workspace.
 - The placement rule: `_Temp/` holds regenerable scratch and exact pointer-protected unfinished update/merge recovery. Recovery is not disposable until its owning validation finishes. All other durable work belongs in a Project Subfolder.
 - Project Subfolders hold living content: updated, revised, and redistributed as the project moves.
-- The Workflow's own records (Notes, Logs, Snapshots, Tasks, Follow-Ups, Reminders, Reviews) are neither scratch nor deliverables: they stay in `_Axis/`, or at the same path in the archive folder. Only the Task index is elsewhere: `_Instructions/TASKS.md`.
+- The Workflow's own records (Notes, Logs, Snapshots, Tasks, Follow-Ups, Reminders) are neither scratch nor deliverables: they stay in `_Axis/`, or at the same path in the archive folder. Only the Task index is elsewhere: `_Instructions/TASKS.md`.
 - Project Subfolders ARE version-controlled - User can ask Agent to roll back any file. Subprojects follow an explicit version-control arrangement in [Practices > GIT]. `_Temp/`, `_Trash/`, plaintext `_Axis/Secrets/` content, Wiki content, and ephemeral session state stay out of Git by default; only the optional public recipient and encrypted Secrets capsule are tracked from that directory.
 - When reading documents or images, always attempt to extract embedded text.

@@ -8,6 +8,14 @@ import stat
 ID = re.compile(r'\d{4}(?:\.\d{2}){5}\.\d{3}Z\Z')
 MESSAGES = '_Axis/Messages'
 _ARCHIVE = []
+# A file or folder in a Messages folder that is neither a record nor a Message folder (a .DS_Store, a stray note, a
+# non-empty .gitkeep) is ignored by these scans and listed here for the caller to report (owner's direction of 29
+# November 2026: tools ignore and report stray files, never fail on them; 3.36). A record-shaped name keeps every check.
+IGNORED = []
+
+
+def _ignore(path):
+    if path not in IGNORED: IGNORED.append(path)
 
 
 def archive_module():
@@ -51,8 +59,9 @@ def folders(root, team=None, archived=True):
             for path in ([teams / team] if team else sorted(teams.iterdir())):
                 if not path.exists(): continue
                 if not ID.fullmatch(path.name):
-                    if path.name == '.gitkeep': continue
-                    raise ValueError('invalid Message Team directory')
+                    if team: raise ValueError('invalid Message Team directory')
+                    if path.name != '.gitkeep': _ignore(path)
+                    continue
                 yield directory(path)
 
 
@@ -70,10 +79,11 @@ def paths(root, team=None, archived=True):
         for path in sorted(folder.iterdir()):
             if path.name=='.gitkeep':
                 info=path.lstat()
-                if not stat.S_ISREG(info.st_mode) or info.st_nlink!=1 or info.st_size!=0:raise ValueError('unexpected-record-file')
+                if not stat.S_ISREG(info.st_mode) or info.st_nlink!=1 or info.st_size!=0:_ignore(path)
                 continue
             if not path.name.endswith('.md'):continue
-            if not ID.fullmatch(path.stem):raise ValueError('unexpected-record-file')
+            if not ID.fullmatch(path.stem):
+                _ignore(path);continue
             info = path.lstat()
             if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1: raise ValueError('unsafe Message record')
             if path in seen: continue

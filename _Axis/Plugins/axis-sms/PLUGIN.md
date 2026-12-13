@@ -7,7 +7,14 @@ While the route is served, the connector takes every one-to-one text from any ph
 
 ## While the route is held
 
-While this Plugin is off, not approved or changed, the webhook answers 503 and the SID command exits 75: Axis keeps nothing, and the message stays with the carrier. When the Plugin is usable again, the operator fetches each missed message by its identifier with `twilio-receive ROUTE --sid MESSAGE_SID`.
+While this Plugin is off, not approved or changed, the webhook answers 503 and the SID command exits 75: Axis keeps nothing, and the message stays with the carrier. When the Plugin is usable again, list what arrived meanwhile and take it in, oldest first:
+
+```sh
+python3 -B "$AXEL_PLUGIN/axel-sms-ingress.py" --host-dir "$HOST_DIR" twilio-held "$ROUTE" --days 2
+python3 -B "$AXEL_PLUGIN/axel-sms-ingress.py" --host-dir "$HOST_DIR" twilio-held "$ROUTE" --days 2 --fetch
+```
+
+`twilio-held` reads Twilio's list of messages to the dedicated number sent in the last 1 to 7 days (`--days`, default 2). For each it shows the identifier, the time, whether the sender is the Project Owner or someone else, and its state: `captured`, `waiting` (kept for a closed project), `not-captured`, or `unreadable` with the reason `receive` would give (media, a sender that is no phone number, not received). It shows no words. `--fetch` takes in each readable message not yet captured, oldest first, through the same check as `twilio-receive`; it stops at the first that can be retried, so the order holds, and marks the rest `not-fetched`. Exit 0 means every listed message is captured, unreadable or refused; exit 75 means something is left or the list was cut short (`complete: false`, more than 1,000 messages). `twilio-receive ROUTE --sid MESSAGE_SID` still takes in one message by its identifier.
 
 ## Needs
 

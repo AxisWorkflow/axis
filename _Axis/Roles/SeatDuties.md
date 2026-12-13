@@ -20,4 +20,4 @@ Read `_Instructions/PROJECT.md` for the project's purpose and `_Instructions/MIN
 ### Leading and growing
 
 - A seat that leads others reviews their work first and monitors the seats it started as [Practices > Monitoring] says; acceptance of the Team's result stays with your spawner ([Practices > Teams]).
-- Starting agents stays with your spawner. To grow the Team, decide which children the work needs, write their contracts and return interim naming them; your spawner checks the request against your contract's growth grant and starts them. Without a grant, ask in your return.
+- Starting agents stays with your spawner, except restarting a stopped seat of your Team when the `TEAM` part of your contract grants restart ([Practices > Teams > Restart]). To grow the Team, decide which children the work needs, write their contracts and return interim naming them; your spawner checks the request against your contract's growth grant and starts them. Without a grant, ask in your return.

@@ -140,6 +140,17 @@ A Team grows only by hand-over under a growth grant.
 
 Under a growth grant a seat never starts agents itself, nor stays alive to lead its children. A child needing its own enforced money share is a recorded child Team ([Practices > NestedTeams]).
 
+## Restart
+
+A Team restarts its own stopped member, so its spawner need not. The spawner grants it at launch (`"restart": {"by": "leader" | "peers", "starts": N}` beside the seats, at most 10 starts for the whole Team); every seat's `TEAM:` part then ends `restart by {leader | peers}, up to {N} starts`, which grants the named seats this one kind of agent start.
+
+1. **When.** A member has a stop record (its spawner's fence) or no Marker left, did not finish (no DONE with nothing open, no return line from its spawner), and is not continued yet. A quiet seat with a live Marker is its spawner's to stop ([Practices > Monitoring > Stop ladder]); a peer never fences one.
+2. **Check,** where your host lets you run Axis programs: `python3 _Axis/Resources/envelope.py restart --by {your Session ID} --key {your seat key} --from {member} --check` writes nothing and says whether the grant allows it.
+3. **Restart,** only where your host lets you start an agent: the same command without `--check` mints the successor (same contract and work paths, `spawned-by:` the spawner, `continues:` and `restarted-by:`, never past the old bound) and prints its launch card; start it at once with the prompt and seat key the card gives. The successor picks up from the member's notes and Tracking file and answers every open ASK addressed to the member.
+4. **Fallback.** Where your host refuses a seat's agent start (on Claude Code Axis's guard refuses it, and every form of this command, `--check` included, for every helper), do not mint: write `ASK [to:{spawner}] restart {member} under the Team's restart grant`. The spawner re-issues it at once by [Practices > Monitoring] without re-judging it, and says which route held.
+
+A restart never widens the grant: the contract copy is checked against its launch record, and a spent grant, a past bound or a member of another Team is refused. The spawner keeps every right over the successor.
+
 ## Accept, retry or fall back
 
 Main never blindly forwards or writes a Subagent return. Run the acceptance checklist in `_Axis/Roles/Delegating.md`, mechanical checks first; every changed or produced path, evidence files included, must be inside the attempt's scope. Accept valid in-scope artifacts separately from a scope defect and keep the defect on record. Then confirm the chosen validation levels, required facts, prohibited claims, omissions and source fidelity. An interim return is waiting, not done.

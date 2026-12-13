@@ -502,9 +502,12 @@ def move_file(src, dst):
                 raise
         # Another volume: copy to a part file, compare, put it in place only while dst is still absent.
         part = dst.with_name('.' + dst.name + '.axis-part')
-        if part.exists():
+        if os.path.lexists(part):
+            # A link at the part name would carry the copy elsewhere: never write through it.
+            if _plain(part) is None:
+                return 'failed: ' + part.name + ' is in the way (a link or not an ordinary file); remove it by hand'
             part.unlink()
-        shutil.copy2(src, part)
+        _copy_new(src, part)
         if _sha(part) != _sha(src):
             part.unlink()
             return 'failed: copy differs from source'
@@ -518,6 +521,19 @@ def move_file(src, dst):
         return 'moved'
     except OSError as error:
         return 'failed: ' + (error.strerror or type(error).__name__)
+
+
+def _copy_new(src, dst):
+    """Copy src to a new file dst, created exclusively and never through a link, with src's times and mode."""
+    fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), 0o600)
+    try:
+        with open(src, 'rb') as source, os.fdopen(fd, 'wb') as target:
+            fd = None
+            shutil.copyfileobj(source, target, 1024 * 1024)
+    finally:
+        if fd is not None:
+            os.close(fd)
+    shutil.copystat(src, dst)
 
 
 def to_archive(root, rel, host=False):
@@ -1121,6 +1137,41 @@ def _drop_index_rows(root, moved):
     return dropped, problems
 
 
+def _moved_by_hand(root):
+    """Task and Snapshot records whose own index section is the only one naming them, that are no longer in the project
+    and lie at the same path in the archive folder: moved there by hand ([Practices > Archiving] > User's own moves). A
+    Task counts only when its archived copy is Completed or Cancelled; an open one keeps its row."""
+    root = Path(root)
+    base, _ = archive_root(root)
+    if base is None or not base.is_dir():
+        return []
+    out = []
+    for index, prefix, family in INDEXES:
+        path = root / index
+        try:
+            if path.is_symlink() or not path.is_file():
+                continue
+            own = _index_sections(path.read_bytes().decode('utf-8'), prefix)[1]
+        except (OSError, UnicodeError):
+            continue
+        counts = {}
+        for names in own:
+            for name in names:
+                counts[name] = counts.get(name, 0) + 1
+        for names in own:
+            if len(names) != 1 or counts[names[0]] != 1:
+                continue
+            rel = family_dir(family) + '/' + names[0] + '.md'
+            if _is_file(root / rel) or os.path.lexists(root / rel) or _plain(base / rel) is None:
+                continue
+            if family == 'Tasks':
+                status = (_fields(_header(_head(base / rel).decode('utf-8', 'replace'))).get('status') or '').casefold()
+                if status not in ('completed', 'cancelled'):
+                    continue
+            out.append(rel)
+    return out
+
+
 def _add_index_row(root, rel):
     """Give a Task or Snapshot brought back its index row again. Returns the index path or ''."""
     root = Path(root)
@@ -1282,7 +1333,10 @@ def setup(root, value):
     if why:
         return 1, [why]
     tally = {'moved': 0, 'tidied': 0}
-    left = []
+    left, history = [], []
+    # Update and merge history in an archive folder inside the project stays where Git tracks it: the commit check
+    # keeps transaction history (a move out of the project is a deletion it refuses), and archive.py never moves it.
+    inside_old = moving and _inside(root, old) is not None
     if moving:
         for folder, dirs, files in os.walk(old):
             dirs[:] = sorted(d for d in dirs if d != '.git')
@@ -1290,6 +1344,9 @@ def setup(root, value):
                 if f == '.DS_Store':
                     continue
                 src = Path(folder) / f
+                if inside_old and _transaction_history(src.relative_to(old).as_posix()):
+                    history.append(src.relative_to(old).as_posix())
+                    continue
                 word = move_file(src, new / src.relative_to(old))
                 if word in tally:
                     tally[word] += 1
@@ -1304,6 +1361,9 @@ def setup(root, value):
             if not left and old.is_relative_to(root):
                 _remove_empty(old)
             lines.append('Moved %d file(s) from %s; %d were already there.' % (tally['moved'], old_value, tally['tidied']))
+    if history:
+        lines.append('%d file(s) of update or merge history stay in %s, where Git keeps them: %s.'
+                     % (len(history), old_value, ', '.join(history[:5]) + (' and %d more' % (len(history) - 5) if len(history) > 5 else '')))
     if left:
         # A file left behind is never silent: each is named, and the previous folder keeps it.
         lines.append('%d file(s) stay in %s (both kept):' % (len(left), old_value))
@@ -1312,6 +1372,12 @@ def setup(root, value):
             lines.append('They stay in %s, which is no longer the archive folder: compare each with the file at the same '
                          'path in the new archive folder, keep one, and move or delete the other by hand.' % old)
     return (1 if left or why else 0), lines
+
+
+def _transaction_history(rel):
+    """True for a path under _Axis/Updates/ or _Axis/Merges/, in any letter case or Unicode form."""
+    rel = _fold(rel)
+    return any(rel.startswith(_fold(p) + '/') for p in ('_Axis/Updates', '_Axis/Merges'))
 
 
 def _remove_empty(folder):
@@ -1323,6 +1389,24 @@ def _remove_empty(folder):
             os.rmdir(path)
         except OSError:
             pass
+
+
+def _linux_locked(path):
+    """True when Linux reports path immutable or append-only (chattr +i or +a, which only root can set; os.stat does
+    not show it). False elsewhere, and whenever the file system cannot say."""
+    if not sys.platform.startswith('linux'):
+        return False
+    try:
+        import fcntl
+        fd = os.open(path, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0))
+        try:
+            size = 8 if sys.maxsize > 2 ** 32 else 4  # FS_IOC_GETFLAGS is _IOR('f', 1, long)
+            flags = int.from_bytes(fcntl.ioctl(fd, 0x80006601 | size << 16, bytes(size))[:4], sys.byteorder)
+        finally:
+            os.close(fd)
+        return bool(flags & 0x30)  # FS_IMMUTABLE_FL | FS_APPEND_FL
+    except (OSError, ImportError, ValueError):
+        return False
 
 
 def _write_setting(root, value, check_only=False, name=SETTING):
@@ -1345,7 +1429,8 @@ def _write_setting(root, value, check_only=False, name=SETTING):
     # A locked Settings file (macOS and BSD flags, or the Windows read-only attribute) refuses the replace that writes
     # it, so setup would move every file and then fail to name the new folder: refuse before anything moves.
     locked = sum(getattr(stat, flag, 0) for flag in ('UF_IMMUTABLE', 'SF_IMMUTABLE', 'UF_APPEND', 'SF_APPEND'))
-    if getattr(os.stat(path), 'st_flags', 0) & locked or (os.name == 'nt' and not os.access(path, os.W_OK)):
+    if (getattr(os.stat(path), 'st_flags', 0) & locked or (os.name == 'nt' and not os.access(path, os.W_OK))
+            or _linux_locked(path)):
         return path.relative_to(root).as_posix() + ' is locked; nothing written.'
     nl = '\r\n' if '\r\n' in text else '\n'
     found = list(re.finditer(r'^### ' + re.escape(name) + r'[ \t]*\r?\n.*?(?=^### |^## |\Z)', text, re.M | re.S))
@@ -1399,21 +1484,27 @@ def run(root, level=None, session=None, dry_run=False, **rule):
         word = to_archive(root, rel, host=True)
         (done if word in ('moved', 'tidied') else problems).append((rel, family, word))
     rows, index_problems = _drop_index_rows(root, [rel for rel, _, _ in done])
+    # The rows of finished Tasks and of Snapshots that User moved to the archive folder by hand go in the same round.
+    hand, hand_problems = _drop_index_rows(root, _moved_by_hand(root))
+    index_problems += hand_problems
     summary = 'Moved %d file(s) to the archive folder%s.' % (len(done), ': ' + _counts(done) if done else '')
     if p['held']:
         summary += ' Held: %d.' % len(p['held'])
     lines += [word + ': ' + rel for rel, _, word in problems] + index_problems + [summary]
     if rows:
         lines.append('Index rows removed: %d.' % rows)
+    if hand:
+        lines.append('Index rows of records moved by hand removed: %d.' % hand)
     # Teams, their Jobs and Messages move through the coordination program, once per round, at the same level.
     ages = (not rule.get('before') and not rule.get('unnamed')
             and (not rule.get('families') or set(rule['families']) & set(COORDINATION)))
     moved, team_lines, team_problems = _coordination(root, session, p['level']) if ages else (0, [], [])
     lines += team_lines + team_problems
-    if session and (done or problems or moved or team_problems):
+    if session and (done or problems or moved or team_problems or hand or hand_problems):
         body = ['Archive round: %d file(s) moved to the archive folder' % (len(done) + moved), '', 'by: Main Agent',
                 'session: ' + session, '', 'Level: ' + p['level'] + '.'] + (
-                ['Rule: ' + rule_text(**rule) + '.'] if rule_text(**rule) else []) + [summary] + team_lines
+                ['Rule: ' + rule_text(**rule) + '.'] if rule_text(**rule) else []) + [summary] + (
+                ['Index rows of records moved by hand removed: %d.' % hand] if hand else []) + team_lines
         body += ['- ' + word + ': ' + rel for rel, _, word in problems[:50]] + ['- ' + line for line in index_problems + team_problems[:50]]
         log, why = _log(root, session, '\n'.join(body) + '\n')
         lines.append('Log: ' + log if log else why)
@@ -1503,6 +1594,9 @@ def plan_lines(root, level=None, **rule):
     lines += ['held: %s (%s)' % item for item in p['held']]
     lines.append('Would move %d file(s)%s. Held: %d.' % (len(p['items']), ': ' + _counts(p['items']) if p['items'] else '',
                                                         len(p['held'])))
+    hand = _moved_by_hand(root) if base else []
+    if hand:
+        lines.append('Would remove the index rows of %d record(s) moved by hand: %s.' % (len(hand), ', '.join(hand[:5]) + (' and %d more' % (len(hand) - 5) if len(hand) > 5 else '')))
     pending = _migration_pending(root)
     if pending:
         lines.append('Run the archive migration first: ' + pending + '.')

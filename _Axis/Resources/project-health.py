@@ -213,6 +213,9 @@ class Health:
             return None
 
     def skip(self, rel, reason):
+        # One entry per path: an unreadable folder met by several sections is named once, with the first reason.
+        if any(item['path'] == rel for item in self.skipped):
+            return
         self.skipped.append({'path': rel, 'reason': reason})
 
     def stray(self, rel, kind):
@@ -283,6 +286,10 @@ class Health:
                     guidance = name
                     break
         self.folder, self.guidance = folder, guidance
+        # An earlier place counts only while it holds one of the eight files under its old name: a _Config/ that the
+        # move left holding only a .DS_Store has nothing the next start would move.
+        places = [f for f in places if f == '_Instructions' or any(
+            self.is_file(f + '/' + ('INSTRUCTIONS.md' if n == 'GUIDANCE.md' else n)) for n in PRODUCT_FILES)]
         out = {'instructions_folder': folder, 'guidance_file': guidance, 'places': places,
                'axis_project': self.is_dir('_Axis')}
         if not out['axis_project']:

@@ -12,7 +12,7 @@ import sqlite3
 import stat
 import sys
 from contextlib import closing, contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -37,6 +37,18 @@ CORE_FILES = ("axel-host", "axel-filing", "axel-incoming-wake", "axel-routing", 
               "startup-state", "surfaces", "axel-routines", "scheduling", "status")
 # The core files every connector runs with; a route's connector Plugin folder is added to its review target.
 CONNECTOR_FILES = ("axel-connectors", "axel-provider-io", "axel-project-owner")
+# The owner's answers to the mail set-up questions (13 December 2026), each one setting that is easy to change.
+OPERATOR_UNDER_OWNER_LOGIN = True  # Main may run the mail set-up as operator of a gateway under the owner's own login
+OWNER_REVIEW = True  # on a one-owner Gmail route the owner's authenticated challenge and one-word answer are the review
+# How long a route approval (the owner's own review) lasts is the Gmail Plugin's Setting; the first value is the
+# default. A changed binding, code, settings or account needs a new round trip whatever the Setting says.
+EXPIRY_SETTING = "Route approval expiry"
+EXPIRY_DAYS = {"no-expiration": None, "30-days": 30, "90-days": 90, "180-days": 180, "1-year": 365}
+EXPIRY_SETTINGS = tuple(EXPIRY_DAYS)
+OWNER_REVIEW_SCHEMA = "axis.axel-owner-review/v1"
+OWNER_REVIEW_FIELDS = ("schema", "target", "evidence_sha256", "reviewed_at", "expires", "owner_messages", "verdicts")
+PROGRAM_EVIDENCE_FIELDS = ("source", "target", "checks", "operator", "program")
+CONNECT_PROGRAM = "axel-gmail-connect/v1"
 REPLY_SETTINGS = ("owner-only", "with-approval", "by-rules")
 UNVERIFIED_SETTINGS = ("never", "by-setting")
 plugins = sibling("plugins")
@@ -359,16 +371,43 @@ class Host:
             return registry, route, settings, digest(pin_parts)
         need(mode == "reviewed" and self.trial_factory is None, "route-" + mode)
         review = read_private(self.directory, "review." + alias + ".json")
-        fields(review, ("schema", "target", "reviewer", "evidence_sha256", "reviewed_at", "expires"), "qualification-fields")
-        need(review["schema"] == "axis.axel-live-review/v1" and review["target"] == target
-             and routing.token(review["reviewer"]), "qualification-target")
+        by_owner = isinstance(review, dict) and review.get("schema") == OWNER_REVIEW_SCHEMA
+        if by_owner:
+            fields(review, OWNER_REVIEW_FIELDS, "qualification-fields")
+            need(review["target"] == target, "qualification-target")
+            self.owner_review_allowed(registry, alias, route, review)
+        else:
+            fields(review, ("schema", "target", "reviewer", "evidence_sha256", "reviewed_at", "expires"), "qualification-fields")
+            need(review["schema"] == "axis.axel-live-review/v1" and review["target"] == target
+                 and routing.token(review["reviewer"]), "qualification-target")
         now = datetime.now(timezone.utc)
-        need(routing.contract.observation_time(review["reviewed_at"]) <= now < routing.contract.observation_time(review["expires"]),
-             "qualification-expired")
+        if by_owner:
+            # A route approval expires only by the Plugin's Setting; its own expires field is a record, never the rule.
+            reviewed = routing.contract.observation_time(review["reviewed_at"])
+            try:
+                recorded = None if review["expires"] is None else routing.contract.observation_time(review["expires"])
+            except Error:
+                recorded = reviewed - timedelta(seconds=1)
+            need(recorded is None or recorded >= reviewed, "qualification-fields")
+            expires = self.approval_expires(registry, alias, route, reviewed)
+            need(reviewed <= now and (expires is None or now < expires), "qualification-expired")
+        else:
+            reviewed, expires = (routing.contract.observation_time(review[k]) for k in ("reviewed_at", "expires"))
+            need(reviewed <= now < expires, "qualification-expired")
         proof = read_private(self.directory, "evidence." + alias + ".json")
-        fields(proof, ("source", "target", "checks"), "qualification-evidence")
-        need(proof["source"] == "operator-observed-provider" and proof["target"] == target
-             and digest(proof) == review["evidence_sha256"], "qualification-evidence")
+        if by_owner:
+            fields(proof, PROGRAM_EVIDENCE_FIELDS, "qualification-evidence")
+            need(proof["source"] == "program-observed" and proof["program"] == CONNECT_PROGRAM
+                 and routing.token(proof["operator"]), "qualification-evidence")
+        else:
+            fields(proof, ("source", "target", "checks") + (("operator",) if isinstance(proof, dict)
+                   and "operator" in proof else ()), "qualification-evidence")
+            need(proof["source"] == "operator-observed-provider", "qualification-evidence")
+            if len(self.route_owners(registry, route) - {None}) > 1:
+                # A gateway that serves several people: its operator never reviews their own enrollment.
+                need(routing.token(proof.get("operator"))
+                     and proof["operator"].casefold() != review["reviewer"].casefold(), "reviewer-is-operator")
+        need(proof["target"] == target and digest(proof) == review["evidence_sha256"], "qualification-evidence")
         fields(proof["checks"], required_checks(registry["routes"][alias]["driver"]), "qualification-checks")
         need(all(isinstance(v, str) and re.fullmatch("[0-9a-f]{64}", v) for v in proof["checks"].values()),
              "qualification-checks")
@@ -377,6 +416,45 @@ class Host:
             # Revocation and reenrollment receive different pins, even for the same logical alias.
             pin_parts.append({pid: self.operation_grants(registry, route, pid) for pid in route["authors"]})
         return registry, route, settings, digest(pin_parts)
+
+    def route_owners(self, registry, route):
+        """The Project Owner of each authoring project of a route on its channel; None where a project names none."""
+        found = set()
+        key = route["transport"]
+        for pid in route["authors"]:
+            root = self.root(registry["projects"].get(pid), trial=self.trial_factory is not None)
+            status, values = sibling("axel-project-owner").read(root)
+            found.add(values[key] if status == "present" else None)
+        return found
+
+    def approval_days(self, registry, alias, route):
+        """The Route approval expiry of the route's connector Plugin in days, or None for No Expiration. Where
+        several projects author the route, the shortest of their Settings applies."""
+        plugin = self.route_plugin(registry, alias, route, registry["routes"][alias])["name"]
+        days = set()
+        for pid in route["authors"]:
+            root = self.root(registry["projects"].get(pid), trial=self.trial_factory is not None)
+            days.add(EXPIRY_DAYS[plugin_choice(root, plugin, EXPIRY_SETTING, EXPIRY_SETTINGS)])
+        limited = days - {None}
+        return min(limited) if limited else None
+
+    def approval_expires(self, registry, alias, route, reviewed):
+        """When a route approval given at the time reviewed expires under the current Setting, or None (never)."""
+        days = self.approval_days(registry, alias, route)
+        return None if days is None else reviewed + timedelta(days=days)
+
+    def owner_review_allowed(self, registry, alias, route, review):
+        """An owner review stands in for a second person only on a Gmail route that serves one person: every
+        authoring project names the same Project Owner, who is the route's correspondent, and the review rests
+        on that owner's authenticated challenge and answer."""
+        need(OWNER_REVIEW and registry["routes"][alias]["driver"] == "gmail-web/v1", "owner-review-not-allowed")
+        owners = self.route_owners(registry, route)
+        need(len(owners) == 1 and None not in owners, "owner-review-needs-one-owner")
+        need(owners == {route["conversation"].casefold()}, "owner-review-needs-one-owner")
+        messages, verdicts = review["owner_messages"], review["verdicts"]
+        need(type(messages) is list and len(messages) == 2 and len(set(messages)) == 2
+             and all(isinstance(m, str) and connectors.matches(connectors.MSG_ID, m) and len(m) <= 256 for m in messages)
+             and verdicts == {"challenge": "verified", "answer": "verified"}, "qualification-fields")
 
     @staticmethod
     def uses_project_grants(registry, alias):
@@ -415,6 +493,15 @@ class Host:
             if owner is not None:
                 # Without a usable Project Owner file no mail carries the owner's authority; say so.
                 result["project_owner"] = owner
+            review = read_private(self.directory, "review." + alias + ".json")
+            if review["schema"] == OWNER_REVIEW_SCHEMA:
+                registry = self.registry()
+                binding = LocalBindings(registry["bindings"]).routes[alias]
+                until = self.approval_expires(registry, alias, binding,
+                                              routing.contract.observation_time(review["reviewed_at"]))
+                result["review"] = dict(kind="owner", expires=until.isoformat() if until else "never")
+            else:
+                result["review"] = dict(kind="operator", expires=review["expires"])
             return dict(result, status="qualified", pin=pin)
         return result
 
@@ -471,6 +558,31 @@ class Host:
 
     def ingress_scope(self, alias):
         return Scope(self, alias)
+
+    def route_settings(self, alias):
+        """(transport, settings) of a bound route, read without qualifying it. Only for keeping a message that
+        arrives while the route is held; nothing read this way is captured until the route qualifies again."""
+        need(isinstance(alias, str) and routing.ALIAS.fullmatch(alias), "route-alias")
+        route = LocalBindings(self.registry()["bindings"]).routes.get(alias)
+        need(route is not None, "unbound-route")
+        settings = read_private(self.directory, "settings." + alias + ".json")
+        need(isinstance(settings, dict) and settings.get("account") == route["account"]
+             and settings.get("peer") == route["conversation"], "connector-route-mismatch")
+        return route["transport"], settings
+
+    def intake_state(self, alias, provider_ids):
+        """For each provider message ID: `captured`, `waiting` (kept, not yet in its project) or `not-captured`.
+        Reads only this host's ledger; a route that is held refuses like any other intake."""
+        scope = Scope(self, alias)
+        scope.allow(scope.route["project"], "receive")
+        result = {}
+        with scope.router().transaction() as db:
+            for provider_id in provider_ids:
+                need(routing.token(provider_id), "provider-message-id")
+                rows = db.execute("SELECT receipt FROM inbound WHERE provider_id=?", (provider_id,)).fetchall()
+                result[provider_id] = ("captured" if any(row["receipt"] for row in rows)
+                                       else "waiting" if rows else "not-captured")
+        return result
 
     def authorize_monitor(self, alias):
         scope = Scope(self, alias)
@@ -1188,7 +1300,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host-dir", required=True)
     parser.add_argument("command", choices=("init-ledger", "status", "check", "inspect", "capture", "ingest", "send", "reply", "clarify", "pending", "resume",
-                                            "inspect-filing", "revoke-principal"))
+                                            "inspect-filing", "revoke-principal", "reply-outside"))
     parser.add_argument("route", nargs="?")
     args = parser.parse_args(argv)
     try:
@@ -1204,7 +1316,10 @@ def main(argv=None):
             expected = {"inspect-filing": ("project", "filing_id"),
                         "revoke-principal": ("project", "event_key", "pin", "submission"), "resume": ("ticket",), "clarify": ("project", "predecessor"), "ingest": ("wire",), "reply": ("project", "predecessor", "operation", "body"),
                         "capture": ("wire", "log", "subject"), "inspect": ("project", "operation"),
-                        "send": ("project", "message", "operation", "pin", "audience")}[args.command]
+                        "send": ("project", "message", "operation", "pin", "audience"),
+                        # An approved outside reply names the owner's approval digest of [event_key, message].
+                        "reply-outside": ("project", "event_key", "message", "operation") + (
+                            ("approval",) if isinstance(value, dict) and "approval" in value else ())}[args.command]
             fields(value, expected, "command-fields")
             result = getattr(host, args.command.replace("-", "_"))(args.route, **value)
         print(json.dumps(result, sort_keys=True))

@@ -37,7 +37,7 @@ These directories conform to the **Index-Detail Pattern:**
 - `_Axis/Notes/`
 - `_Axis/Reminders/`
 - `_Axis/Snapshots/`
-- `_Axis/Reviews/` (legacy: Reviews written before Memos, which start-up archives as Memos; new Reviews are Memos)
+- `_Axis/Reviews/` (legacy: reports written before Memos, which start-up archives as Memos; a project report is now a Memo)
 - `_Axis/Supervision/`
 - `_Axis/Tasks/`
 - `_Axis/Teams/`
@@ -49,9 +49,9 @@ The Index-Detail Pattern is implemented in three ways:
 
 - **Directory** (as the index) + **File** (with the detail)
 
-  The directory is the index - compile a live index by scanning the first line of each file. No sidecar index file exists. To filter by type, scan Subject lines (e.g., `CX:` for CX Reports, `Audit:` for Audit Reports, `Review:` for Reviews, `Subagent:` for Subagent Markers).
+  The directory is the index - compile a live index by scanning the first line of each file. No sidecar index file exists. To filter by type, scan Subject lines (e.g., `CX:` for CX Reports, `Audit:` for Audit Reports, `Review:` for legacy reports, `Subagent:` for Subagent Markers).
 
-  Ideas, Follow-Ups, Reminders, Logs, Notes, CX Reports, Audit Reports, Reviews, and Supervision records follow this method. (Ideas, Follow-Ups, Reminders, and Supervision records add bare `key: value` fields after their Subjects - see their Practices.)
+  Ideas, Follow-Ups, Reminders, Logs, Notes, CX Reports, Audit Reports, legacy reports in `_Axis/Reviews/`, and Supervision records follow this method. (Ideas, Follow-Ups, Reminders, and Supervision records add bare `key: value` fields after their Subjects - see their Practices.)
 
 - **Summary File** (as the index) + **File** (with the detail)
 

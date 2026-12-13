@@ -47,6 +47,7 @@ export function registerClaim(api, config, accept) {
     if (status !== "ingested") {
       try {
         api.logger.warn(status === "waiting-for-project" ? "Axel phone intake waiting for project" :
+          status === "kept-while-held" ? "Axel phone route held: message kept privately until the route is usable" :
           status === "claim-proof-missing" ? "Axel phone claim held: incomplete binding or update" :
           "Axel phone intake held: check native record and host qualification");
       } catch { /* A diagnostic failure must not release this owned claim. */ }
@@ -74,7 +75,7 @@ function fixedBridge(config, modeArgs) {
     child.on("error", () => { clearTimeout(timer); resolve("intake-unavailable"); });
     child.once("close", code => {
       clearTimeout(timer);
-      resolve(code === 0 ? "ingested" : code === 3 ? "waiting-for-project" : "intake-unavailable");
+      resolve(code === 0 ? "ingested" : code === 3 ? "waiting-for-project" : code === 4 ? "kept-while-held" : "intake-unavailable");
     });
     child.stdin.on("error", () => {}); // close/exit reports whether the reader accepted it
     child.stdin.end(data, "utf8");

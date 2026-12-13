@@ -94,10 +94,11 @@ def lease(root, session):
         detected=datetime.strptime(rows[1],'%Y.%m.%d.%H.%M.%S.%fZ').replace(tzinfo=timezone.utc)
         require(0<=(datetime.now(timezone.utc)-detected).total_seconds()<300)
     for other in ordinary(root/'_Axis/Agents',directory=True).glob('*.md'):
-        if other==marker:continue
+        # 3.36: a name that is not {Session ID}.md cannot be a Marker and is skipped; a damaged {ID}.md still refuses.
+        if other==marker or not re.fullmatch(r'\d{4}(?:\.\d{2}){5}\.\d{3}Z',other.stem):continue
         ordinary(other)
         if other.with_suffix('.kill').exists():continue
-        require(not (time.time()-other.stat().st_mtime<3600 and other.read_text().splitlines()[0]=='Main: session'))
+        require(not (time.time()-other.stat().st_mtime<3600 and (other.read_text(errors='replace').splitlines() or [''])[0]=='Main: session'))
 
 def result(status, **extra):
     return {'status':status,'notice':None,**extra}
@@ -136,9 +137,17 @@ def fast_forward(git, root, session, head, target, count, logs):
     changed=[p for p in git('diff','--name-only','-z',head,want,unbounded=True).split('\0') if p]
     workflow=any(p in WORKFLOW_FILES or p.startswith(WORKFLOW_DIRS) for p in changed)
     secrets=any(p.startswith('_Axis/Secrets/') for p in changed)
+    def version(rev):
+        text=git('show',rev+':_Axis/CHANGELOG.md',optional=True,unbounded=True) or ''
+        found=re.findall(r'^current-version: (\S+)$',text,re.M);return found[0] if len(found)==1 else None
+    old,new=(version(head),version(want)) if '_Axis/CHANGELOG.md' in changed else (None,None)
+    updated=bool(new) and old!=new
     notice=f'Brought this project up to date from the remote ({count} new commit{"s" if count!=1 else ""}).'
-    if workflow:notice+=" The incoming commits changed Axis's own instruction files, so end this session with ^shutdown and start a fresh conversation before continuing."
-    return result('fast-forwarded',local_ahead=0,remote_ahead=count,dirty=bool(logs),notice=notice,workflow_changed=workflow,secrets_changed=secrets,changed_files=len(changed))
+    # A changed installed version retires this session at its next per-turn check (VERSION CHANGED); a ^shutdown before
+    # that would save under the older rules.
+    if updated:notice+=f" The incoming commits updated Axis itself ({old or 'unknown'} to {new}), so this session cannot continue: its next turn ends it by itself, and you start a fresh conversation."
+    elif workflow:notice+=" The incoming commits changed Axis's own instruction files, so end this session with ^shutdown and start a fresh conversation before continuing."
+    return result('fast-forwarded',local_ahead=0,remote_ahead=count,dirty=bool(logs),notice=notice,workflow_changed=workflow,version_changed=updated,secrets_changed=secrets,changed_files=len(changed))
 
 def check(args):
     root=ordinary(Path(args.project_root).absolute(),directory=True)

@@ -6,7 +6,7 @@ import sys as _bytecode_sys; _bytecode_sys.dont_write_bytecode = True  # never w
 import base64
 import hashlib
 from contextlib import closing, contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from email import policy
 from email.parser import BytesHeaderParser
 import importlib.util
@@ -96,6 +96,49 @@ def outcome(exc):
 
 
 
+def held_outcome(exc):
+    """outcome() for a provider refusal raised by any loaded copy of the connector core (the host loads its own)."""
+    if type(exc).__name__ == "ProviderError" and not isinstance(exc, connectors.ProviderError):
+        reason = str(exc)
+        return (reason if re.fullmatch("[a-z0-9-]{1,80}", reason) else "invalid-delivery"), reason.startswith("private-")
+    return outcome(exc)
+
+
+def held_messages(host, route_name, days, fetch, *, now=None):
+    """The texts of the last `days` days (1 to 7) at Twilio, each with its intake state; with `fetch`, take in every
+    readable one not yet captured, oldest first. Stops at the first that can be retried, so order is kept.
+    Returns (result, exit code): 0 when each listed text is captured or permanently refused, 75 otherwise."""
+    _, route, _, pin = host.qualification(route_name)
+    need(route["transport"] == "sms" and type(days) is int and 1 <= days <= 7, "twilio-held-window")
+    connector = host.ingress_scope(route_name).connector
+    need(hasattr(connector, "inbound_since"), "held-listing-unsupported")
+    start = ((now or datetime.now(timezone.utc)) - timedelta(days=days)).date().isoformat()
+    listed, complete = connector.inbound_since(start)
+    states = host.intake_state(route_name, [m["sid"] for m in listed])
+    rows = [dict(m, state="unreadable" if m["reason"] else states[m["sid"]]) for m in listed]
+    stopped = False
+    for row in rows:
+        if not fetch or row["state"] in ("captured", "unreadable"):
+            continue
+        if stopped:
+            row["state"] = "not-fetched"
+            continue
+        try:
+            result = host.ingest(route_name, wire={"sid": row["sid"]}, expected_pin=pin)
+            row["state"] = "captured" if result.get("capture_receipt") else result.get("status", "waiting")
+        except Exception as exc:
+            row["reason"], temporary = held_outcome(exc)
+            row["state"] = "held" if temporary else "refused"
+            stopped = temporary
+    for row in rows:
+        if row["reason"] is None:
+            del row["reason"]
+    pending = sum(row["state"] not in ("captured", "unreadable", "refused") for row in rows)
+    summary = dict(route=route_name, since=start, complete=complete, listed=len(rows), pending=pending,
+                   messages=rows, status="held" if stopped else "listed" if not fetch else "fetched")
+    return summary, 0 if complete and not pending else 75
+
+
 def main(argv=None, *, input_bytes=None, host_factory=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host-dir", required=True, type=Path)
@@ -105,7 +148,22 @@ def main(argv=None, *, input_bytes=None, host_factory=None):
     one.add_argument("--sid",required=True)
     callback = sub.add_parser("twilio-webhook", help="handle one signed Twilio POST through a configured CGI gateway")
     callback.add_argument("route")
+    held = sub.add_parser("twilio-held", help="list the texts of the last 1-7 days and whether each was taken in; "
+                                              "--fetch takes in the rest, oldest first")
+    held.add_argument("route")
+    held.add_argument("--days", type=int, default=2)
+    held.add_argument("--fetch", action="store_true")
     args = parser.parse_args(argv)
+    if args.command == "twilio-held":
+        try:
+            host = (host_factory or host_api.Host)(args.host_dir)
+            result, code = held_messages(host, args.route, args.days, args.fetch)
+            print(json.dumps(result, sort_keys=True))
+            return code
+        except Exception as exc:
+            reason, temporary = held_outcome(exc)
+            print(json.dumps({"status": "held", "reason": reason}))
+            return 75 if temporary else 65
     if args.command == "twilio-webhook":
         try:
             host = (host_factory or host_api.Host)(args.host_dir)

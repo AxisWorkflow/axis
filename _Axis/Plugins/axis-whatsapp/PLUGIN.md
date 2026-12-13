@@ -7,7 +7,14 @@ While the route is served, the connector reads every one-to-one message that rea
 
 ## While the route is held
 
-A stated limit of this release: while this Plugin is off, not approved or changed, the extension marks each message as handled for the gateway and Axis keeps nothing, so the assistant never reads a message that arrived during the hold. It stays only in the WhatsApp chat on the linked phone. Keep the Plugin on while the account is linked, or read that chat yourself after a hold.
+While this Plugin is off, not approved or changed, or the route's review is out of date, the bridge keeps each one-to-one message that reaches the gateway in a private hold store in the service directory (`held-phone-ROUTE/`, never in a project), in the order it arrived, with the same checks as a served message. Nothing in it is read until the route is usable again. Then the next message the gateway passes on takes the kept ones in first, oldest first, and waits behind them if one of them cannot go in yet. The operator can also take them in at once, or count them:
+
+```sh
+python3 -I -B "$AXEL_PLUGIN/axel-openclaw-phone.py" --host-dir "$AXEL_SERVICE" --route ROUTE_NAME --pin ROUTE_PIN --take-held
+python3 -I -B "$AXEL_PLUGIN/axel-openclaw-phone.py" --host-dir "$AXEL_SERVICE" --route ROUTE_NAME --pin ROUTE_PIN --list-held
+```
+
+`ROUTE_PIN` is the route's current pin from `axel-host.py status ROUTE_NAME`. A kept message that its own checks refuse (for example the same message number with other words) is set aside in `held-phone-ROUTE/refused/` with its reason, never deleted. A message the gateway observed but never claimed stays kept and is reported as `unclaimed`. The store holds at most 1,000 messages; past that a message stays only in the WhatsApp chat on the linked phone. A message is kept only when the route's settings can be read: without them, or with no gateway running, it stays only on the phone.
 
 ## Needs
 

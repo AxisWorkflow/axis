@@ -6,9 +6,9 @@
 2. Load [Practices > Plugins]. Without Python, follow it by hand: read `_Axis/PLUGINS.md` and the folders, and treat none as enabled until its fingerprint is compared.
 
 3. By the text after `^plugins`:
-- Nothing: run `python3 _Axis/Resources/plugins.py list` and show one row per Plugin: name, shipped or own, kind, state (on; found, not enabled; waiting for the owner's yes; changed; malformed; listed but missing) and its settings. STOP.
+- Nothing: run `python3 _Axis/Resources/plugins.py list` and show one row per Plugin: name, shipped or own, kind, state (on; found, not enabled; not enabled on this computer; waiting for the owner's yes; changed; malformed; listed but missing) and its settings. STOP.
 - `scan`: run `plugins.py scan --session {Session ID}`, then list as above, naming what was added or dropped.
-- `enable {name}`: follow [Practices > Plugins > Enabling]. Ask the owner, and enable only on the owner's yes in this conversation; `plugins.py` cannot check what was said.
+- `enable {name}`: follow [Practices > Plugins > Enabling]. Ask the owner, and enable only on the owner's yes in this conversation; `plugins.py` cannot check what was said. A Plugin approved on another computer is enabled here the same way; the owner's yes adds this computer.
 - `disable {name}`: on the owner's word, run `plugins.py disable {name} --session {Session ID}`.
 - `remove {name}`: confirm with the owner as for a deletion, then run `plugins.py remove {name} --session {Session ID}`. A shipped Plugin is turned off instead.
 

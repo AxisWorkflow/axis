@@ -209,17 +209,27 @@ def survey(self, model, harness, interaction, spawn, parallel):
     expected=' '.join(f'{n}={v}' for n,v in re.findall(r'^### (\w+)\s*\n.*?^\*\*Value:\*\* ([^\n]*)$',mindset_part,re.M|re.S))
     report['mindset']='current' if stampline and stampline[-1]==expected else 'regenerate'
     # Markers: informational counts only; admission already excluded a fresh foreign Main.
-    now=time.time();stale=0;census={r['survey_key']:([] if r['survey']=='list' else 0) for r in SURVEYED}
+    now=time.time();stale=0;census={r['survey_key']:([] if r['survey']=='list' else 0) for r in SURVEYED};ignored=[]
     for path in sorted(self.path('_Axis/Agents',kind='directory').glob('*.md')):
         if path.stem==self.sid:continue
-        first=(path.read_text(errors='replace').splitlines() or [''])[0];dead=(path.with_suffix('.kill')).exists()
-        if now-path.stat().st_mtime>=3600:stale+=1;continue
+        # The census counts Markers only. Any other entry (a name that is not a Session ID, a folder, a link, a file that
+        # cannot be read) is named in a notice and left alone; it never stops the start (fault tolerance, 3.36).
+        try:
+            if not re.fullmatch(r'\d{4}(?:\.\d{2}){5}\.\d{3}Z',path.stem) or path.is_symlink() or not path.is_file():raise OSError(path.name)
+            first=(path.read_text(errors='replace').splitlines() or [''])[0];dead=(path.with_suffix('.kill')).exists();age=now-path.stat().st_mtime
+        except OSError:ignored.append(path.name);continue
+        if age>=3600:stale+=1;continue
         row=next((r for r in SURVEYED if first.startswith(r['subject'].rstrip())),None)
         if dead or row is None:continue
         if row['survey']=='list':census[row['survey_key']].append(path.stem)
         else:census[row['survey_key']]+=1
     # Keys already in the report contract always appear; a newer row's key appears when it has a fresh session.
     report['markers']={'stale':stale,**{k:v for k,v in census.items() if v or k in ROLE_LEDGER['survey_keys']}}
+    if ignored:
+        report['markers']['ignored']=ignored[:50]
+        shown=', '.join(''.join(c if c.isprintable() else '?' for c in n)[:80] for n in ignored[:10])+(f' and {len(ignored)-10} more' if len(ignored)>10 else '')
+        one=len(ignored)==1
+        report['notices'].append(f"{len(ignored)} item{'' if one else 's'} in _Axis/Agents/ {'is not a session record' if one else 'are not session records'} ({shown}); Axis ignored {'it' if one else 'them'} and left {'it' if one else 'them'} unchanged. Remove {'it' if one else 'them'} if not needed.")
     # Queues and Trash (inventory only), stale locks and claims, Notes count.
     report['queues']={name:inventory(self,'_Axis/'+name) for name in ('Followups','Reminders','Submissions')}
     for name in ('Followups','Reminders'):

@@ -73,7 +73,17 @@ RUNTIME_SHA256 = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 COORDINATION_PROTOCOL = 2
 FAMILIES = ('Teams', 'Messages', 'Jobs', 'Schedules')
 MESSAGE_KINDS = {'request', 'offer', 'assignment', 'question', 'answer', 'receipt', 'result', 'validation', 'decision', 'control', 'transfer'}
-PROPOSALS = {'offer', 'question', 'answer', 'receipt', 'result'}
+# A seat's own Message kinds. `request` asks Main or a peer for help; like a question it stays open until an answer,
+# a result or a closing disposition names it (3.36).
+PROPOSALS = {'offer', 'question', 'answer', 'receipt', 'result', 'request'}
+# Control locks (3.36). A holder keeps one for at most LOCK_HOLD seconds (_check_lock). A caller that finds one taken
+# retries with a bounded back-off for up to LOCK_WAIT seconds, less what its own outer lock still allows, and never
+# waits on a lock its own thread holds. A Team's lock that is older than LOCK_HOLD plus one second and whose holder's
+# Marker is gone or tombstoned is reclaimed and reported; Main's control lock never is.
+LOCK_HOLD = 10
+LOCK_WAIT = 12
+LOCK_OUTER_MARGIN = 3
+_HELD = threading.local()
 TERMINAL = {'succeeded', 'completed', 'failed', 'cancelled', 'expired'}
 JOB_ACTIONS = {'dispatch', 'receipt', 'result', 'validate', 'attempt_failed', 'retry', 'uncertain', 'reconcile', 'round', 'pause', 'boundary', 'resume', 'cancel', 'checkpoint', 'succeed', 'fail', 'expire', 'charge', 'budget_hold', 'route_boundary'}
 TEAM_ACTIONS = {'start', 'bind_member', 'replace_leader', 'amend', 'pause', 'resume', 'cancel', 'complete', 'fail', 'checkpoint', 'budget_hold'}
@@ -109,8 +119,9 @@ def collaboration(value):
 
 
 class CoordinationError(Exception):
-    def __init__(self, code, path=''):
+    def __init__(self, code, path='', holder=None):
         self.code, self.path = code, str(path)
+        self.holder = holder  # for `locked`: who holds the lock, as far as its OWNER file says (3.36)
         super().__init__(code + (': ' + self.path if self.path else ''))
 
 
@@ -957,7 +968,10 @@ def ignore(root, path):
     if key in _IGNORED: return
     entry = [stray_kind(path)]
     if _IGNORED.setdefault(key, entry) is not entry: return
-    try: print('Axis coordination ignored ' + os.path.relpath(key, root).replace(os.sep, '/') + ' (' + entry[0] + '): not a record; it was not read or changed.', file=sys.stderr)
+    # A name is printed with every non-printable character as "?", so a line break or escape sequence in a stray's
+    # name can neither forge a second notice nor reach the terminal (3.36); the result list keeps the raw path.
+    shown = ''.join(ch if ch.isprintable() else '?' for ch in os.path.relpath(key, root).replace(os.sep, '/'))
+    try: print('Axis coordination ignored ' + shown + ' (' + entry[0] + '): not a record; it was not read or changed.', file=sys.stderr)
     except (OSError, ValueError): pass
 
 
@@ -1120,6 +1134,7 @@ class Store:
         self._needs = None  # inside readable_history(): which archive-folder placeholders the operation still needs
         self.unavailable = []
         self.reactivated = None  # the one line reporting a placement this Store re-activated (_reactivate_placement)
+        self.reclaimed = []  # Team control locks this Store reclaimed from a holder whose Marker is gone or tombstoned
         # proof: the --key-file argument of a command-line call (main(); '' when absent), checked whenever the named
         # session's Marker is Main's (caller_unproven otherwise). None for a program that opens a Store in-process, as
         # before; such a program checked its own caller, and Stores opened inside an operation inherit that check.
@@ -1498,7 +1513,7 @@ class Store:
         return self.session
 
     @contextlib.contextmanager
-    def locked(self, worker=False, *, proposal=False, team=None):
+    def locked(self, worker=False, *, proposal=False, team=None, wait=None):
         need(not (worker and proposal), 'lock-mode')
         # A sponsor's effects take only a Team lock: its child Team's, or its own Team's when carving an allocation.
         delegated = self._delegated_control is not None and not worker and not proposal
@@ -1526,15 +1541,22 @@ class Store:
         name = '_Axis/Teams/'+team+'/control.lock' if team else '_Axis/Flags/main-control.lock'
         lock = self.path(name, missing=True, kind='directory')
         owner = canonical({'session': self.session, 'nonce': secrets.token_hex(16)}) + b'\n'
-        waiting=time.monotonic()
-        until = waiting + (2 if worker or proposal or delegated else 0)
+        waiting=time.monotonic(); held = getattr(_HELD, 'locks', None)
+        if held is None: held = _HELD.locks = {}
+        # Bounded back-off (3.36): never on a lock this thread holds, and never past what this thread's outer lock allows.
+        budget = 0 if name in held else LOCK_WAIT if wait is None else max(0, min(wait, LOCK_WAIT))
+        if held: budget = min(budget, max(0, LOCK_HOLD - LOCK_OUTER_MARGIN - (waiting - min(held.values()))))
+        until = waiting + budget; attempt = 0; holder = None
         while True:
             try:
                 os.mkdir(lock); break
             except FileExistsError:
-                if time.monotonic() >= until: raise CoordinationError('locked', name) from None
-                time.sleep(0.02)
-        start = time.monotonic(); owner_path = lock / 'OWNER'
+                if team is not None and self._reclaim(lock, name): continue
+                if time.monotonic() >= until:
+                    holder = self._lock_holder(lock, name)
+                    raise CoordinationError('locked', name, holder=holder) from None
+                time.sleep(min(0.25, 0.02 * 2 ** min(attempt, 4)) * (0.5 + secrets.randbelow(1000) / 1000)); attempt += 1
+        start = time.monotonic(); owner_path = lock / 'OWNER'; held[name] = start
         try:
             fd = os.open(owner_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
             try: _START.write_fd(fd, owner)
@@ -1544,7 +1566,9 @@ class Store:
             self._record_read_count=0;self._record_read_seconds=0.0
             self._check_lock(); yield
         finally:
-            self.last_lock_metrics={'scope':name,'wait_seconds':start-waiting,'hold_seconds':time.monotonic()-start,'record_scans':getattr(self,'_record_read_count',0),'record_read_seconds':getattr(self,'_record_read_seconds',0)}
+            held.pop(name, None)
+            self.last_lock_metrics={'scope':name,'wait_seconds':start-waiting,'hold_seconds':time.monotonic()-start,'record_scans':getattr(self,'_record_read_count',0),'record_read_seconds':getattr(self,'_record_read_seconds',0),'attempts':attempt+1}
+            if self.reclaimed: self.last_lock_metrics['reclaimed'] = [r for r in self.reclaimed if r['lock'] == name]
             self._operation_records=None
             if self._lock is not None:
                 current = self._lock; self._lock = None
@@ -1563,18 +1587,97 @@ class Store:
             with self.locked(proposal=self._proposal_control is not None,team=team):yield
             return
         with self.locked():
-            peer=Store(self.root,self.session,clock=self.clock)
+            peer=Store(self.root,self.session,clock=self.clock);peer.reclaimed=self.reclaimed  # one report of reclaimed locks
             with peer.locked(team=team):
                 self._peer_lock=peer
                 try:yield
                 finally:self._peer_lock=None
+
+    def _lock_owner(self, lock):
+        """(session or None, nonce or None, judged identity, age in seconds) of a lock directory, from its OWNER file read
+        without following links; None when the path is not a plain directory (gone, a link, a file)."""
+        try:
+            info = os.lstat(lock)
+            if not stat.S_ISDIR(info.st_mode): return None
+            fd = os.open(lock / 'OWNER', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            try:
+                owned = os.fstat(fd)
+                raw = _START.read_fd(fd, str(lock / 'OWNER'), 4096) if stat.S_ISREG(owned.st_mode) else b''
+            finally: os.close(fd)
+        except FileNotFoundError:
+            try: info = os.lstat(lock)
+            except OSError: return None
+            if not stat.S_ISDIR(info.st_mode): return None
+            return None, None, (info.st_dev, info.st_ino), max(0.0, time.time() - info.st_mtime)
+        except (OSError, _START.Fault):
+            return None
+        session = nonce = None
+        try:
+            value = json.loads(raw)
+            if isinstance(value, dict) and isinstance(value.get('session'), str) and _START.ID.fullmatch(value['session']) \
+                    and isinstance(value.get('nonce'), str) and re.fullmatch(r'[0-9a-f]{32}', value['nonce']):
+                session, nonce = value['session'], value['nonce']
+        except (ValueError, UnicodeError): pass
+        # The newer of the folder and its OWNER file: a clock step backwards never makes a lock look old.
+        return session, nonce, (info.st_dev, info.st_ino), max(0.0, time.time() - max(info.st_mtime, owned.st_mtime))
+
+    def _holder_state(self, session):
+        """'tombstoned', 'marker-gone' or 'live' for a lock holder's Marker; never reads more than the two names."""
+        agents = self.root / '_Axis/Agents'
+        if os.path.lexists(agents / (session + '.kill')): return 'tombstoned'
+        if not os.path.lexists(agents / (session + '.md')): return 'marker-gone'
+        return 'live'
+
+    def _lock_holder(self, lock, name):
+        """What a `locked` refusal reports: the holder the OWNER file names, its Marker state and the lock's age."""
+        seen = self._lock_owner(lock)
+        if seen is None: return {'lock': name, 'holder': None, 'state': 'released'}
+        session, _, _, age = seen
+        return {'lock': name, 'holder': session, 'state': self._holder_state(session) if session else 'unnamed', 'age_seconds': int(age)}
+
+    def _reclaim(self, lock, name):
+        """Reclaim one Team control lock whose holder ended (3.36). Only when the OWNER file names a holder, the lock is
+        older than a hold may last, and that holder's Marker is gone or tombstoned: such a holder can no longer pass its
+        own lock check (lock-expired, lease_missing, lease_killed), so nothing it holds the lock for can still be written.
+        The folder is renamed away in one step and emptied privately, so a lock taken a moment later is never removed by
+        its path. Reports in self.reclaimed and on stderr; True when the path is free to take again."""
+        seen = self._lock_owner(lock)
+        if seen is None: return False
+        session, nonce, judged, age = seen
+        if session is None or age < LOCK_HOLD + 1: return False
+        state = self._holder_state(session)
+        if state == 'live': return False
+        aside = lock.with_name(lock.name + '.reclaim-' + secrets.token_hex(8))
+        try: os.rename(lock, aside)
+        except OSError: return False
+        report = {'lock': name, 'holder': session, 'holder_state': state, 'age_seconds': int(age), 'by': self.session}
+        try:
+            moved = os.lstat(aside)
+            if (moved.st_dev, moved.st_ino) != judged: report['raced'] = True  # a newer holder's lock: it fails its own check
+            for leftover in ('OWNER', 'BATCH'):
+                try: os.unlink(aside / leftover)
+                except FileNotFoundError: pass
+            os.rmdir(aside)
+        except OSError:
+            report['left'] = aside.relative_to(self.root).as_posix()
+        self.reclaimed.append(report)
+        print('Axis coordination reclaimed ' + name + ' from ' + session + ' (' + ('Marker gone' if state == 'marker-gone' else 'stopped')
+              + ', held ' + str(int(age)) + ' seconds)' + ('; a newer holder was displaced and refuses its next write' if report.get('raced') else ''), file=sys.stderr)
+        return True
+
+    def team_lock_free(self, team):
+        """True when Team TEAM has no control lock, after reclaiming one whose holder ended (as _reclaim)."""
+        name = '_Axis/Teams/' + identity(team) + '/control.lock'
+        lock = self.root / name
+        if os.path.lexists(lock): self._reclaim(lock, name)
+        return not os.path.lexists(lock)
 
     def _check_lock(self):
         need(self._lock is not None, 'lock-required')
         need(hashlib.sha256(Path(__file__).read_bytes()).hexdigest()==RUNTIME_SHA256,'coordination-runtime-changed')
         lock, owner, start, ident, worker = self._lock
         if getattr(self,'_peer_lock',None) is not None:self._peer_lock._check_lock()
-        need(time.monotonic() - start < 10, 'lock-expired')
+        need(time.monotonic() - start < LOCK_HOLD, 'lock-expired')
         name = lock.relative_to(self.root).as_posix()
         need(not os.path.lexists(self.root/'_Axis/Flags/coordination-maintenance'), 'coordination-maintenance')
         safe = self.path(name, kind='directory'); info = safe.stat()
@@ -3792,7 +3895,7 @@ class Store:
     def revise_team_allocation(self,team,predecessor,money_minor,slots,operation,source_release=None):
         # One Main dispatcher serializes pool changes; unrelated Teams keep working.
         with self.locked():
-            peer=Store(self.root,self.session,clock=self.clock)
+            peer=Store(self.root,self.session,clock=self.clock);peer.reclaimed=self.reclaimed
             with peer.locked(team=team):
                 self.require_placement();peer._check_lock();self._peer_lock=peer
                 try:return allocation_module().revise(self,team,predecessor,money_minor,slots,operation,source_release)
@@ -4039,6 +4142,7 @@ def main(argv=None):
             else: result = store.event(**value)
         if isinstance(result, dict) and store.ignored(): result = dict(result, ignored=store.ignored())
         if isinstance(result, dict) and store.reactivated: result = dict(result, placement_reactivated=store.reactivated)
+        if isinstance(result, dict) and store.reclaimed: result = dict(result, lock_reclaimed=store.reclaimed)
         print(json.dumps(result, ensure_ascii=False, sort_keys=True))
         if isinstance(result, dict) and result.get('status') == 'budget-held': return 3
         return 1 if isinstance(result, dict) and result.get('status') == 'held' else 0
@@ -4046,6 +4150,8 @@ def main(argv=None):
         failure = {'status': 'error', 'code': getattr(exc, 'code', 'input-or-io'), 'path': getattr(exc, 'path', '')}
         if store is not None and store.reactivated: failure['placement_reactivated'] = store.reactivated
         if store is not None and store.ignored(): failure['ignored'] = store.ignored()
+        if getattr(exc, 'holder', None): failure['holder'] = exc.holder
+        if store is not None and store.reclaimed: failure['lock_reclaimed'] = store.reclaimed
         print(json.dumps(failure, sort_keys=True))
         return 1
 

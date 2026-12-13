@@ -233,22 +233,218 @@ def claim(host, alias, pin, request):
     return host.ingest(alias, wire={"delivery": locator}, expected_pin=pin)
 
 
+HELD_LIMIT = 1000  # messages kept per route while it is held; past this a message stays only on the linked phone
+KEPT = 4  # exit status: the route is held and the message is kept in its private hold store
+# Refusals of a kept message itself; any other failure leaves it, and every later one, kept for the next attempt.
+REFUSALS = ("native-", "phone-claim-", "phone-identity-", "phone-update-", "unsupported-message-body",
+            "invalid-provider-time")
+
+
+class HoldStore:
+    """Messages that reach the gateway while their route is held, kept privately in arrival order in the service
+    directory (never in a project). Each entry keeps the trusted native observation and, once it arrives, the
+    gateway's claim. Nothing is read by Axis from here until the route qualifies again and `take_held` runs."""
+
+    def __init__(self, directory, alias):
+        need(isinstance(alias, str) and 0 < len(alias) <= 64 and alias.replace("-", "").replace("_", "")
+             .replace(".", "").isalnum(), "route-alias")
+        self.folder = Path(directory) / ("held-phone-" + alias)
+
+    def _open(self, create):
+        if create and not os.path.lexists(self.folder):
+            os.mkdir(self.folder, 0o700)
+        info = os.lstat(self.folder)
+        need(stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid() and not info.st_mode & 0o077,
+             "phone-hold-store-unsafe")
+        lock = os.open(self.folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return lock
+
+    def _names(self):
+        return sorted(p.name for p in self.folder.iterdir() if p.name.endswith(".json") and p.name[:12].isdigit())
+
+    def _write(self, name, value):
+        with tempfile.NamedTemporaryFile(dir=self.folder, prefix=".held-", delete=False) as out:
+            temporary = Path(out.name)
+            try:
+                out.write(json.dumps(value, ensure_ascii=False, allow_nan=False, sort_keys=True).encode("utf-8"))
+                out.flush()
+                os.fsync(out.fileno())
+                os.replace(temporary, self.folder / name)
+            finally:
+                temporary.unlink(missing_ok=True)
+
+    def entries(self):
+        """[(name, entry)] oldest first; an empty list when nothing was kept."""
+        if not os.path.lexists(self.folder):
+            return []
+        lock = self._open(False)
+        try:
+            return [(name, base.io.private_json(self.folder / name)) for name in self._names()]
+        finally:
+            os.close(lock)
+
+    def keep(self, settings, *, pin, native=None, request=None):
+        """Keep one message, or add the gateway's claim to the message already kept. Returns its entry name."""
+        if native is not None:
+            record = delivery(native, settings)  # the same checks as a served route, against the route's settings
+            locator = record["delivery"]
+        else:
+            check_claim(request, settings)
+            locator = base.digest(["whatsapp", settings["account"], claim_sender(request, settings), request["id"]])
+        lock = self._open(True)
+        try:
+            names = self._names()
+            for name in names:
+                if name.endswith("-" + locator + ".json"):
+                    entry = base.io.private_json(self.folder / name)
+                    if native is not None:
+                        need(entry["native"] == native, "phone-identity-conflict")
+                    elif entry["claim"] is None:
+                        need(all(entry["native"][k] == v for k, v in request.items()), "phone-claim-conflict")
+                        entry["claim"] = request
+                        self._write(name, entry)
+                    else:
+                        need(entry["claim"] == request, "phone-claim-conflict")
+                    return name
+            need(native is not None, "phone-native-missing")
+            need(len(names) < HELD_LIMIT, "phone-hold-store-full")
+            sequence = int(names[-1][:12]) + 1 if names else 1
+            name = "%012d-%s.json" % (sequence, locator)
+            self._write(name, {"kept_pin": pin, "native": native, "claim": None})
+            return name
+        finally:
+            os.close(lock)
+
+    def settle(self, name, refusal=None):
+        """Remove a taken-in entry, or move a refused one aside with its reason (kept, never deleted)."""
+        lock = self._open(False)
+        try:
+            if refusal is None:
+                (self.folder / name).unlink()
+            else:
+                aside = self.folder / "refused"
+                if not os.path.lexists(aside):
+                    os.mkdir(aside, 0o700)
+                entry = base.io.private_json(self.folder / name)
+                entry["refused"] = refusal
+                with open(aside / name, "x", encoding="utf-8") as out:
+                    os.fchmod(out.fileno(), 0o600)
+                    out.write(json.dumps(entry, ensure_ascii=False, sort_keys=True))
+                (self.folder / name).unlink()
+        finally:
+            os.close(lock)
+
+
+def reason_of(exc):
+    reason = str(exc)
+    return reason if isinstance(exc, ValueError) and 0 < len(reason) <= 80 and reason.replace("-", "").isalnum() \
+        else "intake-unavailable"
+
+
+def keep_held(host, alias, pin, *, native=None, request=None):
+    """The route is held: keep the message privately for intake in order once it is usable. Raises when it
+    cannot be kept (no such WhatsApp route, its settings unreadable, a message that fails the checks, full)."""
+    transport, settings = host.route_settings(alias)
+    need(transport == "whatsapp" and base.matches(base.HEX, pin), "phone-claim-scope")
+    hold = HoldStore(host.directory, alias)
+    if native is None:
+        locator = base.digest(["whatsapp", settings["account"], claim_sender(request, settings), request["id"]])
+        if not any(name.endswith("-" + locator + ".json") for name, _ in hold.entries()):
+            # Published while the route was served, claimed after it was held: keep the published observation.
+            saved = base.io.private_json(Path(settings["delivery_dir"]) / (locator + ".json"))
+            hold.keep(settings, pin=pin, native=saved["native"])
+    return hold.keep(settings, pin=pin, native=native, request=request)
+
+
+def take_held(host, alias, pin):
+    """Take in every kept message, oldest first, now that the route is usable. Stops at the first that can be
+    retried, so the order holds. A message never claimed by the gateway stays kept and is reported."""
+    store = enrollment(host, alias, pin)
+    hold = HoldStore(host.directory, alias)
+    report, stopped = [], False
+    for name, entry in hold.entries():
+        item = {"entry": name[:12], "sender": "project-owner" if entry["native"].get("sender") == store.settings["peer"]
+                else "other"}
+        report.append(item)
+        if entry["claim"] is None:
+            item["state"] = "unclaimed"
+            continue
+        try:
+            store.publish(entry["native"])
+            result = claim(host, alias, pin, entry["claim"])
+        except Exception as exc:
+            reason = reason_of(exc)
+            if reason.startswith(REFUSALS):
+                hold.settle(name, reason)
+                item.update(state="refused", reason=reason)
+                continue
+            item.update(state="kept", reason=reason)
+            stopped = True
+            break
+        if result.get("capture_receipt") or result.get("status") == "waiting-for-project":
+            hold.settle(name)
+            item["state"] = "captured" if result.get("capture_receipt") else "waiting-for-project"
+        else:
+            item.update(state="kept", reason="intake-unavailable")
+            stopped = True
+            break
+    remaining = len(hold.entries())
+    return {"route": alias, "taken": sum(i["state"] in ("captured", "waiting-for-project") for i in report),
+            "remaining": remaining, "stopped": stopped, "messages": report}
+
+
 def main(argv=None, *, host_factory=None):
     parser = argparse.ArgumentParser(description="Consume one bound WhatsApp claim on private stdin.")
     for key in ("host-dir", "route", "pin"):
         parser.add_argument("--" + key, required=True)
-    parser.add_argument("--publish-native", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--publish-native", action="store_true")
+    mode.add_argument("--take-held", action="store_true", help="take in the messages kept while the route was held")
+    mode.add_argument("--list-held", action="store_true", help="count the messages kept while the route was held")
     args = parser.parse_args(argv)
+    factory = host_factory or sibling("axel-host").Host
+    if args.take_held or args.list_held:
+        try:
+            host = factory(Path(args.host_dir))
+            if args.take_held:
+                result = take_held(host, args.route, args.pin)
+            else:
+                kept = HoldStore(host.directory, args.route).entries()
+                result = {"route": args.route, "remaining": len(kept),
+                          "claimed": sum(entry["claim"] is not None for _, entry in kept)}
+            print(json.dumps(result, sort_keys=True))
+            return 75 if result.get("stopped") or (args.list_held and result["claimed"]) else 0
+        except Exception as exc:
+            print(json.dumps({"status": "held", "reason": reason_of(exc)}))
+            return 75
     try:
         limit = 900000 if args.publish_native else 8192
         raw = sys.stdin.buffer.read(limit + 1)
         need(0 < len(raw) <= limit, "phone-claim-size")
         request = json.loads(raw.decode("utf-8"), object_pairs_hook=base.io.unique_object)
-        factory = host_factory or sibling("axel-host").Host
         host = factory(Path(args.host_dir))
+    except Exception:
+        return 75
+    try:
+        enrollment(host, args.route, args.pin)
+    except Exception:
+        # The route is held (its Plugin off, not approved or changed, its review out of date, or its project
+        # unavailable): keep the message privately instead of letting the gateway drop it.
+        try:
+            keep_held(host, args.route, args.pin, **({"native": request} if args.publish_native else {"request": request}))
+            return 0 if args.publish_native else KEPT
+        except Exception:
+            return 75
+    try:
         if args.publish_native:
             publish_native(host, args.route, args.pin, request)
             return 0
+        if HoldStore(host.directory, args.route).entries():
+            # Messages kept during a hold go in first; this one waits behind them if they cannot.
+            if take_held(host, args.route, args.pin)["stopped"]:
+                keep_held(host, args.route, args.pin, request=request)
+                return KEPT
         result = claim(host, args.route, args.pin, request)
         if result.get("capture_receipt"):
             return 0

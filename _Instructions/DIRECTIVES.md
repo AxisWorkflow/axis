@@ -229,6 +229,7 @@ memo, decisions, long reply, report, summary for User, keep User on track
 Chat scrolls away and loses its formatting. A Memo in `_Memos/` keeps what User needs to read, decide or come back to, with the context User may not remember. [Settings > Memo Generation] sets when to write one.
 #### Triggers
 - User asks for a memo, or types `^memo`.
+- An issue needs summarising, or User's decisions or feedback are needed.
 - A reply reaches the level set in [Settings > Memo Generation]: a major milestone, two or more decisions for User, or a response longer than its screen limit.
 - A Command or project instruction requires a report.
 #### Behavior

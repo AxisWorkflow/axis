@@ -79,6 +79,14 @@ a.add_argument('--surface',help='the surface the host declared for this session;
 a.add_argument('--undeclared',action='store_true',help='the answer to the declaration check of a messaging-channel start: the host configuration declares no Axis role for this chat')
 a.add_argument('--effort',dest='effort_reports',action='append',metavar='EFFORT',help='the model effort when the host told it (for example xhigh); the banners show it after the model')
 o=a.parse_args();root=Path.cwd().resolve();R=root/'_Axis/Resources'
+# Form F, the owner's choice of 11 December 2026: the Messaging Banner and the status line start with this typed bar. An
+# output stream that cannot encode it (a legacy code page) switches to UTF-8, else escapes it, so the banner never fails a start.
+BAR='▌'
+for change in ({'encoding':'utf-8'},{'errors':'backslashreplace'}):
+    try:BAR.encode(sys.stdout.encoding or 'ascii');break
+    except (UnicodeError,LookupError):
+        try:sys.stdout.reconfigure(**change)
+        except (AttributeError,ValueError,OSError):pass
 if os.path.lexists(root/'_Axis/Flags/rebase-pending'):
     print('STOP: local history cutover pending. Follow _Axis/Resources/Rebase.md to recover before startup or writes.');sys.exit(9)
 
@@ -156,12 +164,16 @@ def supervise(proc,operation,watch=(),outputs=(),clock=time.monotonic,sleep=time
                 proc.kill();proc.wait(timeout=10)
             return {'status':'stalled','operation':operation,'elapsed':now-start,'last_progress':None if last is None else last-start,'evidence':evidence,'terminated':True}
 # monitor:end
+def _wait_exit(proc,secs):
+    # Interchangeability decision 7 (owner, 13 December 2026): wake when the helper exits instead of a fixed poll; stall detection unchanged.
+    try:proc.wait(timeout=secs)
+    except subprocess.TimeoutExpired:pass
 def call(*args,watch=(),operation=None):
     op=operation or ' '.join(Path(str(x)).name for x in args[:2])
     files=[tempfile.NamedTemporaryFile(prefix='axis-boot-',delete=False) for _ in (0,1)]
     try:
         proc=subprocess.Popen([sys.executable,'-B',*map(str,args)],cwd=root,stdout=files[0],stderr=files[1])
-        try:r=supervise(proc,op,watch=watch,outputs=[f.name for f in files])
+        try:r=supervise(proc,op,watch=watch,outputs=[f.name for f in files],sleep=lambda secs:_wait_exit(proc,secs))
         except BaseException:
             if proc.poll() is None:
                 proc.terminate()
@@ -448,6 +460,7 @@ def sync_directives():
 PRIOR_DIRECTIVES={
  'fault tolerance':('02ec8b4191a259f90d87dcde3b61bac0dd92a0016e3ba364bea3362af511c09f',),
  'maintain valid links':('31b50b3174a2f0d28f48ccc2c39cb2f19cb598748988a023bd6392596cc57c6c','5cfcb2dc5a0c3e731b6f131a16c35955e170dadc585f82a81ee3177602ebb5e0'),
+ 'write a memo':('ecccd6227bd36296dde06e400d7c4e9ca6970c7235a089f2ba6c95c1dfbfac2d',),
 }
 
 def refresh_directives():
@@ -1307,15 +1320,21 @@ def installed_version():
     try:found=re.findall(r'^current-version: (\S+)$',(root/'_Axis/CHANGELOG.md').read_text(),re.M)
     except (OSError,UnicodeError):return None
     return found[0] if len(found)==1 else None
-def short_role(role):
-    """A declared role's short name as the banners show it (`Assistant`, also for the older `Group Agent`); the declared words when no session row matches."""
+def role_title(role):
+    """A declared role's title as the Messaging Banner shows it: the title of the row its short name names (`Auxiliary Agent`;
+    `Assistant`, also on a shared channel; `Observer`); the declared words when no session row matches."""
     word=re.sub(r'\s+','',role).lower();word=ROLE_LEDGER['role_aliases'].get(word,word).lower()
     row=next((r for r in ROLE_TABLE if r['cls']=='session' and r['name'].lower()==word),None)
-    return row['short'] if row else role.strip()
-def channel_lines(role,project,ver=None):
-    """The three lines that open every message on WhatsApp, SMS and equivalent channels: title; role, version and model; Project."""
+    return next((r['title'] for r in ROLE_TABLE if r['cls']=='session' and r['name']==row['short']),row['title']) if row else role.strip()
+def banner_lines(title,ver=None,plain=False):
+    """The two-line Messaging Banner (owner's design of 11 December 2026): `AXIS WORKFLOW v{version}`, then `{Role title} -
+    {model}` with the effort when known. Form F (the typed bar, a bold title) unless plain, for SMS and other plain-text channels."""
     ver=installed_version() if ver is None else ver
-    return f"A X I S   W O R K F L O W\n{role}{' '+ver if ver else ''} {model_text(o.model,o.effort)}\n{project}"
+    head='AXIS WORKFLOW'+(' v'+ver if ver else ' (version unavailable)');who=f'{title} - {model_text(o.model,o.effort)}'
+    return f'{head}\n{who}' if plain else f'{BAR} **{head}**\n{BAR} {who}'
+def status_text(project,word,plain=False):
+    """The status line `{Project} - {WORD}...`: bar and bold in Form F, plain for SMS and other plain-text channels."""
+    text=f'{project} - {word}...';return text if plain else f'{BAR} **{text}**'
 def local_time():
     """The Time row: now in the Project Time Zone Setting's zone, in the host's zone when it is Unknown or unusable."""
     now=datetime.datetime.now(datetime.timezone.utc)
@@ -1330,7 +1349,7 @@ def local_time():
     except Exception:pass
     return now.astimezone().strftime('%Y-%m-%d %H:%M')
 def frame_record(sid):
-    """Scratch for the per-turn banner and ^status, never a record: _Temp/Context/frames/{sid}.json holds the model id, the
+    """Scratch for the Messaging Banner and ^status, never a record: _Temp/Context/frames/{sid}.json holds the model id, the
     effort and the surface this session started with. Never written through a link."""
     folder=root
     for part in ('_Temp','Context','frames'):
@@ -1372,8 +1391,10 @@ def declared_exit(role,head):
     notice = gate.declared_notice(root)
     if notice:
         print(notice)
-    print('Your messaging opening: On WhatsApp, SMS and equivalent messaging channels, every message you send, including interim notes sent through a message tool, opens with the three lines; on terminals, progress notes get no frame. Your first message puts SID_ and your own Session ID on its first line and one blank line before them; an Observer, which has none, prints no SID_ line. The three lines, then one blank line:')
-    print(channel_lines(short_role(role),project))
+    print('Your reply frame, on every surface: every reply that hands the turn back to the user opens with the two Messaging Banner lines and one blank line, and ends with one blank line and the status line; a message with nothing new is one line beginning "* ", with no frame. Your first reply puts SID_ and your own Session ID on its first line, then one blank line, then the banner; an Observer, which has none, prints no SID_ line. Terminals, desktop apps and WhatsApp:')
+    print(banner_lines(role_title(role)))
+    print(f'Status line, the last line, when your reply completes the turn (turn.py names the other states on later turns): {status_text(project,"WAITING")}')
+    print(f'SMS and other plain-text channels, the same lines with no bar and no asterisks:\n{banner_lines(role_title(role),plain=True)}\n{status_text(project,"WAITING",plain=True)}')
     print('Your channel row: '+surface_facts(role)+' Use these lines; never open _Instructions/PROJECT.md or _Axis/SURFACES.md for them.')
     sys.exit(3)
 # Use the same read-only decision as callers of claim and admit. Refusals precede
@@ -1727,7 +1748,8 @@ try:
      if f.get('notice'):notices.append(f['notice'])
      elif f.get('status') not in ('disabled','already-checked','no-upstream','equal','local-ahead','fast-forwarded'):notices.append('Remote freshness is unverified; Axis remains usable locally.')
      if f.get('status')=='fast-forwarded':
-         if f.get('workflow_changed'):pending.append("incoming commits changed Axis's own files: tell the user in one line, run ^shutdown (it ends this session and removes its record), and ask them to start a fresh conversation (_Axis/Practices/GIT.md > Incoming Change Validation)")
+         if f.get('version_changed'):pending.append("incoming commits updated Axis itself: tell the user in one line and ask them to start a fresh conversation; do not run ^shutdown under the older rules: the next turn.py run ends this session by itself (VERSION CHANGED), and only if it does not, run ^shutdown then (_Axis/Practices/GIT.md > Incoming Change Validation)")
+         elif f.get('workflow_changed'):pending.append("incoming commits changed Axis's own files: tell the user in one line, run ^shutdown (it ends this session and removes its record), and ask them to start a fresh conversation (_Axis/Practices/GIT.md > Incoming Change Validation)")
          else:
              if (root/'_Axis/Secrets/.capsule.age').exists():later.append('receive the encrypted Secrets: _Axis/Practices/GIT.md > Receive automatically')
              later.append('quietly run _Axis/Practices/Portability.md > Always-On Resume Revalidation for the received commits')
@@ -1784,10 +1806,10 @@ try:
 
  agent='Main'+(' v'+ver if ver!='Unavailable' else ' (version unavailable)')
  print(json.dumps({'axis_boot':'READY','session':sid,'notes':s['notes'],'notices':notices,'pending':pending,'later':later,**({'config_move':config[3]} if config else {})}))
- print('Banner for the user (start your reply with these lines exactly as they stand, after any pending items: your SID_ line, one blank line, then the banner):')
+ print('Banner for the user: your reply starts with these lines exactly as they stand (your SID_ line, one blank line, then the banner), with nothing before them. Handle any pending items first; the greeting, every notice and anything a pending item tells the user come after the banner:')
  # User design of 26 November 2026: the SID_ line first, then the banner, printed as it stands (no fence, no leading blank lines).
  if o.interaction=='channel':
-  print(f"SID_{sid}\n\n{channel_lines('Main',name,'' if ver=='Unavailable' else ver)}")
+  print(f"SID_{sid}\n\n{banner_lines('Main Agent','' if ver=='Unavailable' else ver)}")
  else:
   home=Path.home()
   display_path=('~' if root==home else '~/' + str(root.relative_to(home))) if root.is_relative_to(home) else str(root)
@@ -1801,11 +1823,14 @@ try:
  except Exception:pass  # Practices > Status > Daily brief; without status.py, Boot-Manual step 12 applies
  print('Before any answer other than the greeting or a requested exact reply: read _Axis/Resources/Load-Starting-Context.md (core rules), _Axis/Roles/Main.md, _Instructions/GUIDANCE.md, _Instructions/MINDSET.md, _Instructions/DIRECTIVES.md, _Instructions/PLAN.md, _Instructions/TASKS.md, the newest Snapshots and the bounded Notes index in READY'+('; and: '+'; '.join(later) if later else '')+'.')
  print(f'On every later turn, first run: python3 _Axis/Resources/turn.py --session {sid}')
- print('Reply frame, required on every reply that hands the turn back to the user, this one included (exceptions: _Axis/Rules/Speaking.md > Final response boundary): this reply opens with the SID_ line and the banner instead of the per-turn banner; every later reply starts with the per-turn banner, with nothing before it, not even a sentence; on WhatsApp, SMS and equivalent messaging channels open every message with the three lines instead (A X I S   W O R K F L O W, then your role, version and model, then the Project name, each at the left margin with nothing before it) followed by a blank line, without dividers; on terminals every reply ends with one blank line and the status line; on WhatsApp, SMS and equivalent discrete-message channels that already identify the turn, omit the status line; on terminals, progress notes get neither. The status line is "> {project} - READY:", "> {project} - READY: Working in background..." while background work you started still runs, "> {project} - BLOCKED:" when this session is held until the owner chooses, or "> {project} - STOPPED:" only when it has ended and retired its Marker; turn.py hands you these lines filled in on every later turn. A later terminal reply looks like this (the fence only marks the example; never print the fence itself):')
+ # Owner's design of 11 December 2026 in Form F: the two-line Messaging Banner and the status line, on every surface.
+ print('Reply frame, required on every reply that hands the turn back to the user, this one included (exceptions: _Axis/Rules/Speaking.md > Final response boundary): this reply opens with the SID_ line and the banner above; every later reply opens with the two Messaging Banner lines, with nothing before them, not even a sentence, then one blank line. Every reply, this one included, ends with one blank line and the status line, on every surface: '
+       f'"{status_text(name,"WAITING")}" when the turn is complete and nothing you started runs; ASKING... when it ends on a question the work depends on; WORKING... while background work you started will report back; BLOCKED... when this session is held until the owner chooses; STOPPED... only when it has ended and retired its Marker. When two apply, the first in the order STOPPED, BLOCKED, ASKING, WORKING, WAITING shows. '
+       'On SMS and other plain-text channels the same lines carry no bar and no asterisks. A message with nothing new is one line beginning "* ", with no banner and no status line; a report worth giving is logged first. turn.py hands you these lines filled in on every later turn. A later reply looks like this (the fence only marks the example; never print the fence itself):')
  if o.interaction=='channel':
-  print(f'Later messaging reply: the same three lines ({channel_lines("Main",name,"" if ver=="Unavailable" else ver).replace(chr(10),", then ")}), one blank line, then the answer with blank lines between paragraphs; no status line.')
+  print(f'Later messaging reply: the same two banner lines ({banner_lines("Main Agent","" if ver=="Unavailable" else ver).replace(chr(10),", then ")}), one blank line, then the answer with blank lines between paragraphs, one blank line and the status line ({status_text(name,"WAITING")}).')
  else:
-  print(f'```text\n>  A X I S   W O R K F L O W\n>  Project:  {name}\n>  Model:    {model_text(o.model,o.effort)}\n>  Agent:    {agent}\n\n{{the answer, leading with the outcome}}\n\n> {name} - READY:\n```')
+  print(f'```text\n{banner_lines("Main Agent","" if ver=="Unavailable" else ver)}\n\n{{the answer, leading with the outcome}}\n\n{status_text(name,"WAITING")}\n```')
  if config:
   # The start is complete and its output is out: clear the sign of an unfinished move. If that fails the sign stays, and the next start repeats the notice.
   try:sys.stdout.flush();config_sign(root)

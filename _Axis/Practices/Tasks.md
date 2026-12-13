@@ -27,7 +27,7 @@ Field keys in `_Instructions/TASKS.md` are exactly `label:`, `status:`, `created
 - When a task carrying a `delivers:` value reaches **Completed**, record the paths of the work products it produced under a `## Produced` heading in that task's detail file in `_Axis/Tasks/` - one path per line as a `- ` bullet. That is the only place a Deliverable is tied to a file, so it has to be written before the task is closed.
 - A Deliverable no task names is unclaimed work. Surface it rather than assuming it is covered.
 - Producing the file is not the same as meeting the bar. A Deliverable is done when its paths exist AND the relevant **Criteria** in `_Instructions/PROJECT.md` have been evaluated against them.
-- The `^review` command reports this coverage on every run.
+- Every project report reports this coverage ([Practices > Memos > Project report]).
 
 Keep description of each Task in `_Instructions/TASKS.md` very focused: only describe what needs to be done and why. Sort tasks in `_Instructions/TASKS.md` by approximate order of execution. No section headers. Put all details for Tasks into respective detail files in `_Axis/Tasks/` - that saves on context and helps User to more easily track the project.
 

@@ -110,8 +110,8 @@ Read before the matching action.
   *Load for `^status`, `^brief`, or a request for either.*
 
 - [Practices > Merging] - Reviewed project consolidation and child absorption, preserved history and recovery.
-- [Practices > Memos] - Dated Markdown messages to User in `_Memos/`, including Reviews.
-  *Load before writing, reading replies in, or archiving a Memo, and for `^memo`, `^memos` and `^review`.*
+- [Practices > Memos] - Dated Markdown messages to User in `_Memos/`, including project reports.
+  *Load before writing, reading replies in, or archiving a Memo or a project report, and for `^memo` and `^memos`.*
 
 - [Practices > CX] - The CX Subagent process.
   *Load when spawning or performing a CX.*

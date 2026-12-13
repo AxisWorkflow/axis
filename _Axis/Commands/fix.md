@@ -134,7 +134,7 @@ Follow [Practices > Maintenance] for shared maintenance rules. Start directly at
 
 14. Refresh the Wiki, only if the Wiki is in use. Diff `_Axis/Wiki/Input-Index.md` against a live listing of `_Wiki/_Inbox/` and report any source that has never been ingested (recommend `^wiki`). Then run the quick health check per [Practices > Wiki > Review], or suggest `^wiki lint` for the full pass.
 
-15. Surface what is overdue - recommend, do not run: an active Note older than 30 days (`^notes`); Ideas never reviewed or last reviewed over 30 days ago (`^ideas`); an overdue open Follow-Up (`^followups`); a due or unhealthy Reminder (`^reminders`); no Review in the last 7 days (`^review`); no Snapshot in the last 48 hours (`^save`); `_Instructions/PROJECT.md` still carrying `{{` placeholders, meaning setup never finished.
+15. Surface what is overdue - recommend, do not run: an active Note older than 30 days (`^notes`); Ideas never reviewed or last reviewed over 30 days ago (`^ideas`); an overdue open Follow-Up (`^followups`); a due or unhealthy Reminder (`^reminders`); no project report in the last 7 days ([Practices > Memos > Project report]); no Snapshot in the last 48 hours (`^save`); `_Instructions/PROJECT.md` still carrying `{{` placeholders, meaning setup never finished.
 
 16. Run one [Practices > Archiving] round at the saved Archiving level, as `^archive` steps 2 to 4 and 6 to 8 do, including its migration of an older archive layout; do not ask for families or a folder again. Include missed eligible Team and Individual Message closures under [Practices > Messages]. When the archive folder is not reachable, nothing moves; say so in one line.
 

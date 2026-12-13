@@ -37,11 +37,13 @@ SAVE_BLOCKING = tuple(r['subject'].rstrip() for r in ROLE_TABLE if r['cls'] == '
 
 # 3.26: the banner forms of _Axis/Resources/Lifecycle-Presentation.md and _Axis/Rules/Speaking.md (terminals and desktop
 # apps): every line marked `> `, the status line `> {Project} - READY:`, `> {Project} - BLOCKED:` or `> {Project} - STOPPED:` last.
+# 3.36: the reply frame of _Axis/Rules/Speaking.md in Form F (the Messaging Banner, the status line `{Project} - {STATE}...` last); the older > forms are still refused inside a body.
 DIVIDER = '> ' + '-' * 27
 HEADER = '>  A X I S   W O R K F L O W'
 OLD_HEADER = '- - - - - - - - - - - - - -\n A X I S   W O R K F L O W\n- - - - - - - - - - - - - -'
-FRAME = re.compile(r'(?m)^\s*>?\s*([^\n]+ - (?:READY|BLOCKED|STOPPED):[ \t]*(?:Working in background\.\.\.)?[ \t]*$|READY\b|/[^\n]*: \((READY|BLOCKED|STOPPED)\))|A X I S   W O R K F L O W')
+FRAME = re.compile(r'(?m)^\s*>?\s*([^\n]+ - (?:READY|BLOCKED|STOPPED):[ \t]*(?:Working in background\.\.\.)?[ \t]*$|READY\b|/[^\n]*: \((READY|BLOCKED|STOPPED)\))|A X I S   W O R K F L O W|AXIS WORKFLOW v|[^\n]+ - (?:WAITING|WORKING|ASKING|BLOCKED|STOPPED)\.\.\.')
 INDEX = '_Axis/SNAPSHOTS.md'
+BAR = '▌'
 
 
 def model_label(model):
@@ -131,6 +133,7 @@ class Lifecycle:
         self.need(len(agents) <= 1000, 'agent-bound')
         running = 0
         for path in agents:
+            if not re.fullmatch(r'\d{4}(?:\.\d{2}){5}\.\d{3}Z', path.stem):continue
             name = path.relative_to(self.io.root).as_posix()
             text = self.io.read(name)
             if text.startswith(SAVE_BLOCKING) and not self.io.exists(name[:-3] + '.kill') and time.time() - path.stat().st_mtime < 3600:
@@ -273,8 +276,9 @@ class Lifecycle:
         self.need(not any(ord(c) < 32 and c not in '\n\t' for c in body), 'response-body')
         self.b.guard()
         title, model, agent, _ = self.facts()
-        status = f'> {title} - READY:' + (' Working in background...' if background_tasks_running else '')
-        banner = '\n'.join((HEADER, self.row('Project', title), self.row('Model', model), self.row('Agent', agent)))
+        version = agent[len('Main v'):] if agent.startswith('Main v') else ''
+        status = f'{BAR} **{title} - ' + ('WORKING' if background_tasks_running else 'WAITING') + '...**'
+        banner = f'{BAR} **AXIS WORKFLOW' + (' v' + version if version else ' (version unavailable)') + f'**\n{BAR} Main Agent - {model}'
         return {'text': banner + '\n\n' + body + '\n\n' + status,
                 'relay': 'Return text verbatim as the final application response; no additional frame.'}
 
@@ -290,7 +294,7 @@ class Lifecycle:
         title, model, agent, context = self.facts()
         rows = (('Time', self.local_time()), ('Project', title + ' (' + self.folder() + ')'), ('Model', model), ('Agent', agent), ('Context', context), ('Status', 'Stopped'))
         return ('SID_' + self.io.sid + '\n\n' + '>  ## A X I S   W O R K F L O W\n>  \n' + '\n'.join(self.row(k, v) for k, v in rows)
-                + '\n\nThis session has stopped. Start a new session to continue.\n\n> ' + title + ' - STOPPED:')
+                + '\n\nThis session has stopped. Start a new session to continue.\n\n' + BAR + ' **' + title + ' - STOPPED...**')
 
     def retire_session(self):
         # A distinct fixed launcher grant represents explicit shutdown authority.

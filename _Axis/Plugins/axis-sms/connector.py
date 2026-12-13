@@ -5,6 +5,7 @@ import sys as _bytecode_sys; _bytecode_sys.dont_write_bytecode = True  # never w
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 import re
+from urllib.parse import urlencode
 
 # `core` is set by the loader (axel-connectors.py) before this file runs: the shared base and the owner rules.
 require, ProviderError, matches, words = core.require, core.ProviderError, core.matches, core.words
@@ -59,6 +60,43 @@ class SMS(PrivateRoute):
             require(match is not None, "invalid-explicit-reply")
             event["thread"], event["branch"] = match.groups()
         return event
+
+    def inbound_since(self, day, *, pages=10):
+        """The messages to the dedicated number sent on or after the UTC date `day` (YYYY-MM-DD), oldest first,
+        and whether the listing is complete. Each is {sid, received, sender, reason}: sender is `project-owner` or
+        `other`, reason None for a message `receive` reads, else the reason it would refuse it. No words are kept."""
+        require(isinstance(day, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", day), "twilio-held-window")
+        base = self.path()
+        path = base + "?" + urlencode({"To": self.account, "DateSent>": day, "PageSize": 100})
+        found, complete = {}, False
+        for _ in range(pages):
+            page = self.services.twilio(self.settings, "GET", path)
+            require(type(page) is dict and type(page.get("messages")) is list, "twilio-list-format")
+            for r in page["messages"]:
+                require(type(r) is dict and matches(MESSAGE_SID, r.get("sid"))
+                        and r.get("account_sid") == self.settings["account_sid"], "twilio-list-format")
+                if r.get("direction") != "inbound" or r.get("to") != self.account:
+                    continue
+                try:
+                    received = parsedate_to_datetime(r["date_created"]).astimezone(timezone.utc).isoformat()
+                except (ValueError, TypeError, KeyError, OverflowError):
+                    received, reason = None, "invalid-provider-time"
+                else:
+                    reason = None
+                if not matches(PHONE, r.get("from")) or r.get("from") == self.account or str(r.get("num_media")) != "0":
+                    reason = "twilio-message-scope"
+                elif r.get("status") != "received":
+                    reason = reason or "twilio-inbound-unconfirmed"
+                sender = "project-owner" if self.owner is not None and r.get("from") == self.owner else "other"
+                found[r["sid"]] = dict(sid=r["sid"], received=received, sender=sender, reason=reason)
+            following = page.get("next_page_uri")
+            if not following:
+                complete = True
+                break
+            require(isinstance(following, str) and following.startswith(base + "?") and len(following) <= 2048
+                    and following.isascii() and not any(c in following for c in "\r\n #"), "twilio-list-format")
+            path = following
+        return sorted(found.values(), key=lambda m: (m["received"] or "", m["sid"])), complete
 
     def outcome(self, intent, packet, r, mid=None):
         require(self.resource(r,False,mid,self.recipient(packet)) == packet["body"], "twilio-content-mismatch")

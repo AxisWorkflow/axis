@@ -66,7 +66,7 @@ Host interruption can arrive between checkpoints; agents must not assume continu
 Agents do not experience time passing, so [Settings > Tracking] defines which events should emit a line:
 
 - `off` - never write.
-- `commands` - session start, INTENT and DONE for each Command that changes something, each Subagent spawn, return and later bound as `STATUS [spawn] {seat Session ID} {label} bound {UTC identifier time}`, `STATUS [return] {seat Session ID} accepted | rejected | stopped | re-issued as {new Session ID}` and `STATUS [bound] {seat Session ID} until {UTC identifier time}` ([Practices > Monitoring]), and every ASK and REPLY. Read-only Commands such as `^track`, `^tasks` without an update, `^help` or `^review` viewing need no lines.
+- `commands` - session start, INTENT and DONE for each Command that changes something, each Subagent spawn, return and later bound as `STATUS [spawn] {seat Session ID} {label} bound {UTC identifier time}`, `STATUS [return] {seat Session ID} accepted | rejected | stopped | re-issued as {new Session ID}` and `STATUS [bound] {seat Session ID} until {UTC identifier time}` ([Practices > Monitoring]), and every ASK and REPLY. Read-only Commands such as `^track`, `^tasks` without an update, `^help` or `^memos` listing need no lines.
 - `writes` - `commands`, plus INTENT and DONE for each unit of work that writes a shared file (core files, mutable indices, Wiki), with STATUS at milestones.
 - `verbose` - `writes`, plus step-level STATUS inside long protocols.
 
