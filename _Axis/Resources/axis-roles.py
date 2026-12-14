@@ -12,7 +12,7 @@ User mode is for the person at a terminal: it shows the target session and asks 
 Main session, the target must be a direct child of the caller's project, and a Log or Supervision record written by that
 session must carry `requested-by: owner`, `action:` and the exact `target:` child path; Main writes it only for the
 verified owner, never for another allowed sender. Both modes write the same tombstone `^kill` writes and remove the Marker;
-the retired session stops at its next turn check. These checks catch mistakes; an agent with an unrestricted shell
+the retired session stops at its next turn check and there stops what it started. These checks catch mistakes; an agent with an unrestricted shell
 could still pose as the User. The guardrails hook refuses User mode from a Claude Code agent shell; elsewhere only the
 host's own command rules prevent it. No session ever changes its own role."""
 import argparse
@@ -400,8 +400,10 @@ def prompt_caller(state, io, sid, target, channels):
         need('group' not in parts, 'A group channel cannot retire a Main. Use a desk session or a private chat.')
     need('GroupAgent' not in roles, 'A Group Agent cannot retire a Main.')
     need('Observer' not in roles, 'An Observer cannot retire a Main.')
-    need('Subagent' not in roles and 'team' not in declared.lower() and 'subagent' not in declared.lower(),
-         'A Subagent or Team seat cannot retire a Main.')
+    # A positive list from the role table (3.37): only these session roles retire a Main; any other is refused by its title.
+    other = next((r for r in (declaration, row) if r and r['name'] not in ('Main', 'Auxiliary', 'Assistant')), None)
+    need(other is None, (other['article'].capitalize() + ' ' + other['title'] + ' cannot retire a Main.') if other else '')
+    need('team' not in declared.lower(), 'A Team seat cannot retire a Main.')
     need(not declared or declaration, 'This role cannot retire a Main.')
     need(raw is None or row, 'The calling role cannot be verified.')
     need(len(roles) <= 1, 'The calling role does not match this session.')
@@ -664,7 +666,7 @@ def retire(args):
     try:
         log = write('Main retired by User (axis retire)',
                     f"session: {target['session']}\nhost: {target['host']}\nreason: {reason}\n\n"
-                    'The User ended this Main session from a terminal with `axis retire`. It stops at its next turn check; '
+                    'The User ended this Main session from a terminal with `axis retire`. It stops at its next turn check, where it also stops what it started; '
                     'its records are unchanged. The next new session becomes Main by the normal rule.')
     except Exception as exc:
         # The fence already holds: report the retirement truthfully and name the missing record.

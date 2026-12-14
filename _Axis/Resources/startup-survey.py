@@ -133,7 +133,7 @@ def survey(self, model, harness, interaction, spawn, parallel):
     need(self.state['phase']=='initialized','phase',self.owner_name);self.guard()
     for value in (model,harness,interaction):need(isinstance(value,str) and 0<len(value)<=128 and value.strip()==value and '\n' not in value,'arguments')
     need(spawn in ('yes','no') and parallel in ('yes','no') and interaction in ('interactive','headless','channel','unknown'),'arguments')
-    import platform,subprocess,urllib.request
+    import subprocess,urllib.request
     report={'status':'surveyed','session':self.sid,'notices':[]}
     # Capabilities (Detect-Capabilities Step 2): the Agent supplies model, spawn and parallel from its own tool inventory.
     try:shell='yes' if subprocess.run(['/bin/sh','-c','uname -s && date -u +"%Y.%m.%d"'],capture_output=True,timeout=5).returncode==0 else 'no'
@@ -178,25 +178,14 @@ def survey(self, model, harness, interaction, spawn, parallel):
     if shell=='no':report['notices'].append('non-posix-shell')
     report['cloud_reason']=reason
     if cloud=='yes':report['notices'].append('cloud-synced-folder')
-    # Environment signature (Portability > Optional Environment Signature): write only when unchanged; a change is returned for the Agent's validation.
-    osclass={'Darwin':'macos','Linux':'linux','Windows':'windows'}.get(platform.system(),'unknown')
-    current={'harness':harness,'os':osclass,'interaction':interaction,'storage':storage}
-    environment={'state':'unavailable'}
+    # Host hint (Practices > Portability > Host Hint): created once, never compared here; Coordination placement
+    # and scheduling read it. A project moves by ^shutdown and a folder copy, so start-up checks no computer or folder.
     try:
         home=Path(os.path.expanduser('~/.axis'));instance=home/'instance-id'
         if not instance.exists():
-            home.mkdir(mode=0o700,exist_ok=True);value=stamp()
-            with open(instance,'x') as f:f.write(value+'\n')
-        opaque=instance.read_text().strip();parse_stamp(opaque)
-        old=(self.read('_Axis/Flags/environment-binding',optional=True) or '').splitlines()
-        fields=dict(line.split(': ',1) for line in old[1:] if ': ' in line)
-        changed=[k for k in current if fields.get(k)!=current[k]]
-        if len(old)!=6 or old[0]!=opaque or 'verified' not in fields:environment={'state':'changed','fields':'binding-missing-or-malformed'}
-        elif changed:environment={'state':'changed','fields':changed,'current':current}
-        else:
-            self.write_flag('environment-binding',opaque+'\n'+''.join(f'{k}: {v}\n' for k,v in current.items())+'verified: '+stamp()+'\n');environment={'state':'unchanged'}
-    except (OSError,ValueError,Fault):environment={'state':'unavailable'}
-    report['environment']=environment
+            home.mkdir(mode=0o700,exist_ok=True)
+            with open(instance,'x') as f:f.write(stamp()+'\n')
+    except OSError:pass
     # Manifest presence (literal paths only) and Mindset provenance stamp.
     missing=[]
     manifest=re.split(r'^### Optional project files\n.*?(?=^### )',self.read('_Axis/MANIFEST.md'),flags=re.M|re.S)

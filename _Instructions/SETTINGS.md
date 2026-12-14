@@ -19,21 +19,21 @@
 
 **Value:** auto
 
-### Remote Freshness
-
-**Description:** `on` authorizes one bounded Git fetch/check against the current branch's already configured upstream during each normal Main startup. Incoming or diverged commits produce a `^resume` recommendation; nothing merges or pushes automatically. `auto` does the same check and, when the upstream is simply ahead and the local checkout is clean (or holds only this session's lifecycle Logs), fast-forwards before the session reads the project, so it opens up to date; anything else is only reported (including commits this computer has not pushed yet), and nothing is ever merged, rebased, stashed or pushed. `off` makes no startup network request. New projects ship with `auto` (User decision, 2026-10-04); a project without a remote makes no request. Existing projects keep their stored value, and a missing Setting still means `off`. Git, Python 3, POSIX timeout support and verified local atomic storage are optional prerequisites for this enhancement; failure leaves Axis usable with freshness unverified.
-
-**Range:** `off`, `on` or `auto`
-
-**Value:** auto
-
 ### Auto Send
 
-**Description:** With a configured Git remote, `on` commits and sends the project at each milestone (each Log Event the Main Agent writes, and `^shutdown`), so a computer left without `^save` has already sent its work. Sending follows the same rules as `^save`: only to the shared branch, never forcing, merging over conflicts or discarding. Anything else waits for the next `^save` or `^resume`. `off` sends only on `^save` and `^git`. A missing Setting means `off`.
+**Description:** With a configured Git remote, `on` commits the project at each milestone (each Log Event the Main Agent writes, and `^shutdown`) and pushes it one way: at `^shutdown`, and at the first milestone once Auto Send Interval minutes have passed since the newest commit the remote holds. Axis never fetches or merges from the remote; a refused push means another copy of the project has pushed, and Axis stops and asks which copy is the live one. `off` commits and pushes only on `^save` and `^git`. A missing Setting means `off`.
 
 **Range:** `off` or `on`
 
 **Value:** on
+
+### Auto Send Interval
+
+**Description:** Minutes between Auto Send pushes. A push waits for the first milestone after this many minutes have passed since the newest commit the remote holds; `^save`, `^shutdown` and `^git` push at once. `0` pushes at every milestone. A missing Setting means 60.
+
+**Range:** 0 to 1440
+
+**Value:** 60
 
 ### CX Frequency
 
@@ -113,7 +113,7 @@
 
 ### Tracking
 
-**Description:** Activity tracking writes append-only lines to `_Axis/Tracking/{Session ID}.md` - the live channel where each Agent says what it intends, is doing, asks and finished, which every Agent, `^track`, `^audit` and the Dashboard read (see [Practices > Tracking]). Levels: `off` = never write; `commands` = session start, INTENT and DONE for each Command that changes something and each Subagent spawn and return, plus every ASK and REPLY; `writes` = `commands` plus INTENT and DONE for each unit of work that writes a shared file, with STATUS at milestones; `verbose` = `writes` plus step-level STATUS inside long protocols. Standard-capability Subagents track at `writes` and above; Local delegations never track (Main writes their INTENT and DONE lines instead).
+**Description:** Activity tracking writes append-only lines to `_Axis/Tracking/{Session ID}.md` - the live channel where each Agent says what it intends, is doing, asks and finished, which every Agent, `^track`, `^audit` and the Dashboard read (see [Practices > Tracking]). Levels: `off` = never write, apart from the `STATUS [started]` and `[ended]` lines every stop reads; `commands` = session start, INTENT and DONE for each Command that changes something and each Subagent spawn and return, plus every ASK and REPLY; `writes` = `commands` plus INTENT and DONE for each unit of work that writes a shared file, with STATUS at milestones; `verbose` = `writes` plus step-level STATUS inside long protocols. Standard-capability Subagents track at `writes` and above; Local delegations never track (Main writes their INTENT and DONE lines instead).
 
 **Range:** `off`, `commands`, `writes`, `verbose`
 

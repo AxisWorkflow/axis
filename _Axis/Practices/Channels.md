@@ -16,7 +16,7 @@ A provider calling a conversation a group describes its transport. On an enrolle
 
 ## Setting up Axel
 
-Use [the Axel walkthrough](../Commands/axel.md) after project initialization. Use [the OpenClaw walkthrough](../Commands/openclaw.md) before the first external route or unattended wake. Each channel serves only while its connector Plugin is on in `_Axis/PLUGINS.md` (`^plugins`). For conversation capture, threads, delegation, briefs and delivery receipts, follow [Axel service instructions](../Resources/Axel.md).
+Use [the Axel walkthrough](../Commands/axel.md) after project initialization. Use [the OpenClaw walkthrough](../Commands/openclaw.md) before the first external route or unattended wake. Each channel serves only while its connector Plugin is on in `_Axis/PLUGINS.md` (`^plugins`). For conversation capture, threads, delegation, briefs and delivery receipts, follow [Axel service instructions](../Resources/Axel.md). When the owner asks Main to start the Assistant on a channel, Main starts it as [the Axel walkthrough](../Commands/axel.md) says under Start the Assistant on request.
 
 Main asks “Which project should receive your private messages to Axel?” Record the chosen project's persistent identity with the authorized private account and conversation in the routing configuration. Offer separately bound project groups. Each group identifies its own project by a verified account and conversation identity. A missing or ambiguous binding holds that event for setup.
 

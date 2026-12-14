@@ -62,8 +62,8 @@ Read before the matching action.
 - [Practices > Reminders] - Portable time-based surfacing and Reminder lifecycle.
   *Load before creating, changing, resolving, or reporting a Reminder, or when checking due state. Session Start's confirmed-empty checkpoint is fully defined in [Start-Session] and does not load this Practice.*
 
-- [Practices > Portability] - Cross-host continuity, storage, infrastructure restoration, transfer and revalidation.
-  *Load for every `^save` and `^resume`, an environment-change check, transfer planning or portability claims.*
+- [Practices > Portability] - Moving a project by `^shutdown` and a folder copy, storage, infrastructure declarations and path findings.
+  *Load when User asks to move or copy the project, for `^audit portability`, storage questions or portability claims.*
 
 - [Practices > Settings] - Storing, changing, and overriding Settings.
   *Load before changing any Setting.*

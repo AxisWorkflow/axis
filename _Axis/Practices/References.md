@@ -31,7 +31,6 @@ Axis References point to Workflow files or sections: [File], [File > Section], [
 | [Dashboard] | `_Axis/Dashboard/` |
 | [Detect-Capabilities], [Resources > Detect-Capabilities] | `_Axis/Resources/Detect-Capabilities.md` |
 | [Draft-Mindset], [Resources > Draft-Mindset] | `_Axis/Resources/Draft-Mindset.md` |
-| [Check-Remote-Freshness] | `_Axis/Resources/Check-Remote-Freshness.md` |
 | [Check-Update-Handoff] | `_Axis/Resources/Check-Update-Handoff.md` |
 | [Lifecycle-Presentation] | `_Axis/Resources/Lifecycle-Presentation.md` |
 | [Continue-Session] | `_Axis/Resources/Continue-Session.md` |

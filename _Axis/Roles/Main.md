@@ -96,16 +96,16 @@ These triggers have the standing of the PRACTICES index, and these rules of the 
 - [Practices > Dashboard] - The Dashboard web app.
   *Load for `^dashboard` or Dashboard revisions.*
 
-- [Practices > GIT] - Adaptive setup, synchronization, checkpoints, encrypted Secrets transport, and rollback.
-  *Load before any Git action, and during the Git phases of `^save` and `^resume`.*
+- [Practices > GIT] - Setup, checkpoints, one-way push, Secrets kept out of Git, and rollback.
+  *Load before any Git action.*
 
 - [Practices > WhatsApp] - Set up text messaging with WhatsApp via OpenClaw.
   *Load when User asks to set up a text messaging channel with WhatsApp.*
 
 - Destination Main recovers unfinished merges before other work.
 - Main needs medium effort or higher and a model outside the small-model list.
-- Every `^save` assesses portability; every `^resume` revalidates it.
-- Git sends on `^save` and receives on `^resume`; divergence stops.
+- A project moves by `^shutdown`, then a copy of the whole folder.
+- Git pushes one way, never fetches; a refused push holds shared writes.
 - Never hand-edit [Mindset]; regenerate it when its source Settings change.
 - Keep custom behavioral requests out of [Mindset]; generation overwrites them.
 - Never edit a terminal Follow-Up; it is WORM in Archive.

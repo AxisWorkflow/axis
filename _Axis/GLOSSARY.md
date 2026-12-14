@@ -69,7 +69,7 @@
 - **Residency** - How long an agent's host session is kept available: on-demand, warm or managed. Keeping context does not extend an Axis lease.
 - **Degraded Mode** - Fallback when a **Capability** is missing (e.g., no Subagent spawn).
 - **Storage Profile** - Current filesystem-write classification: `atomic`, `serialized`, or `unknown` - see [Practices > Portability].
-- **Environment Signature** - Optional non-secret local change-detection hint; never identity, authority, or portable truth - see [Practices > Portability].
+- **Host Hint** - The non-secret `~/.axis/instance-id`, created once at start-up and read by coordination placement and scheduling as a local change hint; never identity, authority, a move check, or portable truth - see [Practices > Portability].
 - **Infrastructure Declaration** - One non-secret `_Axis/ENVIRONMENT.md` row describing a non-portable prerequisite, fallback, safe revalidation, and restoration reference - see [Practices > Portability].
 - **Flag** - A persistent file to record durable workflow state - saved in `_Axis/Flags/`.
 - **Marker** - An ephemeral file tracking live Agents (Main, Auxiliary, and Subagent sessions) - in `_Axis/Agents/`.
@@ -87,6 +87,7 @@
 - **Declaration** - One line in a host's standing configuration, `Axis role: {Role}; surface: {name}`, that gives a channel a declared session role.
 - **Channel table** - `_Axis/SURFACES.md`, the User's list of channels with the one role and the read scope each may run: for an Assistant, `project` makes the channel private and a list of folders makes it shared. Main changes it only on the User's direct instruction.
 - **Read scope** - The Project Subfolders a role that serves other people may read, named in its channel-table row.
+- **Axis-only OpenClaw profile** - An OpenClaw profile that carries the dedicated WhatsApp account for Axis alone; no agent in it can answer a one-to-one chat.
 - **Tombstone** - `_Axis/Agents/{ID}.kill` - the kill signal that revokes an Agent's Marker lease. A spawner may write one for its own seat only (see [Practices > Markers > The Lease]).
 - **^retire** - The owner's Command to end a Main from another eligible session or a verified private Assistant channel. Check the preview and reply in a separate message with `RETIRE` and its single-use code.
 - **axis retire** - Short form, after `^install axis`, of `python3 _Axis/Resources/axis-roles.py retire`: the User's terminal command that ends a project's live Main after the typed word `RETIRE`; no session changes its own role. An agent may run it only on a direct child project, with a record of the owner's instruction.
@@ -118,7 +119,6 @@
 - **Task** - An objective and set of steps to perform as part of the work **Plan** - see [Tasks].
 - **Follow-Up** - A specific next action always for **User**; the Agent's follow-through is a **Task** - see [Practices > Followups].
 - **Reminder** - A portable record of when Axis should surface information; not a scheduler or authorization - see [Practices > Reminders].
-- **Continuity Block** - The portability assessment embedded in every `^save` Snapshot - see [Practices > Portability].
 - **Note** - Short-term project fact to persist across sessions - see [Practices > Notes].
 - **Idea** - A speculative thought to revisit as project progresses - see [Practices > Ideas].
 - **Log** - A WORM file that records an event - lives in `_Axis/Logs/`.

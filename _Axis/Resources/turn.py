@@ -17,7 +17,12 @@ held by EFFORT LOW or MERGE HELD records that it is blocked (_Temp/Context/block
 new interactive start takes it over without the takeover question; its next OK turn removes the record. It never recreates a
 missing Marker, never executes an update helper, and never writes anything except the renewed Marker mtime, its own files under
 _Temp/Context/ (context check state, the optional hook binding and the block record) and, when it retires (VERSION CHANGED, or
---retire-stopped), its own Marker's removal, one own Tracking line and the session-id handback."""
+--retire-stopped), its own Marker's removal, one own Tracking line and the session-id handback.
+Clean stop (the owner's decision of 14 December 2026): --stop-check, read-only and run before any stop, reads this session's own
+record of what it started (typed Tracking lines, see inventory()) and checks processes by ID and port: exit 0 with the stop
+block's clean-up line when nothing still runs, 12 with the list when something does; it also lists the project's other running
+sessions and, with --move, the outside connections Axis knows of. A retirement refuses (BLOCKED, nothing changed) and a
+displaced or killed window shows BLOCKED instead of STOPPED while that record shows something still running."""
 import argparse,datetime as dt,errno,hashlib,importlib.util,json,os,re,stat,sys,time
 from contextlib import contextmanager
 from pathlib import Path
@@ -70,10 +75,14 @@ a.add_argument('--interaction',help='channel on WhatsApp, SMS and equivalent mes
 a.add_argument('--recover-id',action='store_true',help='read-only: re-establish a Main Session ID when the remembered one and the latest SID_ line differ or one is missing')
 a.add_argument('--remembered',default='');a.add_argument('--transcript',default='');a.add_argument('--host',default='')
 a.add_argument('--retire-stopped',action='store_true',help='after VERSION CHANGED or VERSION UNVERIFIED: remove your own Marker and hand back session-id (Main), as ^shutdown does')
+a.add_argument('--stop-check',action='store_true',help='read-only, before any stop: list what this session started that still runs (exit 12) or confirm nothing does (exit 0), and the other running sessions')
+a.add_argument('--move',action='store_true',help='with --stop-check, for a shutdown before a move: also list the outside connections Axis knows of')
 if '--recover-id' in sys.argv[1:] and '--session' not in sys.argv[1:]:sys.argv+=['--session','0000.00.00.00.00.00.000Z']
 o=a.parse_args()
 if o.check_only and (o.recover or o.prove or o.reloaded or o.gate):a.error('--check-only cannot combine with --recover, --prove, --reloaded or --gate')
 if o.retire_stopped and (o.check_only or o.recover or o.prove or o.reloaded or o.gate or o.recover_id):a.error('--retire-stopped runs alone')
+if o.stop_check and (o.retire_stopped or o.check_only or o.recover or o.prove or o.reloaded or o.gate or o.recover_id):a.error('--stop-check runs alone')
+if o.move and not o.stop_check:a.error('--move needs --stop-check')
 if o.check_only:sys.dont_write_bytecode=True
 # The helpers this turn loads (host-effort.py and others) leave no bytecode in _Axis/Resources: the turn writes nothing there.
 sys.dont_write_bytecode=True
@@ -483,6 +492,165 @@ def versions(log_bindings=None):
     known=set(values+([o.boot_version] if o.boot_version else []))
     return installed,(next(iter(known)) if len(known)==1 else None)
 
+# Clean stop (the owner's decision of 14 December 2026, Log 2026.12.14.10.14.48.978Z): no stopped text and no STOPPED while
+# anything this session started still runs. The session's own record of what it started is typed lines in its own Tracking file:
+#   STATUS [started] {kind} {handle} {label}    kind: helper, seat, process, monitor, schedule or task; a process handle is
+#                                               pid:{n}, port:{n} or pid:{n},port:{n}; a helper or seat handle is its Session ID
+#   STATUS [spawn] {seat} {label} bound {time}  (Monitoring) counts as a started helper
+#   STATUS [ended] {handle} {how}               closes it; {how} `kept` and how it runs names one the owner keeps detached
+#   STATUS [return] {seat} stopped | re-issued  (Monitoring) closes that seat; accepted or rejected does not, because a host
+#                                               may still hold a returned helper as continuable until Main closes it
+# A process is checked as well: a live process ID or a listening local port still runs, whatever the record says, and one
+# whose process and port are both gone has stopped. A helper or seat whose Marker is still present and fresh still runs.
+# The host's own task list (Claude Code's background tasks and agents) is the accelerator; this record is the portable form.
+STARTED_KINDS=('helper','seat','process','monitor','schedule','task')
+def own_lines():
+    """The typed lines, also after a leading work scope (`STATUS [{scope}] [started] ...`, as the Tracking helper writes
+    them); [] when there is no Tracking file, None when it is present but a link, not a file, or unreadable."""
+    path=root/'_Axis/Tracking'/f'{o.session}.md'
+    if not os.path.lexists(path):return []
+    try:
+        if not safe_file(path):return None
+        with path.open(encoding='utf-8',errors='replace') as stream:text=stream.read(16777216)
+    except OSError:return None
+    return re.findall(r'^(\S+) - '+re.escape(o.session)+r' - STATUS (?:\[[^\]\r\n]*\] )?\[(started|spawn|ended|return)\] ([^\r\n]+)$',text,re.M)
+UNREADABLE={'kind':'record','handle':'own Tracking file','label':'','since':None,'closed':None,
+            'state':'your own record of what this session started cannot be read (a link, not a file, or unreadable): '
+                    'check the host\'s task list and stop each one, then make that file readable'}
+def process_state(handle):
+    """'running', 'gone' or None (not a process handle, or nothing checkable here) for pid:{n} / port:{n} handles."""
+    parts=dict(x.split(':',1) for x in handle.split(',') if re.fullmatch(r'(pid|port):[1-9]\d{0,6}',x))
+    if not parts:return None
+    seen=[]
+    if 'pid' in parts and os.name!='nt':  # on Windows os.kill would end the process; there the record alone decides
+        try:os.kill(int(parts['pid']),0);seen.append(True)
+        except ProcessLookupError:seen.append(False)
+        except (PermissionError,OSError,OverflowError):seen.append(True)
+    if 'port' in parts:
+        # Both loopback addresses, each written out (REV F1): a server bound to `localhost` often listens on ::1 only.
+        import socket
+        listening=False
+        try:
+            with socket.create_connection(('127.0.0.1',int(parts['port'])),timeout=0.5):listening=True
+        except (OSError,ValueError,OverflowError):pass
+        if not listening:
+            try:
+                with socket.create_connection(('::1',int(parts['port'])),timeout=0.5):listening=True
+            except (OSError,ValueError,OverflowError):pass
+        seen.append(listening)
+    if not seen:return None
+    return 'running' if any(seen) else 'gone'
+def marker_live(sid):
+    m=agents/f'{sid}.md'
+    try:return STAMP.fullmatch(sid) is not None and safe_file(m) and not os.path.lexists(agents/f'{sid}.kill') and time.time()-m.stat().st_mtime<3600
+    except OSError:return False
+def started_entry(kind,words,text):
+    """(kind, handle, label) of a started or spawn line."""
+    if kind=='spawn':return 'helper',(words[0] if words else text),re.sub(r' bound \S+$','',' '.join(words[1:]))
+    if len(words)>1 and words[0] in STARTED_KINDS:return words[0],words[1],' '.join(words[2:])
+    return 'task',(words[0] if words else text),' '.join(words[1:])
+def inventory():
+    """What this session started and whether it still runs: (running, stopped, kept), each a list of dicts."""
+    entries={};order=[];lines=own_lines()
+    if lines is None:return [dict(UNREADABLE)],[],[]  # an unreadable record is never read as "nothing started"
+    for when,kind,text in lines:
+        words=text.split()
+        if kind in ('started','spawn'):
+            what,handle,label=started_entry(kind,words,text)
+            entries[handle]={'kind':what,'handle':handle,'label':label,'since':when,'closed':None}
+            if handle in order:order.remove(handle)
+            order.append(handle)
+        elif words and words[0] in entries:
+            how=' '.join(words[1:])
+            if kind=='ended' or re.match(r'(stopped|re-issued)\b',how):entries[words[0]]['closed']=how or 'ended'
+    running,stopped,kept=[],[],[]
+    for handle in order:
+        e=entries[handle]
+        if re.match(r'kept\b\W*\w',e['closed'] or ''):  # the owner's exception, with how it runs: it runs detached on purpose and the stop block names it
+            e['state']='kept';kept.append(e);continue
+        state=process_state(handle) if e['kind'] in ('process','task','monitor') else None
+        if e['kind'] in ('helper','seat') and marker_live(handle):e['state']='its Marker is still live'
+        elif state=='running':
+            e['state']='still running'+(' (recorded as ended)' if e['closed'] else '')
+            if e['closed'] and 'pid:' not in handle:  # REV F6: another program may now hold the port; the owner's word is the way out
+                e['state']+=('; if another program now holds this port, not this session\'s process, append on the owner\'s word '
+                             f'STATUS [ended] {handle} kept (not this session\'s: {{what holds it}})')
+        elif state=='gone':e['state']='gone'
+        elif e['closed'] is None:e['state']='not recorded as ended'+(' (a returned helper stays open until Main records that it closed it)' if e['kind'] in ('helper','seat') else '')
+        else:e['state']='ended'
+        (stopped if e['state'] in ('gone','ended') else running).append(e)
+    return running,stopped,kept
+def describe(e):
+    return f"{e['kind']} {e['handle']}"+(f" ({e['label']})" if e['label'] else '')
+def cleanup_line(stopped,kept):
+    """The stop block's one clean-up line."""
+    if stopped:
+        counts={}
+        for e in stopped:counts[e['kind']]=counts.get(e['kind'],0)+1
+        line='Clean-up: stopped '+', '.join(f"{n} {k}{'es' if k=='process' and n>1 else 's' if n>1 else ''}" for k,n in counts.items())+'; nothing this session started still runs.'
+    else:line='Clean-up: nothing this session started still runs.'
+    if kept:line+=' Kept running at the owner\'s word: '+'; '.join(f"{describe(e)}, {e['closed']}" for e in kept)+'.'
+    return line
+def running_lines(running,*,can_record=True):
+    out=['Clean-up not finished: this session started these, which still run:']+['  - '+describe(e)+': '+e['state'] for e in running]
+    out.append('Stop each one, using the host\'s own task list where it has one (Claude Code: its background tasks and agents), '
+               +('then append STATUS [ended] {handle} stopped for each to your own Tracking file; ' if can_record else 'although this session can no longer record it; ')
+               +'confirm that no child process or port is left. Never stop what this session did not start, such as the owner\'s own gateway on port 18789. '
+               'Until nothing is left, do not say this session has stopped: tell the owner what still runs.')
+    return out
+def other_sessions():
+    """Fresh, untombstoned Markers other than this session's own and the seats it started (they are its clean-up)."""
+    mine={started_entry(k,w.split(),w)[1] for _,k,w in (own_lines() or []) if k in ('started','spawn')}
+    out=[]
+    for p in sorted(agents.glob('*Z.md')):
+        if p.stem==o.session or p.stem in mine or not STAMP.fullmatch(p.stem) or not safe_file(p) or os.path.lexists(agents/(p.stem+'.kill')):continue
+        try:
+            lines=p.read_text(errors='replace').splitlines()[:8];age=time.time()-p.stat().st_mtime
+        except OSError:continue
+        if age>=3600 or not lines:continue
+        host=next((v[6:].strip() for v in lines if v.startswith('host: ')),'')
+        out.append({'session':p.stem,'subject':lines[0][:120],'host':host,'idle_minutes':max(0,int(age//60))})
+    return out
+def outside_connections():
+    """For a shutdown before a move: the connections outside this folder that Axis knows of, from project records."""
+    found=[]
+    surfaces=root/'_Axis/SURFACES.md'
+    if safe_file(surfaces):
+        try:
+            for row in re.findall(r'^\|\s*([^|\n]+?)\s*\|\s*([^|\n]+?)\s*\|',surfaces.read_text(errors='replace'),re.M):
+                if row[0] not in ('Surface','Channel') and not set(row[0])<=set('-: '):found.append(f'channel {row[0]} ({row[1]})')
+        except OSError:pass
+    for p in sorted((root/'_Axis/Schedules').glob('*Z.md')):
+        try:
+            if safe_file(p):found.append(f'schedule {p.stem} ({p.read_text(errors="replace").splitlines()[0].lstrip("# ").strip()[:80]})')
+        except (OSError,IndexError):pass
+    plugins=root/'_Axis/PLUGINS.md'
+    if safe_file(plugins):
+        try:
+            for name,body in re.findall(r'^## (\S+)\n((?:(?!^## ).*\n?)*)',plugins.read_text(errors='replace'),re.M):
+                if re.search(r'^- \*\*Enabled:\*\* yes\s*$',body,re.M):found.append(f'Plugin {name} (its routes, such as a mail or messaging gateway, name this folder)')
+        except OSError:pass
+    found.append('not in the records, so check each one you set up: the axis launcher\'s project list, open terminal sessions (tmux) of this project, an OpenClaw agent folder, a mail route registry and any '
+                 'host-scheduled start (launchd, cron, Task Scheduler) that names this folder')
+    return found
+def stop_check():
+    """--stop-check: read-only. Exit 0 when nothing this session started still runs, 12 when something does."""
+    running,stopped,kept=inventory()
+    others=other_sessions()
+    print('STOP CHECK: '+('RUNNING' if running else 'CLEAN'))
+    if running:
+        for line in running_lines(running):print(line)
+    else:print(cleanup_line(stopped,kept))
+    if others:
+        print('Other sessions are running in this project; ask the owner to end them first ('
+              +'; '.join(f"{x['subject']} {x['session']}"+(f" on {x['host']}" if x['host'] else '')+f", idle {x['idle_minutes']} min" for x in others)
+              +') and wait for the answer: the owner ends them, or says to stop anyway.')
+    move=outside_connections() if o.move else []
+    if move:print('Outside connections to re-point after the move: '+'; '.join(move)+'.')
+    print(json.dumps({'state':'running' if running else 'clean','session':o.session,'running':running,'stopped':stopped,'kept':kept,
+                      'other_sessions':others,'outside_connections':move,'writes':'none'}))
+    sys.exit(12 if running else 0)
+
 def held(label,code,reason,*,starting=False,after=()):
     live=[]
     for p in sorted(agents.glob('*Z.md')):
@@ -510,9 +678,18 @@ def held(label,code,reason,*,starting=False,after=()):
     elif label in ('LOST LEASE','TAKEN OVER','FOREIGN MAIN','KILLED'):
         notice=notice or UNKNOWN
         print(notice.removesuffix(CHOICES).rstrip() if starting else notice)
+    # Clean stop: a window that has ended, or that the owner may leave for the new Main, first stops what it started.
+    running=inventory()[0] if label in ('LOST LEASE','TAKEN OVER','FOREIGN MAIN','KILLED') else []
+    final=label=='KILLED' or outdated
+    if running and final:
+        for line in running_lines(running,can_record=False):print(line)
+    elif running:
+        print('This window started these, which still run: '+'; '.join(describe(e)+': '+e['state'] for e in running)+'. '
+              'If the owner leaves this window for another session, stop each one here first (they belong to this window, and '
+              'no other session stops them); never stop what this window did not start.')
     # A tombstone ends this identity and its Marker is gone or going: STOPPED, as for an out-of-date window whose Marker
-    # the takeover cleared. Every other hold awaits the owner: BLOCKED.
-    print(status_line('STOPPED' if label=='KILLED' or (outdated and not os.path.lexists(marker)) else 'BLOCKED'))
+    # the takeover cleared, once nothing it started still runs. Every other hold awaits the owner: BLOCKED.
+    print(status_line('STOPPED' if (label=='KILLED' or (outdated and not os.path.lexists(marker))) and not running else 'BLOCKED'))
     sys.exit(code)
 
 def taken_over(owner, reason):
@@ -523,6 +700,7 @@ def taken_over(owner, reason):
         reason += " The new session's start-up did not finish, so type ^retire here to end it before this window can start again as Main."
     held('TAKEN OVER',6,reason,starting=status==STARTING)
 
+if o.stop_check:stop_check()  # read-only, before any lease judgment: it also serves a session that is already retired
 if (agents/f'{o.session}.kill').exists():
     held('KILLED',3,'This session must not resume.')
 def missing():
@@ -644,6 +822,12 @@ def retire_own(label,reason):
                 print(status_line('BLOCKED'));sys.exit(6)
             except OSError:pass
         if role['exclusive']:check_main_lease()
+        running,done,kept=inventory()
+        if running:  # Clean stop: the session retires only after what it started has stopped, while it can still record that.
+            print(f'{label}: {reason} This session retires once what it started has stopped; nothing changed.')
+            for line in running_lines(running):print(line)
+            print(f'Then run python3 _Axis/Resources/turn.py --session {o.session} --retire-stopped again. Until it succeeds this session is blocked, not stopped.')
+            print(status_line('BLOCKED'));sys.exit(8)
         own=root/'_Axis/Tracking'/f'{o.session}.md'
         try:
             settings=(root/'_Instructions/SETTINGS.md').read_text() if safe_file(root/'_Instructions/SETTINGS.md') else ''
@@ -674,6 +858,7 @@ def retire_own(label,reason):
     print(f'{label}: {reason} This session is now retired: its Marker was removed'+(' and the session-id Flag handed back' if handback=='verified' else '')+'. Make no further writes.')
     print(json.dumps({'state':'retired','reason':label,'session':o.session,'marker_removed':removed,'identity_handback':handback,'installed_version':installed,'boot_version':booted,'writes_allowed':False}))
     if handback in ('changed','unverified'):print('The session-id Flag could not be handed back; the next start reports it.')
+    print(cleanup_line(done,kept))
     print('Tell the user: This session has stopped because Axis was updated since it started. Start a new session to continue.' if label=='VERSION CHANGED'
           else 'Tell the user: This session has stopped because its Axis version cannot be verified. Start a new session to continue.')
     print(status_line('STOPPED'))
@@ -719,11 +904,25 @@ def effort_below(value):
         except Exception:pass
         return below
     except (Exception,SystemExit):return value.lower() in ('none','minimal','off','fast','low')
+def codex_record_effort():
+    """3.37 (CDX, Main's answer 2): on Codex, where the User allowed Axis to read Codex's own session records on this
+    computer (host-effort.py permission yes), the effort those records show for this thread now, read again each turn,
+    so an effort lowered inside the running session is seen. None when the rule does not apply (another host, no thread,
+    no permission) or the records do not show the effort this turn; the reported effort then decides alone."""
+    try:found=effort_scale().consent(root)
+    except (Exception,SystemExit):return None
+    return found.get('effort') if isinstance(found,dict) and found.get('decision')=='read' else None
 # Effort before renewal (Task 2026.12.11.09.41.51.662Z): a low-effort writing role is not renewed, so it never keeps its lease
 # fresh while it offers a new session; a Main records that it is blocked, so that new session takes over without a question.
-if (not (o.check_only or o.recover) and role['name'] in ('Main','Auxiliary','Assistant','GroupAgent')
-        and effort_below(o.effort)):
-    print(f"EFFORT LOW: Make no shared writes. Tell the user now: Effort dropped to {o.effort.strip()}, below what Axis "
+# The lower of the reported effort and, on Codex with the User's permission, the effort its records show decides.
+dropped=None
+if not (o.check_only or o.recover) and role['name'] in ('Main','Auxiliary','Assistant','GroupAgent'):
+    if effort_below(o.effort):dropped=o.effort.strip()
+    else:
+        recorded=codex_record_effort()
+        if recorded and effort_below(recorded):dropped=f"{recorded} (in Codex's session records for this thread)"
+if dropped:
+    print(f"EFFORT LOW: Make no shared writes. Tell the user now: Effort dropped to {dropped}, below what Axis "
           f"needs for this role. You can raise the effort and continue, open a new session at {effort_floor[0]} or higher, "
           "or go on here read-only.")
     for line in blocked_lines(role['exclusive'] and record_block('effort-low',marker_info,marker_bytes)):print(line)
@@ -917,7 +1116,7 @@ def seat_items():
     for test,say in ((lambda d:d.get('state')=='silent',lambda d:f"{seat(d)} is silent: your status request is unanswered - follow the stop steps of _Axis/Practices/Monitoring.md"),
                      (lambda d:'past-bound' in (d.get('flags') or []),lambda d:f"{seat(d)} is past its bound - ask it to stop and return what it has (_Axis/Practices/Monitoring.md)"),
                      (lambda d:d.get('state')=='quiet',quiet),
-                     (lambda d:d.get('state')=='finishing',lambda d:f"{seat(d)} wrote DONE - accept its return from disk, then write STATUS [return] {d.get('id')} accepted or rejected"),
+                     (lambda d:d.get('state')=='finishing',lambda d:f"{seat(d)} wrote DONE - accept its return from disk, then write STATUS [return] {d.get('id')} accepted or rejected; once you no longer need it, close it on the host and write STATUS [ended] {d.get('id')} closed"),
                      (lambda d:d.get('state')=='waiting' and 'interim DONE' in (d.get('evidence') or ''),lambda d:f"{seat(d)} returned interim - start what it names, then close it (_Axis/Practices/Monitoring.md)"),
                      (lambda d:d.get('state')=='ended',lambda d:f"{seat(d)} ended without DONE - salvage its work (_Axis/Practices/Monitoring.md), or record the missing DONE when its return is in hand")):
         for d in delegates:
@@ -965,7 +1164,20 @@ def bind_host():
         if not safe_file(helper):return
         spec=importlib.util.spec_from_file_location('axis_host_context',helper);hc=importlib.util.module_from_spec(spec);spec.loader.exec_module(hc)
         values=[v for v in (os.environ.get(x,'').strip() for x in hc.HOST_SESSION.values()) if v]
-        if len(values)==1 and hc.bound(root,values[0])!=o.session:hc.bind(root,o.session)
+        current=hc.bound(root,values[0]) if len(values)==1 else None
+        # A declared role never moves its host session's binding off another live session (RCHK): bind when unbound,
+        # or when the bound session's Marker is gone, tombstoned or past its lease hour, and never onto a session another
+        # host session is bound to. Main's binding is boot.py's and follows it.
+        # RCHK2: a bound session whose Marker is past its lease hour is released too (a fresh start in the same host session
+        # after a displaced one), and a declared role never takes a session another host session is bound to.
+        def stale(sid):
+            try:return time.time()-(agents/f'{sid}.md').stat().st_mtime>=3600
+            except OSError:return True
+        def elsewhere(sid):
+            folder=hc.context_dir(root,'bindings')
+            try:return folder is not None and any(p.name!=hc.digest(values[0]) and (hc.small(p,64) or '').strip()==sid for p in folder.iterdir() if not p.name.startswith('.'))
+            except OSError:return True
+        if len(values)==1 and current!=o.session and (role['name']=='Main' or ((current is None or hc.identity(root,current) is None or stale(current)) and not elsewhere(o.session))):hc.bind(root,o.session)
     except (Exception,SystemExit):pass
 def recover(exit=True):
     # 3.17: the exact recovery set from the role row, then pointers to current state; read-only and at most 2,000 bytes.

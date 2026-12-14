@@ -1,6 +1,8 @@
 # Enrolled WhatsApp DM on OpenClaw 2026.10.2
 > **Purpose:** Install the private WhatsApp bridge and check which operations the selected gateway can prove.
 
+This native-claim form needs WhatsApp's own record of each message, which stock OpenClaw 2026.10.2 does not give a plugin. The route in use is the `openclaw-axis-whatsapp/` extension on OpenClaw's `before_dispatch` hook ([the Plugin's set-up](../PLUGIN.md#set-up)).
+
 This package registers one synchronous SDK entry point, `register(api)`, and one asynchronous `inbound_claim` handler. Core dispatches that hook to the owner of the conversation binding. Every invocation consumes the owned turn with `{handled: true}`, including a hold. The plugin sends no reply. A claim is independent of an Axel capture receipt.
 
 ## Install and bind
@@ -23,7 +25,7 @@ Approve the build and static installation identity first, then supply the derive
 
 In the trusted WhatsApp channel service, construct `const publish = fixedNativePublisher(config)` once from the named export in `index.mjs`. In the admitted original-message callback for the enrolled DM, **before dispatch to the core claim**, await `publish(facts)`. A false result holds intake. Bind the callback to the enrollment at observation time. The same operation is available in Python as `publish_native(host, alias, pin, facts)`.
 
-The table defines this integration's input. A build-specific adapter must extract the values from native channel evidence. The installed active listener exposes send and lifecycle methods but no subscription to the original native envelope. Use an operator-qualified adapter that already owns the native observation. Keep receipt and return disabled when only the public hook is available.
+The table defines this integration's input. A build-specific adapter must extract the values from native channel evidence. The installed active listener exposes send and lifecycle methods but no subscription to the original native envelope. Use an operator-qualified adapter that already owns the native observation. Keep receipt and return disabled when only the public hook is available. On this build the WhatsApp channel also supplies no provider update identity to plugin hooks (only Telegram does), so the claim handler holds every WhatsApp message until a native adapter supplies it.
 
 | Fields | Required source and meaning |
 | --- | --- |

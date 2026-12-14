@@ -182,7 +182,7 @@ class Lifecycle:
         hashes = (digest(text), digest(index))
         self.reviewed[id] = hashes
         return {'id': id, 'content': text, 'sha256': hashes[0], 'index_sha256': hashes[1],
-                'review_required': 'Main must check content, Continuity, exact queues and all ordinary save duties before indexing.'}
+                'review_required': 'Main must check content, exact queues and all ordinary save duties before indexing.'}
 
     def index_snapshot(self, id, record_sha256, index_sha256, summary):
         self.need(id in self.reviewed and self.reviewed[id] == (record_sha256, index_sha256), 'review-required')

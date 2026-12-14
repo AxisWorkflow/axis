@@ -2,7 +2,7 @@
 > **Purpose:** Introduce Axis, start a project, and find the user and technical guides.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-2ea44f.svg)](/_Axis/LICENSE)
-[![Version](https://img.shields.io/badge/Version-3.36-blue.svg)](https://github.com/AxisWorkflow/axis)
+[![Version](https://img.shields.io/badge/Version-3.37-blue.svg)](https://github.com/AxisWorkflow/axis)
 
 The [**Axis Workflow™**](https://github.com/AxisWorkflow/axis) is an open-source project developed by [Kenneth Younge Advisory](https://kennethyounge.com), released under the [MIT License](/_Axis/LICENSE). The license grants no trademark rights. If you like **Axis**, [please buy us a coffee](https://buymeacoffee.com/axisworkflow). Please **[star the repo](https://github.com/AxisWorkflow/axis)** - it helps others to find it.
 
@@ -66,7 +66,7 @@ The Dashboard illustration uses fictional project records and example settings, 
 
 ### Features at a Glance
 
-- **Continuity between sessions.** The Agent loads recorded context and relevant details from your Plan, Tasks, Follow-Ups, Snapshots and Notes. Save work before a handoff; files cannot recover an unsaved conversation.
+- **Continuity between sessions.** The Agent loads recorded context and relevant details from your Plan, Tasks, Follow-Ups, Snapshots and Notes. Save work before you stop; files cannot recover an unsaved conversation.
 - **Planning and tracking.** A Plan, Tasks with status and history, Follow-Ups for the things only you can do, time-based Reminders, and optional Initiatives that group related Tasks. An optional [guided setup](/_Axis/USERMANUAL.md#guided-project-setup) turns your goal and constraints into a draft for your review.
 - **An auditable history.** Logs, Snapshots and review records preserve decisions and results. Corrections normally add a new record; narrowly defined maintenance exceptions are documented in the [Specification](/_Axis/SPECIFICATION.md#records-and-data-model).
 - **Cross-examination.** A separate Agent can challenge key decisions and deliverables before you rely on them.
@@ -74,7 +74,7 @@ The Dashboard illustration uses fictional project records and example settings, 
 - **A live Dashboard.** `^dashboard` shows the Plan, Tasks, queues, activity and reports, read directly from your files.
 - **An inbox and memos.** Drop new material into `_Inbox/` and your Agent [files it](/_Axis/USERMANUAL.md#inbox). Decisions, findings and project reports you will want to read later arrive as dated [Memos](/_Axis/USERMANUAL.md#memos).
 - **Simple commands.** Type `^help` for the list: save and resume, notes, ideas, status, archive and more. `^help <topic>` finds the section that covers a topic.
-- **Portability.** Switch AI tools or computers mid-project; optional Git support checkpoints and moves your work.
+- **Portability.** Switch AI tools mid-project in the same folder, or move the whole folder to another computer after `^shutdown move`; optional Git keeps the history and can push it to a private remote.
 - **More than one Agent or project.** A second session joins as a bounded helper beside the one Main Agent. Every helper Main starts is an Axis Team of Agents, a Team of one or several seats on one purpose, and Main [tells you when a helper is stuck](/_Axis/USERMANUAL.md#main-tells-you-when-a-helper-is-stuck). A recorded [Axis Team of Agents](/_Axis/USERMANUAL.md#an-axis-team-of-agents-and-its-jobs) works under a charter with recorded Jobs, when the work needs one; under a delegation grant, a member can [sponsor a child Team](/_Axis/USERMANUAL.md#sponsoring-a-child-team) for part of the work. A parent project can [supervise the Axis projects nested inside it](/_Axis/USERMANUAL.md#supervising-child-projects). What runs depends on your AI host.
 - **Reach it from another device.** Optional routes let you use a session on your own computer from a [laptop or phone](/_Axis/USERMANUAL.md#remote-access-from-a-laptop-or-phone), or talk to a project through a messaging channel with [OpenClaw](/_Axis/USERMANUAL.md#openclaw-integration). An optional personal assistant, Axel, can serve a project on a dedicated mailbox, WhatsApp or SMS route and deliver a scheduled brief, once an operator has set up and verified that route ([Working with Axel](/_Axis/USERMANUAL.md#working-with-axel)). Each has its own setup and limits.
 - **Project upkeep.** `^fix` checks a long-running project's health and proposes repairs, archiving and a clean-up of the Instructions, and runs only the steps you approve. Finished records move to one archive folder that has your project's own layout, so the project stays small and old records stay findable; see [Project maintenance](/_Axis/USERMANUAL.md#project-maintenance) and [the archive folder](/_Axis/USERMANUAL.md#the-archive-folder).
@@ -94,7 +94,7 @@ The Dashboard illustration uses fictional project records and example settings, 
 
 - **Track changes.**
 
-  **Axis** integrates the **`git`** version-control system for knowledge work (optional - not required). A standard practice in software development, **`git`** lets you track and roll back changes and makes coordinated, single-writer handoffs between computers much easier.
+  **Axis** integrates the **`git`** version-control system for knowledge work (optional - not required). A standard practice in software development, **`git`** lets you track and roll back changes and can push your history one way to a private remote.
 
 - **Audit your work.**
 
@@ -202,7 +202,7 @@ Copyright 2026 Kenneth A. Younge. All rights reserved except as expressly licens
 | Known limitations | [Choosing a workflow](#choosing-a-workflow) | [Specification: Known Limitations and Open Issues](/_Axis/SPECIFICATION.md#known-limitations-and-open-issues) |
 | License | [License](#license) | [User Manual: License](/_Axis/USERMANUAL.md#license); [Specification: License, contributions and contact](/_Axis/SPECIFICATION.md#license-contributions-and-contact) |
 | OpenClaw | [Features at a Glance](#features-at-a-glance) | [User Manual: OpenClaw Integration](/_Axis/USERMANUAL.md#openclaw-integration); [Specification: OpenClaw Integration](/_Axis/SPECIFICATION.md#openclaw-integration) |
-| Portability | [Features at a Glance](#features-at-a-glance) | [User Manual: Working Across Tools and Machines](/_Axis/USERMANUAL.md#working-across-tools-and-machines); [Specification: Portability, Git and Secrets Transport](/_Axis/SPECIFICATION.md#portability-git-and-secrets-transport) |
+| Portability | [Features at a Glance](#features-at-a-glance) | [User Manual: Working Across Tools and Machines](/_Axis/USERMANUAL.md#working-across-tools-and-machines); [Specification: Portability, Git and Backups](/_Axis/SPECIFICATION.md#portability-git-and-backups) |
 | Quick start | [Quick Start](#quick-start) | [User Manual: Getting Started](/_Axis/USERMANUAL.md#getting-started) |
 | Remote access from a laptop or phone | [Features at a Glance](#features-at-a-glance) | [User Manual: Remote access from a laptop or phone](/_Axis/USERMANUAL.md#remote-access-from-a-laptop-or-phone) |
 | Supervising child projects | [Features at a Glance](#features-at-a-glance) | [User Manual: Supervising Child Projects](/_Axis/USERMANUAL.md#supervising-child-projects); [Specification: Multi-Project Supervision](/_Axis/SPECIFICATION.md#multi-project-supervision) |

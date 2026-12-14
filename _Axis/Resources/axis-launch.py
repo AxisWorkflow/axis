@@ -15,19 +15,25 @@ found for Codex (`codex --help` / `codex exec --help`, 0.166.0), so Codex keeps 
 the user's own standing configuration, unchanged.
 
 3.18: that file also carries the entry file's every-turn step (`turn.py --session`), which Claude Code does not re-send
-each turn; an Observer, which has no Session ID, gets no such line."""
+each turn; an Observer, which has no Session ID, gets no such line.
+
+3.37: the child never inherits the variables an agent host sets in the shell it runs (clean_env), so Main can start a
+session for the User; a declared start needs its channel's row before anything starts; `--detach` prints one line;
+`--wait SECONDS` sends the first message and waits for the new session's Marker."""
 import argparse
 import hashlib
 import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import secrets
 import shutil
 import stat
 import subprocess
 import sys
+import time
 
 
 def module(name):
@@ -35,9 +41,19 @@ def module(name):
     value = importlib.util.module_from_spec(spec); spec.loader.exec_module(value); return value
 
 
+def agent_shell(env):
+    """True when ENV is an agent's shell: it carries a variable axis-roles.py AGENT_ENV names (read from that file itself,
+    not through module(), which callers may replace)."""
+    spec = importlib.util.spec_from_file_location('axis_launcher_roles', Path(__file__).with_name('axis-roles.py'))
+    roles = importlib.util.module_from_spec(spec); spec.loader.exec_module(roles)
+    return bool(roles.agent_shell(env))
+
+
 def launch_effort(reports):
     if not reports:
-        return os.environ.get('AXIS_EFFORT')
+        # 3.37 (MSA, Main's answer 1): in an agent's shell AXIS_EFFORT is that agent's own report, not this start's; the
+        # new session's effort comes from its own host. A report given with --effort still passes through.
+        return None if agent_shell(os.environ) else os.environ.get('AXIS_EFFORT')
     if len(reports) == 1:
         return reports[0]
     return module('startup-state').deciding_effort(reports)
@@ -57,6 +73,113 @@ def project(value):
 def name(root, role=None, surface=None):
     base = 'axis-' + hashlib.sha256(os.fsencode(root)).hexdigest()[:24]
     return base if not role else base + '-' + hashlib.sha256(f'{role}\0{surface}'.encode()).hexdigest()[:8]
+
+
+# 3.37: variables an agent host sets in the shell it runs, and the Axis session variables of the agent that ran the
+# launcher. A session the launcher starts inherits none of them, whoever ran it: an agent (Main starting the
+# Assistant), the User's terminal, or a tmux server first started from an agent's shell. Seen in Claude Code 2.1.322's
+# shell (AI_AGENT, CLAUDECODE, CLAUDE_*, GIT_EDITOR=true, COREPACK_ENABLE_AUTO_PIN, NoDefaultCurrentDirectoryInExePath)
+# and Codex 0.177's (CODEX_*); the other hosts' names follow axis-roles.py AGENT_ENV.
+HOST_PREFIXES = ('CLAUDE', 'CODEX_', 'AXIS_', 'OPENCLAW_', 'GEMINI_CLI', 'ANTIGRAVITY_', 'GROK_')
+HOST_NAMES = frozenset(('AI_AGENT', 'GIT_EDITOR', 'COREPACK_ENABLE_AUTO_PIN', 'NoDefaultCurrentDirectoryInExePath'))
+# Kept: the User's own configuration of the agents and of Axis. Credential selectors stay for model-access.prepare,
+# which removes every one of them and adds back only the selected credential.
+USER_NAMES = frozenset(('CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'AXIS_SECRETS_KEY_DIR', 'AXIS_THEME', 'AXIS_PROJECT_ROOTS'))
+
+
+def clean_env(env):
+    """A copy of ENV without the agent-host and Axis session variables (HOST_PREFIXES, HOST_NAMES), keeping
+    USER_NAMES and model-access's credential selectors."""
+    # Read from model-access.py itself, not through module(), which callers may replace.
+    spec = importlib.util.spec_from_file_location('axis_launcher_selectors', Path(__file__).with_name('model-access.py'))
+    access = importlib.util.module_from_spec(spec); spec.loader.exec_module(access)
+    keep = USER_NAMES | frozenset(access.SELECTORS)
+    return {k: v for k, v in env.items() if k in keep or not (k in HOST_NAMES or k.startswith(HOST_PREFIXES))}
+
+
+def channel_row(root, surface):
+    """A declared start needs its channel's own row, before anything starts. The admission helper refuses a missing row
+    (`surface_missing`), a host-bound row (`surface_unverified`) and an unreadable table at boot; the launcher refuses
+    them first, so no session waits on a refusal. A row is added only on the User's word."""
+    state = module('startup-state')
+    try:
+        reader = state.Admission(str(root)); table = reader.surfaces()
+    except state.Fault as fault:
+        raise ValueError(f'the channel table (_Axis/SURFACES.md) cannot be read ({fault.code}); nothing was started') from None
+    except Exception:
+        raise ValueError('the channel table (_Axis/SURFACES.md) cannot be read; nothing was started') from None
+    if surface in getattr(reader, 'bound', ()):
+        raise ValueError(f'the channel {surface} has a host-bound row, which no host can verify yet; nothing was started')
+    if surface not in table:
+        raise ValueError(f"the channel {surface} has no row in the channel table (_Axis/SURFACES.md), which gets one only on the User's word; nothing was started")
+
+
+# 3.37: the first message, sent as the agent's initial prompt (Claude Code and Codex both take one), so Axis starts
+# without anyone typing in the new session. Any message starts Axis (entry file); this one says what it is for.
+FIRST_MESSAGE = 'Start Axis'
+SESSION_ID = re.compile(r'\d{4}(?:\.\d{2}){5}\.\d{3}Z\.md\Z')
+
+
+def with_first_message(agent, command):
+    """COMMAND with the first message as the initial prompt. Claude takes variadic options (`--tools`, `--mcp-config`,
+    `--disallowedTools`), so the prompt goes right after the native authentication selector `--settings VALUE`, which
+    model-access.prepare puts first and verify_cli requires there; Codex takes it last."""
+    if agent == 'claude' and command[1:2] == ['--settings']: return command[:3] + [FIRST_MESSAGE] + command[3:]
+    return command + [FIRST_MESSAGE]
+
+
+def markers(root):
+    try: return {p.name for p in (Path(root) / '_Axis/Agents').iterdir() if SESSION_ID.fullmatch(p.name)}
+    except OSError: return set()
+
+
+def marker_session(root, names, surface):
+    """The Session ID in the newest Marker among NAMES that is this start's: its `surface:` line names SURFACE, or, for
+    an undeclared start, it is a Main or Auxiliary Marker without one. None when there is none yet."""
+    for found in sorted(names, reverse=True):
+        try:
+            with open(Path(root) / '_Axis/Agents' / found, encoding='utf-8', errors='replace') as handle: lines = handle.read(4096).splitlines()
+        except OSError: continue
+        if (f'surface: {surface}' in lines) if surface else (lines[:1] and lines[0].startswith(('Main:', 'Auxiliary:'))
+                                                              and not any(l.startswith('surface:') for l in lines)):
+            return next((l.split(':', 1)[1].strip() for l in lines if l.startswith('session:')), found[:-3])
+    return None
+
+
+def pane(tmux, session, env):
+    """The session's recent screen text, and True when its program has ended."""
+    target = '=' + session + ':'
+    shown = subprocess.run([tmux, 'capture-pane', '-p', '-J', '-S', '-200', '-t', target], text=True, capture_output=True, env=env)
+    dead = subprocess.run([tmux, 'display-message', '-p', '-t', target, '#{pane_dead}'], text=True, capture_output=True, env=env)
+    return shown.stdout.rstrip(), dead.stdout.strip() == '1'
+
+
+def wait_for_marker(tmux, session, root, before, surface, seconds, env, title):
+    """Wait up to SECONDS for this start's Marker; print one line and return 0 (started), 3 (refused or ended) or
+    4 (still running, no Marker yet). The screen's last lines follow a refusal or a timeout, as data for the caller."""
+    deadline = time.monotonic() + seconds
+    while True:
+        found = marker_session(root, markers(root) - before, surface)
+        if found:
+            subprocess.run([tmux, 'set-option', '-w', '-t', '=' + session + ':', '-u', 'remain-on-exit'], capture_output=True, env=env)
+            print(f'axis: {title} started: Session ID {found}'); return 0
+        if subprocess.run([tmux, 'has-session', '-t', '=' + session], capture_output=True, env=env).returncode:
+            print(f'axis: the terminal session {session} ended before Axis started; run the same command without --wait and attach to see why'); return 3
+        text, dead = pane(tmux, session, env)
+        refused = re.search(r'\bREFUSED\b', text) is not None
+        if dead or refused or time.monotonic() >= deadline: break
+        time.sleep(1)
+    tail = [l for l in text.splitlines() if l.strip()][-15:]
+    if not dead: subprocess.run([tmux, 'set-option', '-w', '-t', '=' + session + ':', '-u', 'remain-on-exit'], capture_output=True, env=env)
+    if dead:
+        subprocess.run([tmux, 'kill-session', '-t', '=' + session], capture_output=True, env=env)
+        print(f'axis: the agent in {session} ended before Axis started; the session is closed; its last lines:')
+    elif refused:
+        print(f'axis: Axis refused the start in {session}; close it with: tmux kill-session -t ={session}; its last lines:')
+    else:
+        print(f'axis: no Marker after {seconds} seconds; {session} is still running (attach with: tmux attach -t ={session}); its last lines:')
+    for line in tail: print('  | ' + line)
+    return 3 if dead or refused else 4
 
 
 # Per-process limits for declared roles on Claude: roles serving other people get no outbound or agent tools, and an
@@ -224,7 +347,8 @@ HELP = """axis - optional terminal add-on for Axis Workflow. Python 3 is needed;
 `start` and `retire` use the current folder when PROJECT is omitted. --agent defaults to codex.
 --effort VALUE passes the reported effort through to startup.
 --access subscription|api-key|either and --allow-api choose the model access for one launch.
-ROLE is Auxiliary, Assistant or Observer; the channel's row makes an Assistant private or shared.
+--wait SECONDS (with --detach) sends the first message, so Axis starts, and waits for the new session's ID.
+ROLE is Auxiliary, Assistant or Observer; the channel needs its row, which makes an Assistant private or shared.
 Without this utility, end a Main from its project folder: python3 _Axis/Resources/axis-roles.py retire
 """
 
@@ -261,9 +385,14 @@ def main(argv=None):
         report = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
         report.add_argument('--effort', action='append')
         provided, rest = report.parse_known_args(argv)
-        env = dict(os.environ)
-        if provided.effort is not None:
-            env['AXIS_EFFORT'] = launch_effort(provided.effort)
+        # 3.37 (Main's decision on CHKADM 6): the supervised route gets the launcher's clean environment too, so the
+        # session it starts inherits no agent-host or Axis session variable of whoever ran it.
+        env = clean_env(os.environ)
+        # The effort report: --effort, else AXIS_EFFORT from a terminal; in an agent's shell AXIS_EFFORT is that agent's
+        # own report, not the started session's (Main's decision on B2 3), so the new session reports its own.
+        effort = launch_effort(provided.effort)
+        if effort is not None:
+            env['AXIS_EFFORT'] = effort
         return subprocess.call([sys.executable, str(Path(__file__).with_name('session-adapters.py')), *rest], env=env)
     parser = argparse.ArgumentParser(prog='axis', add_help=False)
     parser.add_argument('-h', '--help', action='store_true')
@@ -274,14 +403,18 @@ def main(argv=None):
     parser.add_argument('--access', choices=('subscription', 'api-key', 'either'))
     parser.add_argument('--allow-api', action='store_true', help='authorize paid API use for this interactive session; provider billing controls remain external')
     parser.add_argument('--detach', action='store_true')
+    parser.add_argument('--wait', type=int, metavar='SECONDS', help='with --detach: send the first message and wait for the new session\'s Marker')
     parser.add_argument('--role', help='start a declared session in this role (Auxiliary, Assistant or Observer)')
     parser.add_argument('--surface', help='the channel name the role is declared for; it needs a row in the channel table')
     parser.add_argument('--run-child', action='store_true', help=argparse.SUPPRESS)
+    parser.add_argument('--first-message', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     args.effort = launch_effort(args.effort)
     if args.help:
         print(HELP, end=''); return 0
     try:
+        if args.wait is not None and not (args.detach and 1 <= args.wait <= 3600):
+            raise ValueError('--wait needs --detach and a number of seconds from 1 to 3600')
         if args.target == 'projects':
             print('\n'.join(discover(args.roots or os.environ.get('AXIS_PROJECT_ROOTS', str(Path.cwd())).split(os.pathsep))))
             return 0
@@ -296,17 +429,21 @@ def main(argv=None):
         row = line = None
         if args.role or args.surface:
             row, line = declaration(args.role, args.surface, root)
+            # The row first: without one the profile below is only the fail-closed shared one.
+            if not args.run_child: channel_row(root, args.surface)
+            article = row.get('article', 'a')
             if row['serves'] != 'User' and args.agent == 'claude' and not hook_installed(root):
-                raise ValueError('a ' + row['title'] + ' on Claude Code needs the guardrails hook to hold its read scope; run ^install guardrails in a Main session first')
+                raise ValueError(f"{article} {row['title']} on Claude Code needs the guardrails hook to hold its read scope; run ^install guardrails in a Main session first")
             if row['serves'] != 'User' and args.agent != 'claude':
-                print(f"axis: on {args.agent} a {row['title']}'s read scope and tool limits hold only through its role file", file=sys.stderr)
+                print(f"axis: on {args.agent} {article} {row['title']}'s read scope and tool limits hold only through its role file", file=sys.stderr)
         if args.run_child:
             os.chdir(root)
-            if args.agent == 'none': os.execv('/bin/sh', ['/bin/sh'])
+            base = clean_env(os.environ)
+            if args.agent == 'none': os.execve('/bin/sh', ['/bin/sh'], base)
             executable = shutil.which(args.agent)
             if not executable: raise ValueError('selected agent executable is unavailable')
             access = module('model-access')
-            command, env, _ = access.prepare(root, args.agent, [executable], mode=args.access, paid_authorized=args.allow_api)
+            command, env, _ = access.prepare(root, args.agent, [executable], mode=args.access, paid_authorized=args.allow_api, environ=base)
             if args.effort is not None:
                 env['AXIS_EFFORT'] = args.effort
             if row is not None:
@@ -317,6 +454,7 @@ def main(argv=None):
             if verified == 'interactive-approval-required':
                 env['AXIS_MODEL_ACCESS'] = 'unverified'
                 print('axis: approve the API key in Claude before sending a prompt; Axis will report access as unverified until the choice is confirmed.',file=sys.stderr)
+            if args.first_message: command = with_first_message(args.agent, command)
             os.execve(executable, command, env)
         if not tmux: raise ValueError('tmux is unavailable; open the project in your agent normally, or opt in through ^install axis')
         # Credentials are read by the fresh child, never placed in tmux arguments/server settings.
@@ -326,19 +464,43 @@ def main(argv=None):
         if row is not None: child += ['--role', row['name'], '--surface', args.surface]
         if args.access: child += ['--access', args.access]
         if args.allow_api: child += ['--allow-api']
+        if args.wait is not None and args.agent != 'none': child += ['--first-message']
         session = name(root, row and row['name'], args.surface)
         if args.detach:
             # new-session -A attaches an existing session even with -d. A
             # detached reopen must never require a terminal or create a pane.
+            # A tmux server this call starts inherits this environment, so it gets the clean one too.
+            env = clean_env(os.environ)
+            title = (row['title'] + ' on channel ' + args.surface) if row is not None else 'project session'
+            attach = 'attach with: tmux attach -t =' + session
             exists = [tmux, 'has-session', '-t', '=' + session]
-            if subprocess.run(exists, capture_output=True).returncode == 0: return 0
-            created = subprocess.run([tmux, 'new-session', '-d', '-s', session, '-c', str(root), shlex.join(child)], capture_output=True)
-            if created.returncode == 0: return 0
-            # Another launcher may have created the same session concurrently.
-            if subprocess.run(exists, capture_output=True).returncode == 0: return 0
-            sys.stderr.buffer.write(created.stderr)
-            return created.returncode
-        return subprocess.call([tmux, 'new-session', '-A', '-s', session, '-c', str(root), shlex.join(child)])
+            if subprocess.run(exists, capture_output=True, env=env).returncode == 0:
+                # Never type into a session that already runs: someone may be using it.
+                print(f'axis: {title}: terminal session {session} is already running; {attach}; if Axis has not started there, it starts at the first message')
+                if args.wait is None: return 0
+                found = marker_session(root, markers(root), args.surface if row is not None else None)
+                print(f'axis: {title}: ' + (f'newest Session ID {found}' if found else 'no Marker for it yet; nothing was sent'))
+                return 0 if found else 4
+            before = markers(root)
+            # With --wait, the pane stays after its program ends until the wait has read why (remain-on-exit).
+            hold = [';', 'set-option', '-w', '-t', '=' + session + ':', 'remain-on-exit', 'on'] if args.wait is not None else []
+            created = subprocess.run([tmux, 'new-session', '-d', '-s', session, '-c', str(root), shlex.join(child), *hold], capture_output=True, env=env)
+            if created.returncode != 0:
+                # Another launcher may have created the same session concurrently.
+                if subprocess.run(exists, capture_output=True, env=env).returncode == 0:
+                    print(f'axis: {title}: terminal session {session} is already running; {attach}; if Axis has not started there, it starts at the first message')
+                    return 0
+                sys.stderr.buffer.write(created.stderr)
+                return created.returncode
+            if args.wait is None or args.agent == 'none':
+                print(f'axis: {title}: created terminal session {session}; {attach}; Axis starts at the first message you send there')
+                return 0
+            print(f'axis: {title}: created terminal session {session}; {attach}; first message sent, Axis is starting')
+            if row is not None and row['created_by'] == 'none':
+                print(f'axis: an {row["title"]} writes no Marker; attach to see it'); return 0
+            return wait_for_marker(tmux, session, root, before, args.surface if row is not None else None, args.wait, env, title)
+        # A tmux server this call starts inherits this environment, so it gets the clean one too (CHKADM D5-3).
+        return subprocess.call([tmux, 'new-session', '-A', '-s', session, '-c', str(root), shlex.join(child)], env=clean_env(os.environ))
     except (OSError, ValueError) as exc:
         print('axis: ' + str(exc), file=sys.stderr); return 2
 

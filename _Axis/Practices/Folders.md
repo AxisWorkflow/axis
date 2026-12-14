@@ -15,6 +15,6 @@ The project root is an open workspace. The Workflow reserves seven underscore-pr
 
 - Log an Event when a Subfolder is created or a reorganization is applied, so the structure's history stays auditable.
 
-- All Project Subfolders are version-controlled. Subprojects follow one of the explicit parent-tracked, independent-repository, or submodule arrangements in [Practices > GIT]. `_Temp/`, `_Trash/`, plaintext `_Axis/Secrets/` content, Wiki content, and ephemeral session state stay out of Git by default; configured encrypted Secrets transport tracks only its public recipient and ciphertext.
+- All Project Subfolders are version-controlled. Subprojects follow one of the explicit parent-tracked, independent-repository, or submodule arrangements in [Practices > GIT]. `_Temp/`, `_Trash/`, plaintext `_Axis/Secrets/` content, Wiki content, and ephemeral session state stay out of Git by default; a Secrets capsule set up before release 3.37 keeps only its tracked recipient and ciphertext ([Practices > GIT > Secrets]).
 
 - Never delete a file you did not create as scratch without User confirmation (see [Rules]).

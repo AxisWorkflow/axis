@@ -356,6 +356,7 @@ const FLAG_DOMAINS = {
   "host-local-llm": ["yes","no"],
   "host-cloud-sync": ["yes","no"],
   "host-storage": ["atomic","serialized","unknown"],
+  "codex-session-effort": ["yes","no"],
   "config-move": ["moving"],
   "dashboard-server": ["running","stop"]
 };
@@ -487,54 +488,6 @@ function parseAxisVersion(md){
   const matches = [...md.matchAll(/^current-version:[ \t]*(\d{2}\.\d{2}\.\d{2}(?:-[1-9]\d*)?|[1-9]\d*\.\d{2})[ \t]*$/gm)];
   return matches.length === 1 ? matches[0][1] : "Unknown";
 }
-function parseInfrastructureSummary(md){          // safe Snapshot summary only; never read ENVIRONMENT or Secrets here
-  const matches = [...String(md || "").matchAll(/^infrastructure:[ \t]*(.*)$/gm)];
-  if (!matches.length) return null;               // pre-inventory Snapshot: no new claim
-  const malformed = () => ({state:"Unverified", entries:[], omitted:0, malformed:true});
-  if (matches.length !== 1) return malformed();
-  const m = matches[0][1].match(/^(Ready|Degraded|Unverified);[ \t]*declared=\{([^{}]*)\};[ \t]*undeclared-signals=\{([^{}]*)\}[ \t]*$/);
-  if (!m || m[2].length > 2000) return malformed();
-  const entries = [], seen = new Set();
-  let omitted = 0;
-  const declared = m[2].trim();
-  if (declared && declared !== "None") {
-    const parts = declared.split(/,[ \t]*/);
-    if (parts.length > 21) return malformed();
-    for (let i = 0; i < parts.length; i++) {
-      const part = parts[i].trim();
-      const more = part.match(/^\+(\d+) more$/);
-      if (more) {
-        if (i !== parts.length - 1 || omitted || +more[1] < 1) return malformed();
-        omitted = +more[1];
-        continue;
-      }
-      const item = part.match(/^(.+?)=(present|absent|unverified|not-applicable)$/);
-      if (!item) return malformed();
-      const name = item[1].trim(), key = name.toLocaleLowerCase();
-      if (!name || [...name].length > 60 || /[\u0000-\u001f\u007f,={}\\/]/.test(name) || seen.has(key)) return malformed();
-      seen.add(key);
-      entries.push({name, status:item[2]});
-    }
-  } else if (declared !== "None") return malformed();
-  return {state:m[1], entries, omitted, malformed:false};
-}
-function infrastructureStatusItems(md){
-  const summary = parseInfrastructureSummary(md);
-  if (!summary) return [];
-  if (summary.malformed) {
-    return ["The latest Snapshot's infrastructure summary could not be verified; use ^save to replace it with a current assessment."];
-  }
-  const names = status => summary.entries.filter(item => item.status === status).map(item => item.name);
-  const absent = names("absent"), unverified = names("unverified"), items = [];
-  if (absent.length) items.push(`The latest Snapshot reports missing infrastructure that must be re-established: ${absent.join(", ")}.`);
-  if (unverified.length) items.push(`The latest Snapshot could not verify this infrastructure: ${unverified.join(", ")}. Use ^resume to revalidate it on this platform.`);
-  if (!items.length && summary.state === "Degraded") {
-    items.push("The latest Snapshot reports infrastructure that needs re-establishment, but its bounded declaration summary does not name the affected item; use ^resume for the complete assessment.");
-  } else if (!items.length && summary.state === "Unverified") {
-    items.push("The latest Snapshot could not verify all declared infrastructure; use ^resume to revalidate it on this platform.");
-  }
-  return items.map(esc);
-}
 function axisTimestampMs(value){
   const m = String(value || "").match(/^(\d{4})\.(\d{2})\.(\d{2})\.(\d{2})\.(\d{2})\.(\d{2})\.(\d{3})Z$/);
   if (!m) return null;
@@ -650,17 +603,10 @@ async function renderConfiguration(partial){       // Settings and validated Hos
   const hs = await readFlag("host-spawn", partial), hp = await readFlag("host-parallel", partial), hsh = await readFlag("host-shell", partial);
   const ll = await readFlag("host-local-llm", partial), cs = await readFlag("host-cloud-sync", partial), storage = await readFlag("host-storage", partial);
   let snap = "Unknown";
-  let portability = "Unverified";
-  let infrastructureItems = [];
   try { const sf = (await listDir(DIRS.Snapshots)).sort().reverse()[0];
         if (!sf) snap = "None";
         else { const h = await recordAgeHours(sf, DIRS.Snapshots + sf, partial, "Configuration");
-               snap = h === null ? "" : h < 1 ? "under an hour ago" : h < 48 ? Math.round(h) + "h ago" : Math.round(h/24) + "d ago";
-               try { const smd = await read(DIRS.Snapshots + sf);
-                     const pm = smd.match(/^portability:[ \t]*(Ready|Degraded|Unverified)[ \t]*$/m);
-                     if (pm) portability = pm[1];
-                     infrastructureItems = infrastructureStatusItems(smd); }
-               catch(e){ markPartial(partial, "Configuration"); } } }
+               snap = h === null ? "" : h < 1 ? "under an hour ago" : h < 48 ? Math.round(h) + "h ago" : Math.round(h/24) + "d ago"; } }
   catch(e){ markPartial(partial, "Configuration"); }
   const cxf = vals["CX Frequency"] ?? "?";
   const storagePolicy = vals["Storage Policy"];
@@ -730,7 +676,6 @@ async function renderConfiguration(partial){       // Settings and validated Hos
     row("CX Frequency", CX_GLOSS[cxf] ?? cxf),
     row("Fault Tolerance", FAULT_GLOSS[vals["Fault Tolerance"] ?? "1"] ?? "Invalid - Strict (-2)"),
     row("Last Snapshot", snap),
-    row("Portability", portability),
     row("Subagents", subagents),
     row("Parallel", availability(hp)),
     row("Shell", availability(hsh)),
@@ -761,8 +706,6 @@ async function renderConfiguration(partial){       // Settings and validated Hos
     .filter(f => f.value === "no" || f.value === null)
     .map(f => esc(f.value === "no" ? f.missing : f.unknown));
   statusItems.push(...downgrades.map(d => `<a href="${esc(d.href)}">${esc(d.message)}</a>`));
-  statusItems.push(...infrastructureItems);
-  if (portability !== "Ready") statusItems.push(esc(`The latest saved portability assessment is ${portability}; use ^save to create a current assessed checkpoint.`));
 
   el("config").innerHTML = `<h2>Configuration</h2><dl class="detail-list">${configRows}</dl>`;
   return {items:statusItems, downgradeCount:downgrades.length};

@@ -86,8 +86,11 @@ def channel_rules_written(root, channel):
 CHECKS = {"inbound-identity", "private-audience", "immutable-return", "receipt-correlation",
           "uncertain-no-repeat", "dedicated-account"}
 # Gmail adds operator-observed proof of the signed-in mailbox, provider verdicts, native threading and read-back.
-DRIVER_CHECKS = {"openclaw-whatsapp/v1": CHECKS | {"owned-claim", "original-native-text", "update-identity",
-                                                       "original-direction", "single-message-acceptance"},
+# WhatsApp through OpenClaw's before_dispatch hook adds the hook taking each one-to-one message before any agent,
+# the Axis-only profile answering nothing with the extension stopped, OpenClaw's account of the words, and one
+# accepted message per reply.
+DRIVER_CHECKS = {"openclaw-whatsapp/v1": CHECKS | {"hook-claim", "fail-closed-profile", "attested-text",
+                                                       "single-message-acceptance"},
                  "gmail-web/v1": CHECKS | {"primary-mailbox", "header-authenticity", "thread-continuity",
                                            "sent-copy-readback", "model-change-continuity"}}
 

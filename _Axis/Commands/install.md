@@ -34,13 +34,13 @@
 
 ## age
 
-**age** is Axis's optional encryption tool for carrying an encrypted `_Axis/Secrets/` capsule through Git. Axis itself and ordinary local-only Secrets do not require it.
+**age** is an optional encryption tool. Axis no longer uses it: Secrets do not travel through Git from release 3.37.
 
 1. Follow **Installation Contract** using only age's official repository/installation table (https://github.com/FiloSottile/age#installation). Check both `age --version` and `age-keygen --version`; one missing executable is an incomplete installation.
 2. When missing, choose the exact currently documented command for the detected platform. Common official routes are `brew install age` on Homebrew macOS/Linux, `winget install --id FiloSottile.age` on Windows, `apt install age` on Debian 12+/Ubuntu 22.04+, `dnf install age` on Fedora, `pacman -S age` on Arch, `apk add age` on Alpine, and `pkg install age` on FreeBSD. WSL follows its Linux distribution. Do not download a prebuilt binary or build from source when a supported trusted package manager is available; if User chooses either exceptional route, verify its official provenance/signature instructions separately.
 3. Preview the exact package-manager change and obtain approval. If elevation is required, disclose it and let the operating system request authorization; never request the password in chat. Run only the approved install command.
 4. Verify that both executables report the same installed release. Then perform a privacy-safe smoke test in a permission-restricted temporary directory: generate an ephemeral identity with output suppressed, derive its recipient, encrypt the fixed literal `axis-age-smoke`, decrypt it, and require an exact byte match. Print or Log no identity, recipient, ciphertext, or temporary path; remove the temporary directory afterward.
-5. Invoking `^install age` alone installs and verifies the tool but does not create a project identity or enable Secrets transport. If User also asked to enable encrypted Secrets, continue only after the smoke test to [Practices > GIT > Encrypted Secrets Transport > Enable once], which has its own repository, identity-storage, remote-visibility, and commit gates. Complete the Installation Contract recording step. STOP.
+5. Invoking `^install age` installs and verifies the tool only. Complete the Installation Contract recording step. STOP.
 
 ## Ollama
 

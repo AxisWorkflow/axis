@@ -5,6 +5,8 @@ Where these steps describe live configuration writes, the fallback owner, per-ac
 
 Run this Practice only for explicit channel installation, migration or qualification. Every procedure below sets up a legacy profile, with the limits stated in [Practices > OpenClaw]. Strict per-chat WhatsApp service is unavailable in this release ([Practices > OpenClaw > Strict chat gate]): do not use these steps to set up a strict route or as a fallback after a strict failure. A strict route would find chat and sender identifiers only through a read-only host route or a separately approved isolated sink, never by opening unknown-group traffic into a project agent, and would never prewarm a group as Main or count an identity-free probe as success.
 
+The Axis WhatsApp route, private messages between the Project Owner and Axis itself, is not set up here: it runs in an OpenClaw profile used by Axis alone, prepared by the `axis-whatsapp` Plugin's set-up helper ([WhatsApp Plugin](../Plugins/axis-whatsapp/PLUGIN.md#set-up)). An agent that serves a WhatsApp group, moved into that profile, is paired with the steps below, run with that profile's `--profile` name; skip their direct-message settings there, and run the helper's `check` afterwards.
+
 ## Enable WhatsApp
 > **Purpose:** Enable the WhatsApp channel in the selected Axis OpenClaw profile. Run this section once per profile - if WhatsApp is already enabled there, SKIP its linking steps.
 

@@ -4,8 +4,14 @@
 boot.py uses it beside the effort the agent reports: an observed effort below the floor refuses the start as a reported
 one would when the report is not below the floor; Claude Code's own statement also stands in for an unknown report;
 anything else changes nothing, and every banner keeps a known reported effort. Every failure (no host seen, a file that cannot be read or parsed, an
-effective value that cannot be settled) returns None, which also changes nothing. It never writes, never starts a
-process and never reads credentials, session transcripts, history or state databases.
+effective value that cannot be settled) returns None, which also changes nothing. observe() never writes, never starts
+a process and never reads credentials, session transcripts, history or state databases.
+
+Codex's own session records (consent()): Codex records a thread's live effort, a change inside the session included,
+only in its state database (`threads.reasoning_effort` in `state_N.sqlite` under its SQLite home) and in the thread's
+rollout file (`turn_context` lines under $CODEX_HOME/sessions/). consent() reads them for the thread CODEX_THREAD_ID
+names, and only when this computer's record `_Axis/Flags/codex-session-effort` says `yes`, the User's answer to the
+question boot.py asks; `permission yes|no` on the command line writes that record and nothing else.
 
 Codex is the only host read (checked against codex-cli 0.174.0). The session counts as Codex when the nearest
 agent-host process above this one is `codex`; when no host process can be seen, when CODEX_THREAD_ID or CODEX_SANDBOX
@@ -30,6 +36,7 @@ and no sign of Codex is set.
 
 The effort scale: axis_level(), effort_class() and model_level() read Effort-Scale.md beside this file (the table of
 host values, the Axis level of each and the floor); without a readable table they keep the 3.34 names."""
+import json
 import os
 import re
 import sys
@@ -518,6 +525,232 @@ def observe(harness=None, env=None, cwd=None, read=read_process, start=None, sys
         return None
 
 
+# --- Codex's session records, read with the User's permission ----------------------------------------------------
+
+PERMISSION = Path('_Axis/Flags/codex-session-effort')
+ANSWERS = ('yes', 'no')
+THREAD = re.compile(r'[0-9A-Za-z][0-9A-Za-z_-]{0,127}')
+STATE_DB = re.compile(r'state_([0-9]{1,4})\.sqlite')
+
+
+def permission(root):
+    """The User's recorded answer for this computer, 'yes' or 'no'; None when never asked or the record does not read."""
+    path = Path(root) / PERMISSION
+    try:
+        if path.is_symlink() or not path.is_file():
+            return None
+        lines = path.read_text(encoding='utf-8').splitlines()
+    except (OSError, UnicodeError):
+        return None
+    value = lines[0].strip().lower() if lines else ''
+    return value if value in ANSWERS else None
+
+
+def _now():
+    import datetime
+    now = datetime.datetime.now(datetime.timezone.utc)
+    return now.strftime('%Y.%m.%d.%H.%M.%S.') + '%03dZ' % (now.microsecond // 1000)
+
+
+def set_permission(root, answer):
+    """Record ANSWER ('yes' or 'no') on Line 1 and the UTC time on Line 2; the only write this file makes."""
+    answer = (answer or '').strip().lower()
+    if answer not in ANSWERS:
+        raise ValueError('the answer is yes or no')
+    folder = Path(root) / PERMISSION.parent
+    if folder.is_symlink() or not folder.is_dir():
+        raise OSError(f'{PERMISSION.parent} is not a folder')
+    target = folder / PERMISSION.name
+    if target.is_symlink() or (target.exists() and not target.is_file()):
+        raise OSError(f'{PERMISSION} is not a plain file')
+    temporary = folder / f'.{PERMISSION.name}.{os.getpid()}.tmp'
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), 0o644)
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as handle:
+            handle.write(f'{answer}\n{_now()}\n')
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, target)
+    except BaseException:
+        try:
+            temporary.unlink()
+        except OSError:
+            pass
+        raise
+    return answer
+
+
+def codex_thread(harness=None, env=None, read=read_process, start=None):
+    """The thread CODEX_THREAD_ID names when this session runs under Codex, else None (another host, or no thread)."""
+    env = os.environ if env is None else env
+    thread = (env.get('CODEX_THREAD_ID') or '').strip()
+    if not thread:
+        return None
+    kind, _ = host_process(read, start)
+    return None if kind == 'other' else thread
+
+
+def sqlite_home(env, system=SYSTEM):
+    """Codex's SQLite home: `sqlite_home` in the managed or the user configuration, then CODEX_SQLITE_HOME, then
+    CODEX_HOME."""
+    home = _home(env)
+    for path in (system / 'managed_config.toml', home / 'config.toml'):
+        try:
+            value = read_toml(path).get('sqlite_home')
+        except Unsettled:
+            continue
+        if isinstance(value, str) and value.strip() and Path(value.strip()).expanduser().is_absolute():
+            return Path(value.strip()).expanduser()
+    value = (env.get('CODEX_SQLITE_HOME') or '').strip()
+    return Path(value).expanduser() if value else home
+
+
+def _database_row(folder, thread):
+    """(effort, rollout path) from the newest `state_N.sqlite` in FOLDER, opened read-only; None without a row."""
+    import sqlite3
+    import urllib.parse
+    found = []
+    try:
+        for entry in folder.iterdir():
+            match = STATE_DB.fullmatch(entry.name)
+            if match and entry.is_file() and not entry.is_symlink():
+                found.append((int(match.group(1)), entry))
+    except OSError:
+        return None
+    if not found:
+        return None
+    database = max(found)[1]
+    uri = 'file:' + urllib.parse.quote(str(database)) + '?mode=ro'
+    connection = sqlite3.connect(uri, uri=True, timeout=2)
+    try:
+        columns = {row[1] for row in connection.execute('PRAGMA table_info(threads)')}
+        if not {'id', 'reasoning_effort'} <= columns:
+            return None
+        path = 'rollout_path' if 'rollout_path' in columns else 'NULL'
+        row = connection.execute(f'SELECT reasoning_effort, {path} FROM threads WHERE id = ?', (thread,)).fetchone()
+    finally:
+        connection.close()
+    return (row[0], row[1]) if row else None
+
+
+def _rollout(home, thread, named):
+    """The thread's rollout file: the one the database names when its name ends in the thread, else the one found
+    under $CODEX_HOME/sessions/; None when there is none or more than one."""
+    suffix = f'-{thread}.jsonl'
+    if isinstance(named, str) and named.endswith(suffix):
+        path = Path(named)
+        if path.is_file() and not path.is_symlink():
+            return path
+    found = [p for p in (home / 'sessions').glob(f'*/*/*/rollout-*{suffix}') if p.is_file() and not p.is_symlink()]
+    return found[0] if len(found) == 1 else None
+
+
+def _rollout_effort(path):
+    """(True, effort) from the last `turn_context` line of a rollout file; (False, None) when it has none."""
+    seen, effort = False, None
+    with open(path, encoding='utf-8', errors='replace') as handle:
+        for line in handle:
+            if '"turn_context"' not in line:
+                continue
+            try:
+                item = json.loads(line)
+            except ValueError:
+                continue  # a line still being written
+            if not isinstance(item, dict):
+                continue
+            payload = item.get('payload')
+            if item.get('type') == 'turn_context' and isinstance(payload, dict):
+                seen, effort = True, payload.get('effort')
+    return seen, effort
+
+
+def thread_effort(thread, env=None, system=SYSTEM):
+    """{'effort', 'source', 'host'} for THREAD from Codex's own records; the lower of the database and the rollout file
+    decides. Raises Unsettled when no record can be read, or a record read does not state a recognized effort (Codex
+    leaves it empty for the model's own default, which can be low)."""
+    env = os.environ if env is None else env
+    if not THREAD.fullmatch(thread or ''):
+        raise Unsettled('thread name')
+    stated = []
+    row = None
+    try:
+        row = _database_row(sqlite_home(env, system), thread)
+    except Exception:  # a locked, damaged or foreign database: the rollout file may still tell
+        row = None
+    if row is not None:
+        stated.append(row[0])
+    path = _rollout(_home(env), thread, row[1] if row else None)
+    if path is not None:
+        try:
+            seen, effort = _rollout_effort(path)
+        except (OSError, UnicodeError):
+            seen, effort = False, None
+        if seen:
+            stated.append(effort)
+    if not stated:
+        raise Unsettled('no record of this thread')
+    levels = [axis_level(level(value)) if level(value) else None for value in stated]
+    if None in levels:
+        raise Unsettled('effort not stated')
+    lowest = min(levels, key=SCALE.index)
+    return {'effort': lowest, 'source': "Codex's session records for this thread", 'host': 'codex'}
+
+
+def consent(root, harness=None, env=None, read=read_process, start=None, system=SYSTEM):
+    """How the Codex consent rule decides this start; None when it does not apply (not a Codex thread). Never raises.
+      {'decision': 'ask'}                        no answer recorded on this computer
+      {'decision': 'withheld'}                   the User answered no: assume low
+      {'decision': 'read', 'effort', 'source'}   the User answered yes and the records state the effort
+      {'decision': 'unread', 'why'}              the User answered yes and the records do not tell: assume low"""
+    try:
+        env = os.environ if env is None else env
+        thread = codex_thread(harness, env, read, start)
+        if thread is None:
+            return None
+        answer = permission(root)
+        if answer is None:
+            return {'decision': 'ask'}
+        if answer == 'no':
+            return {'decision': 'withheld'}
+        try:
+            found = thread_effort(thread, env, system)
+        except Unsettled as why:
+            return {'decision': 'unread', 'why': str(why)}
+        return {'decision': 'read', 'effort': found['effort'], 'source': found['source']}
+    except Exception as error:  # anything unforeseen counts as records that do not tell
+        return {'decision': 'unread', 'why': type(error).__name__}
+
+
+def main(argv):
+    """`host-effort.py [HARNESS]` prints what observe() sees; `host-effort.py permission yes|no [--root DIR]` records
+    the User's answer for this computer; `host-effort.py permission` prints the recorded one."""
+    if argv[:1] != ['permission']:
+        print(json.dumps(observe(harness=argv[0] if argv else None)))
+        return 0
+    words = argv[1:]
+    root = Path(__file__).resolve().parents[2]
+    if '--root' in words:
+        at = words.index('--root')
+        if at + 1 >= len(words):
+            print(json.dumps({'error': '--root needs a folder'}))
+            return 2
+        root = Path(words[at + 1])
+        words = words[:at] + words[at + 2:]
+    if not words:
+        print(json.dumps({'permission': permission(root)}))
+        return 0
+    if len(words) != 1 or words[0].strip().lower() not in ANSWERS:
+        print(json.dumps({'error': 'the answer is yes or no'}))
+        return 2
+    try:
+        answer = set_permission(root, words[0])
+    except OSError as error:
+        print(json.dumps({'error': f'not recorded: {error}'}))
+        return 1
+    # On standard error: boot.py, which runs next in the same command line, prints the first line the agent reads.
+    print(json.dumps({'permission': answer, 'recorded': PERMISSION.as_posix()}), file=sys.stderr)
+    return 0
+
+
 if __name__ == '__main__':
-    import json
-    print(json.dumps(observe(harness=sys.argv[1] if len(sys.argv) > 1 else None)))
+    sys.exit(main(sys.argv[1:]))

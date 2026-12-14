@@ -52,7 +52,7 @@ An ASK stays open until a REPLY names it. Peers, the seats with the same `team:`
 
 ## Returns
 
-The DONE line and the deliverable on disk are the return: accept from disk under `_Axis/Roles/Delegating.md` > Accept the return, even before the host return arrives; then write your return line and delete the seat's Marker. A DONE whose text begins with `interim` hands work back: the board shows the seat waiting, not finishing; start what it names, then close the seat (fence and re-issue, or a return line). A host return without DONE while the seat's `waiting until` line is current is interim: the seat is waiting, not done.
+The DONE line and the deliverable on disk are the return: accept from disk under `_Axis/Roles/Delegating.md` > Accept the return, even before the host return arrives; then write your return line and delete the seat's Marker. A host may still hold a returned seat as continuable (Claude Code does until it is stopped). Once you no longer need it, close it on the host and write `STATUS [ended] {seat} closed`; until then every stop lists it as running. A DONE whose text begins with `interim` hands work back: the board shows the seat waiting, not finishing; start what it names, then close the seat (fence and re-issue, or a return line). A host return without DONE while the seat's `waiting until` line is current is interim: the seat is waiting, not done.
 
 ## Stop ladder
 

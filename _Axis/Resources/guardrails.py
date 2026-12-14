@@ -11,7 +11,8 @@ agent work (helpers start no agents), and no shell call, Monitor or PowerShell c
 pass and read-only record checks pass). Caller identity (3.35), for every helper as well: no file-tool write, and no
 redirection or write command (cp, mv, rm, tee, touch and the like) naming them, into `_Axis/Agents/`, `_Axis/Flags/`,
 `_Temp/Envelopes/` or `_Temp/Context/`; and no shell command naming Main's current Session ID (`_Axis/Flags/session-id`)
-after `--session`, `--caller` or `--session-of-caller`. These read command text only.
+after `--session`, `--caller` or `--session-of-caller`. These read command text only. An Auxiliary Agent's or an Assistant's
+shell gets the same write rule for the lease folders, apart from its own Marker, the one its host session's binding names (3.37).
 For an OpenClaw agent listed under a guarded session role, the `axis-guardrails` plugin calls `--external {tool} {path}` or
 `--role {name} {tool} {path}`: no `_Axis/Secrets/`, no change to an existing file, and new files only where the role's row
 allows (today Project Subfolders, `_Axis/Submissions/` and `_Temp/` outside `_Temp/Envelopes/` and `_Temp/Context/`). The Claude Code hook reads JSON from stdin; both exit 2 with a reason to refuse, and 0 otherwise.
@@ -78,7 +79,7 @@ and its reading of the hook, under 50 milliseconds measured on a Mac at rest): e
 the host then lets the call run, while a reading child it no longer ends still ends itself as above.
 
 Self-test without a host: python3 _Axis/Resources/guardrails.py --check {project-relative path} [--new] [--agent {type}]"""
-import importlib.util,json,os,re,shlex,stat,sys
+import fnmatch,importlib.util,json,os,re,shlex,stat,sys
 from pathlib import Path
 
 # BEGIN GENERATED: role-table
@@ -142,6 +143,9 @@ ROLE_SCRIPTS={'turn.py':('',),'startup-state.py':('admit','track','record'),'rec
 ROLE_SCRIPT_VALUES={'coordination-submissions.py':('--root','--session')}
 # Declared roles that send requests to Main only through the request helper's submit, never by writing the queue.
 SUBMIT_BY_HELPER=('GroupAgent','Assistant')
+# Declared rows whose shell writes nothing into the lease folders but its own Marker (3.37), with the role of that Marker
+# (an Assistant on a shared channel holds an Assistant role file's Marker).
+SHELL_LEASE_ROLES={'Auxiliary':'Auxiliary','Assistant':'Assistant','GroupAgent':'Assistant'}
 # A shell command naming the request queue, in any letter case and with any path separators.
 QUEUE_NAMED=re.compile(r'_axis[\\/]+(?:\.[\\/]+)*submissions(?![a-z0-9_.-])',re.I)
 # The newer Claude Code tools the installed matcher names besides the file, shell, agent, web and MCP tools, each with
@@ -181,6 +185,8 @@ IDENTITY_OPTIONS=('--session','--caller','--session-of-caller')
 MAIN_NAMED="helpers never act under Main's Session ID (--session, --caller or --session-of-caller naming Main); use your own Session ID"
 # Shell commands that create, change or remove the files they name.
 SHELL_WRITERS=('tee','cp','mv','touch','rm','ln','install','truncate','dd','rsync','mkdir','rmdir','chmod','chown','unlink','shred')
+# Of those, the ones that remove, move or lock a whole folder they name (3.37, CHKADM D7-1).
+SHELL_REMOVERS=('rm','rmdir','mv','unlink','shred','chmod','chown','rsync')
 AGENT_LAUNCH=re.compile(r'(?:^|[;&|(]|\bthen|\bdo|\bexec)\s*(?:env\s+(?:\S+=\S*\s+)*)?(?:\S*/)?(?:claude|codex|openclaw|gemini|agy|grok)(?:\s|$)')
 
 def field(text,key):
@@ -318,22 +324,43 @@ def identity_command(command,main):
     if re.search(r'(?<![\w-])(?:'+names+r')(?:\s+|=)[\'"]?'+re.escape(main)+r'(?![\w.])',command):return MAIN_NAMED
     return None
 
-def lease_shell_write(command,root):
+def lease_shell_write(command,root,own=None):
     """A refusal reason when a helper's shell command writes into this project's lease folders by a redirection or a
-    write command (SHELL_WRITERS, or sed and perl with -i) naming them, else None. A relative path (also `./` or `$PWD/`)
-    counts, and an absolute one that reaches the project root (by real path); a scratch project elsewhere or a
-    development copy under `_Dev/` does not. Reads the text only."""
+    write command (SHELL_WRITERS, or sed and perl with -i) naming them, else None. Every path is resolved against the
+    project root (also `$PWD`, `${PWD}` and `~`, and `..` that leaves the project and comes back) and counts when it
+    reaches the root by real path; a scratch project elsewhere or a development copy under `_Dev/` does not. A `dd of=`
+    operand and a `>& file` are targets; a wildcard that can match a lease folder or a path in it counts; and a remover
+    (SHELL_REMOVERS, or `find ... -delete`) naming an ancestor (the project root, a folder above it, `_Axis`, `_Temp`, or a
+    wildcard that can match one) removes or moves a lease folder whole.
+    OWN, a Session ID, exempts that session's own Marker (`_Axis/Agents/{OWN}.md`) and nothing else. Reads the text only:
+    a relative path is read from the project root, also after a `cd` (the stated limit)."""
     names=[f.casefold().rstrip('/') for f in LEASE_FOLDERS]
-    if not any(n in re.sub(r'/{2,}','/',command.casefold()) for n in names):return None  # `_Axis//Agents/` names the folder too
-    def named(word):
+    mine=('_Axis/Agents/'+own+'.md').casefold() if own else None
+    top=str(root).rstrip('/')+'/'
+    def named(word,remover=False):
         word=word.strip('\'"')
-        for lead in ('$PWD/','${PWD}/'):
-            if word.startswith(lead):word=word[len(lead):]
+        # 3.37 (REV F7, RCHK D2): `$PWD` and `${PWD}` are the project root and `~` the home folder; every word is resolved
+        # against the root, so `../{project}/...` and an ancestor of the root are read for what they name.
+        for lead in ('$PWD','${PWD}'):
+            if word==lead or word.startswith(lead+'/'):word='.'+word[len(lead):]
+        if word=='~' or word.startswith('~/'):word=os.path.expanduser('~')+word[1:]
         if not word:return False
-        rel=relative(root,word) if word.startswith('/') else os.path.normpath(word)
-        if rel is None:return False
+        full=os.path.realpath(os.path.join(str(root),word))
+        rel=relative(root,full)
+        if rel is None:return remover and top.startswith(full.rstrip('/')+'/')  # removing an ancestor removes the project whole
         rel=rel.casefold()
-        return any(rel==n or rel.startswith(n+'/') for n in names)
+        if rel==mine:return False
+        if any(rel==n or rel.startswith(n+'/') for n in names):return True
+        if remover and rel in ('.','_axis','_temp'):return True
+        if any(c in rel for c in '*?['):
+            given=rel.split('/')
+            for n in names:
+                parts=n.split('/');k=min(len(given),len(parts))
+                if all(fnmatch.fnmatchcase(parts[i],given[i]) for i in range(k)) and (len(given)>=len(parts) or remover):return True
+        return False
+    # `>& file` (RCHK D2) before the split on `&` loses its target; `>&2` and `>&-` name a descriptor, not a file.
+    for target in re.findall(r'>&\s*([^\s;&|<>]+)',command):
+        if not re.fullmatch(r'\d+-?|-',target) and named(target):return LEASE_WRITE
     for segment in re.split(r'[;&\n()]+|(?<!>)\|+',command):
         for target in re.findall(r'(?:^|[^<>])>{1,2}\|?\s*([^\s;&|<>]+)',segment):
             if named(target):return LEASE_WRITE
@@ -342,8 +369,27 @@ def lease_shell_write(command,root):
         if not words:continue
         verb=words[0].rsplit('/',1)[-1].casefold()
         inplace=verb in ('sed','gsed','perl') and any(w.startswith('-i') or (verb=='perl' and w.startswith('-') and not w.startswith('--') and 'i' in w[1:]) for w in words[1:])
-        if (verb in SHELL_WRITERS or inplace) and any(named(w) for w in words[1:]):return LEASE_WRITE
+        operands=[w[3:] if verb=='dd' and w.startswith('of=') else w for w in words[1:]]
+        if (verb in SHELL_WRITERS or inplace) and any(named(w,verb in SHELL_REMOVERS) for w in operands):return LEASE_WRITE
+        if verb=='find' and '-delete' in words[1:]:  # REV F7: `find {start} ... -delete` removes below each start
+            starts=[];rest=words[1:]
+            while rest and not rest[0].startswith(('-','(','!')):starts.append(rest.pop(0))
+            if any(named(w,True) for w in starts or ['.']):return LEASE_WRITE
     return None
+
+def own_session(root,event,role):
+    """This session's own Axis Session ID, from the binding of its host session that turn.py records (host-context.py,
+    under _Temp/Context/), when that ID's Marker is present, untombstoned and of ROLE; else None, and then no Marker
+    counts as its own."""
+    try:
+        spec=importlib.util.spec_from_file_location('axis_guard_host_context',root/'_Axis/Resources/host-context.py')
+        hc=importlib.util.module_from_spec(spec);spec.loader.exec_module(hc)
+        given=event.get('session_id') if isinstance(event,dict) else None
+        values=[v.strip() for v in ([given] if isinstance(given,str) else [])+[os.environ.get(x,'') for x in hc.HOST_SESSION.values()] if v.strip()]
+        found={hc.bound(root,v) for v in values}-{None}
+        sid=found.pop() if len(found)==1 else None
+        return sid if sid and (hc.identity(root,sid) or ('',))[0]==role else None
+    except Exception:return None
 
 def verdict(root,rel,exists,agent,tool):
     if agent and folded_secret(rel):return 'helpers never read or write _Axis/Secrets/'
@@ -461,6 +507,18 @@ def role_refusal(root,row,tool,ti,event):
         if queue_command(row,command):return submit_only(who)
         sub=git_change(command)
         if sub:return f'{who} makes no Git changes (git {sub}); Main does, and read-only git (log, status, diff, show) passes'
+        # 3.37 (TWKA, Main's answer 1; an Assistant's too, Main's decision on B2 2): an Auxiliary's or an Assistant's
+        # shell writes nothing into the lease folders but its own Marker, as its file tools add nothing there (guarded()).
+        # Its own Marker is the one the host binding names, a Marker of its own role.
+        if row['name'] in SHELL_LEASE_ROLES and lease_shell_write(command,root) and lease_shell_write(command,root,own_session(root,event,SHELL_LEASE_ROLES[row['name']])):
+            return who+' never writes Markers, session flags, prompts or context files from the shell (_Axis/Agents/, _Axis/Flags/, _Temp/Envelopes/, _Temp/Context/), apart from its own Marker; Axis programs write them'
+        # 3.37 (CHKADM D7-2, fix seat FIX2): the binding names its own Marker, so it never comes from its own shell; turn.py
+        # binds it from inside the program.
+        # RCHK2: never turn.py under Main's Session ID (its Main exception would bind this host session to Main). RCHK3:
+        # only turn.py, so ^retire's `retire-prepare --session {Main}` passes.
+        if row['name'] in SHELL_LEASE_ROLES and 'turn.py' in command and identity_command(command,main_session(root)):return who+' never runs turn.py under Main\'s Session ID; use your own'
+        if row['name'] in SHELL_LEASE_ROLES and 'host-context.py' in command and re.search(r'(?<![\w-])bind(?![\w-])',command):
+            return who+' never binds a host session from the shell; turn.py binds its own'
         if others:
             m=SCRIPT_CALL.match(command.strip())
             if not ROLE_COMMAND.fullmatch(command) or m is None:return who+' runs only Axis\'s own per-turn helpers in the shell, one call per command'

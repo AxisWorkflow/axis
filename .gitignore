@@ -74,7 +74,9 @@ _Axis/Flags/host-storage
 _Axis/Flags/reminder-check
 _Axis/Flags/environment-binding
 _Axis/Flags/local-aptitude
+_Axis/Flags/codex-session-effort
 _Axis/Flags/config-move
+_Axis/Flags/push-only-notice
 _Axis/Flags/dashboard-server
 # END GENERATED: flag-ignore
 

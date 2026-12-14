@@ -64,7 +64,7 @@ Map retained tags to their replacement objects. Present choices for obsolete tag
 
 Construct and verify a standalone local object store containing only approved reachable history. Inventory repository features such as alternates, shallow/partial clones, submodules, linked worktrees, LFS, hooks and local configuration. Preserve supported local behavior and private configuration in place or via verified transfer. Hold unsupported layouts before mutation. Count ordinary Git objects separately from LFS or external storage. Never expire reflogs or prune a shared live object store to force a size target. Old refs and reflogs can retain substantial bytes after a branch tip changes.
 
-Keep remote publication separate. The preview identifies upstreams whose histories will diverge. Persistently suspend automatic send, receive and history reconciliation for those bindings across restart, including startup checks capable of integration and the maintenance Log's Auto Send hook. Show the local result and what other clones still hold. Reconnecting to a fresh remote or coordinating a remote history replacement requires a distinct User decision and the owning Git procedure.
+Keep remote publication separate. The preview identifies upstreams whose histories will diverge. Persistently suspend automatic send for those bindings across restart, including the maintenance Log's Auto Send hook. Show the local result and what other clones still hold. Reconnecting to a fresh remote or coordinating a remote history replacement requires a distinct User decision and the owning Git procedure.
 
 ## Backup, installation and recovery
 

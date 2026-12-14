@@ -7,7 +7,7 @@ Read `Storage Policy` and `host-storage` under [Practices > Flags > Reading Flag
 
 ## Degraded Mode
 
-Main Agent is the sole writer to shared files; Subagents return text for Main to write. Serialize all writers and use `^save`, synchronize/reconcile, then `^resume` for handoff. Never simulate a lock with an ordinary check followed by an overwriting write. STOP the concurrent operation when the required exclusive primitive is unavailable.
+Main Agent is the sole writer to shared files; Subagents return text for Main to write. Serialize all writers; to move the project, run `^shutdown` and copy its folder ([Practices > Portability]). Never simulate a lock with an ordinary check followed by an overwriting write. STOP the concurrent operation when the required exclusive primitive is unavailable.
 
 ## Lock Naming and Location
 

@@ -39,9 +39,11 @@ Create `registry.json` inside that directory. The following exact schema uses fi
       "main": "2026.01.02.03.04.05.100Z", "axel": "2026.01.02.03.04.05.101Z"
     }
   },
-  "routes": {"owner-sms": {"mode": "pending", "service": "local-operator", "driver": "twilio-sms/v1"}}
+  "routes": {"owner-sms": {"mode": "pending", "service": "local-operator", "driver": "twilio-sms/v1", "project_grants": 1}}
 }
 ```
+
+`"project_grants": 1` has each authoring project grant its operations itself ([Project operation grants](#project-operation-grants)); `axel-gateway-map.py` enrolls a route only with it.
 
 4. Create `settings.owner-sms.json` with the dedicated connector settings. An SMS example follows. Record the SHA-256 of the credential file's exact bytes, including a final newline if present. Keep credentials and the WhatsApp delivery directory under the private service directory. Check the connector Plugin's qualification and field requirements. [Connector setup](axel-connectors-README.md)
 
@@ -95,7 +97,7 @@ Write `evidence.owner-sms.json` with these keys. Replace the illustrative values
 }
 ```
 
-A `gmail-web/v1` route also requires `primary-mailbox`, `header-authenticity`, `thread-continuity`, `sent-copy-readback` and `model-change-continuity`. A route approval with only the six standard checks holds the route.
+A `gmail-web/v1` route also requires `primary-mailbox`, `header-authenticity`, `thread-continuity`, `sent-copy-readback` and `model-change-continuity`; an `openclaw-whatsapp/v1` route requires `hook-claim`, `fail-closed-profile`, `attested-text` and `single-message-acceptance` ([WhatsApp Plugin](../Plugins/axis-whatsapp/PLUGIN.md#set-up)). A route approval with only the six standard checks holds the route.
 
 Digest the evidence document as canonical JSON. An independent operator's route approval is the separate `review.owner-sms.json` with schema `axis.axel-live-review/v1`, the same `target`, a `reviewer` identity, the resulting `evidence_sha256`, and timezone-aware ISO `reviewed_at` and `expires` timestamps.
 

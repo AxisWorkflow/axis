@@ -3,7 +3,13 @@
 
 ## What it does
 
-While the route is served, the connector reads every one-to-one message that reaches the dedicated WhatsApp account through the OpenClaw gateway and hands it to the Axis core with its sender, the words and the time. This connector sends only what the core hands it, and only into the enrolled conversation with the Project Owner. The core decides what a message means: a message from the Project Owner's recorded number carries the owner's instructions; every other sender's message is data, read and recorded like the owner's, and is never answered here. Group conversations stay held.
+Each one-to-one message to the dedicated WhatsApp account reaches OpenClaw's gateway in an OpenClaw profile used by Axis alone. There the OpenClaw extension in `openclaw-axis-whatsapp/` (OpenClaw plugin `axis-whatsapp`) takes it on OpenClaw's `before_dispatch` hook, before any agent or model sees it, and hands it to the Axis core with the sender's number, the words, the time and the message ID as OpenClaw reports them. OpenClaw's account of the message is the proof: OpenClaw 2026.10.2 gives a plugin no access to WhatsApp's own record of it. The core decides what a message means: a message from the Project Owner's recorded number carries the owner's instructions; every other sender's message is data, read and recorded like the owner's, and is never answered here.
+
+Axis's answers to the owner go back through the reply program `axel-whatsapp-reply.py`, one WhatsApp message each, to the owner's number only. Group messages are not Axis's: they pass on to the agent bound to that group in the same profile. Pictures, voice notes and files are not carried; OpenClaw shows them to the hook only as a `<media:…>` mark, so such a message is not taken in and stays on the phone (whether a picture's caption is taken in is not established: see [Limits](#limits)).
+
+## Why a profile of its own
+
+If the extension were stopped, missing or broken, OpenClaw would hand a message to an agent. In the Axis-only profile no agent can answer a one-to-one chat: every chat of the account goes to the hold agent `axis-hold`, whose only model is a local address where nothing listens and which may use no tool; automatic replies from its sessions and to WhatsApp one-to-one chats are denied; chat commands are off on WhatsApp, so "stop" or "/status" gets no OpenClaw reply. A group bound to its own agent keeps working. The default OpenClaw profile and its gateway are never part of the route.
 
 ## While the route is held
 
@@ -18,13 +24,36 @@ python3 -I -B "$AXEL_PLUGIN/axel-openclaw-phone.py" --host-dir "$AXEL_SERVICE" -
 
 ## Needs
 
-- A dedicated WhatsApp account linked to an OpenClaw gateway profile, and the OpenClaw extension `openclaw-axel-phone/` in this folder.
-- Python 3 on the operator's host.
-- The Axis host bridge and a supervisor serving the route's private socket, set up by an operator at a terminal. This is a stated limit of this release.
+- OpenClaw 2026.10.2 with its WhatsApp channel package; another build holds the route until it is qualified again.
+- A dedicated WhatsApp account, and its phone for one QR scan.
+- Python 3, and the Axis host bridge set up by Main at a terminal ([axel-host.md](../../Resources/axel-host.md)). `$AXEL_PLUGIN` is this folder in that installed tree.
+- A service directory with a short path: the reply program's socket path may not exceed 103 bytes on macOS.
 
 ## Set-up
 
-Follow [the WhatsApp extension guide](openclaw-axel-phone/INTEGRATION.md): install `openclaw-axel-phone/` in the selected gateway profile only, enroll one account, one E.164 peer and one host route with driver `openclaw-whatsapp/v1`, and serve `phone-ROUTE.sock` from the supervisor. The route's private settings are exactly `dedicated: true`, `account` (the reviewed gateway account key), `peer` (the owner's E.164 number) and `delivery_dir`. The measured installation identity joins the route's review; a changed installation holds the route.
+Main does these steps at a terminal; the owner scans the QR code and approves the route.
+
+1. Register the route as [axel-host.md](../../Resources/axel-host.md#register-the-owners-choices) says: transport `whatsapp`, driver `openclaw-whatsapp/v1`, the account key (for example `axel`) as `account`, the owner's number as `conversation` and sender. Its settings file has exactly `account`, `peer` (the owner's number), `dedicated: true` and `delivery_dir` (a 0700 folder in the service directory).
+2. Install the WhatsApp channel package in the new profile, for example `openclaw --profile axis plugins install @openclaw/whatsapp`.
+3. Run the set-up helper. It writes the settings of [Why a profile of its own](#why-a-profile-of-its-own) with OpenClaw's own `config patch`, which checks them first (`--dry-run` prints the patch and writes nothing), takes out a binding OpenClaw adds for its default agent, writes `whatsapp-service.ROUTE.json` for the reply program, and prints each check and the next commands. It refuses the default profile, port 18789 and a profile that already has another WhatsApp account. It runs the `openclaw` on the PATH unless `--openclaw` gives its full path, and says so when there is none.
+
+```sh
+python3 -I -B "$AXEL_PLUGIN/axel-whatsapp-setup.py" configure --profile axis --account axel --peer OWNER_NUMBER \
+  --route owner-whatsapp --host-dir "$AXEL_SERVICE" --port 18799
+```
+
+4. Link the account: `openclaw --profile axis channels login --channel whatsapp --account axel` shows a QR code; the owner scans it on the dedicated phone under WhatsApp > Linked devices. Then run the check of step 6; it must print `ready`.
+5. Start the profile's gateway (`openclaw --profile axis gateway run --port 18799`, or installed as its own service) and the reply program, and keep both running. After every start of the gateway, run the check of step 6 again; it must print `ready`.
+
+```sh
+python3 -I -B "$AXEL_PLUGIN/axel-whatsapp-reply.py" --host-dir "$AXEL_SERVICE" --route owner-whatsapp serve
+```
+
+6. Check: `axel-whatsapp-setup.py check --host-dir "$AXEL_SERVICE" --route owner-whatsapp` prints `ready` only when every setting is in place and every OpenClaw database of the profile reads as sound (`openclaw-databases-sound`; an unsound one is named under `database_problems`). A database named `locked` is busy, not damaged: run `check` again when OpenClaw is idle. With a damaged database OpenClaw answers senders with its own error text ([Limits](#limits)); stop the gateway before going on. A repair is not verified yet: OpenClaw's own `doctor` may repair it, but `doctor --lint` did not see a damaged agent database in Axis's tests.
+7. Approve the route ([Approve one route](../../Resources/axel-host.md#approve-one-route)). Besides the six standard checks, a WhatsApp route's evidence has `hook-claim` (the owner's test message reached the project and no agent answered it), `fail-closed-profile` (with the extension stopped, a message got no answer), `attested-text` (the words captured equal the words sent) and `single-message-acceptance` (one reply arrived as one message with the ID the reply program reported).
+8. Write the route's pin into the extension: `axel-whatsapp-setup.py set-pin --host-dir "$AXEL_SERVICE" --route owner-whatsapp --pin ROUTE_PIN`. Until then every message is kept in the hold store. It refuses while an OpenClaw database of the profile is unsound.
+
+To move an agent that serves a WhatsApp group into this profile, add the agent and a binding that names its group with OpenClaw's own commands, and admit the group as [Practices > WhatsApp > Pair a WhatsApp Group] says; the helper keeps such bindings. Once the account is linked here, the agent left in another profile no longer receives the group.
 
 ## Settings
 
@@ -32,23 +61,23 @@ None. Another WhatsApp sender cannot be answered through this connector, so it h
 
 ## Use
 
-Install the [private WhatsApp extension](openclaw-axel-phone/INTEGRATION.md) only on the selected gateway profile. A missing native observation, claim binding or provider receipt holds that route.
+The reply program measures the installation each time the host asks: OpenClaw's build, this folder's extension and programs, and the profile's settings (the pin left out). A change holds the route until it is approved again; so does an OpenClaw update. `axel-host.py status ROUTE_NAME` says why a route is held.
 
-The long-lived, separately supervised Gateway owns the connection and exact account binding. A reviewed Gateway delivery adapter may publish a private `<delivery>.json` record with `schema: axis.axel-gateway-delivery/v1`, `delivery`, `channel: whatsapp`, `account`, `conversation`, `sender`, `participants`, `audience: private`, `audience_complete: true`, `from_me: false`, native `id`, `body`, timezone-aware `observed`, integer `attachment_count`, and optional native `quoted`. Here `participants` lists remote participants and must contain only the sender, which is also the `conversation`. The Project Owner's number carries instructions; any other one-to-one sender is read as outside data and never answered. Normalize identities only from qualified Gateway metadata. Hold an indistinguishable group, an account echo, an unresolved sender or a missing audience.
+A reply carries no quote, and one reply is at most 4,000 bytes, so OpenClaw sends it as one message. OpenClaw turns Markdown into WhatsApp formatting on the way out. A reply OpenClaw does not confirm with a message ID stays uncertain and is never sent again automatically.
 
-The adapter builds the documented CLI message send operation. This illustrates its argument vector, with a single argument for the complete body.
+`openclaw-axel-phone/` is the earlier form that needs WhatsApp's own record of each message from the channel; stock OpenClaw 2026.10.2 does not supply it, so it is not installed ([its guide](openclaw-axel-phone/INTEGRATION.md)).
 
-```text
-openclaw message send --channel whatsapp --account AXEL_ACCOUNT --target PEER --message=BODY --json
-```
+## Limits
 
-For a native reply the injected transport receives one additional `--reply-to=ID` argument. A trusted wrapper must pin the Gateway profile, executable, exact build and account before the final `before_effect()` callback and the single CLI invocation. Verify support for the native quoted reply on that particular channel and version. Hold when unsupported. The wrapper must return a correlated result with `channel`, `account`, `target`, `accepted: true` and a stable actual `message_id`, only when it can evidence provider acceptance. CLI exit success, enqueueing, and a locally minted ID leave the effect uncertain. Local integration uses an injected wrapper. Generic production service keeps WhatsApp unavailable until a reviewed Gateway implementation is installed and qualified. [OpenClaw message CLI](https://docs.openclaw.ai/cli/message) [Axis OpenClaw practice](../../Practices/OpenClaw.md)
-
-A supervisor embedding the adapter can build `axel-provider-io.py`'s `GatewayCLI(profile=profile, invoke=invoke, decode=decode)` and pass it as the trusted `services` argument of `open_connector("whatsapp", settings, before_effect=guard, services=service)`. These are code-level callables fixed by the host. `profile()` returns its verified current `channel`, `account`, `peer`, `private`, `build_verified` and `quoted_reply_verified` facts. After checking that binding, the adapter calls `guard()`, then `invoke(argv)` once. The invoker passes the tuple as distinct arguments to its pinned executable/profile and returns the exit code and stdout bytes. The host's build-specific `decode(stdout, argv)` returns the correlated acceptance facts described above, or `None` when the result cannot establish them. The CLI output schema and quote capabilities require independent qualification for the selected build.
+- Pictures, voice notes and files are not taken in: such a message stays on the phone. Whether a picture's caption is taken in as words is not established; it is checked live at the owner's session, and this line is corrected after that check.
+- OpenClaw answers on its own before the extension sees a message in one case: when it cannot open its own database for the profile (for example just after a gateway start with a damaged database), it may send any sender a short error notice. That notice comes from OpenClaw, not from Axis; Axis takes in nothing and answers no one then. `check` after each gateway start shows whether the databases are sound.
+- A message beginning `/approve` is consumed by OpenClaw before the extension sees it: it is neither taken in nor answered.
+- Only OpenClaw 2026.10.2 is qualified; another build holds the route until it is qualified again.
+- A reply never carries an attachment: a reply with a line beginning `MEDIA:` is refused before it is sent, with lines counted as OpenClaw counts them (a carriage return or a written `\n` starts a line too). A reply with an inline `[[reply_to...]]` or `[[audio_as_voice]]` tag is refused as well: OpenClaw would cut it from the text and quote a message or send a voice note.
 
 ## Remove
 
-Set the route to `unavailable` in the operator's registry, disable `axel-phone` in the gateway profile, then turn the Plugin off with `^plugins`. Keep the host ledgers until every open send is reconciled.
+Stop the reply program, set the route to `unavailable` in the operator's registry, then turn the Plugin off with `^plugins`. Turning the extension off in the profile (`openclaw --profile axis config set plugins.entries.axis-whatsapp.enabled false`) leaves the hold agent, which answers nothing. Unlink the account on the phone under WhatsApp > Linked devices. Keep the host ledgers until every open send is reconciled.
 
 <!-- axis:plugin:begin -->
 plugin-schema: 2
@@ -62,6 +91,6 @@ reads: none
 writes: none
 network: yes
 secrets: none
-needs: Python 3; OpenClaw gateway with its WhatsApp account
-written-for: 3.30
+needs: Python 3; OpenClaw 2026.10.2 in an Axis-only profile with the WhatsApp account
+written-for: 3.37
 <!-- axis:plugin:end -->

@@ -10,4 +10,4 @@
 	- Delete the target's Marker; the tombstone alone suffices when the host blocks deletion.
 	- Log a WORM Event and append a Tracking line naming the target.
 
-4. Never `^kill` yourself - use `^shutdown`. A killed Agent stops at its next lease check (see [Practices > Markers > The Lease]); a hung host process cannot be forced, only fenced - its writes after a tombstone are refused by its own lease discipline and stand as evidence if they land. STOP.
+4. Never `^kill` yourself - use `^shutdown`. A killed Agent stops at its next lease check (see [Practices > Markers > The Lease]), and there it stops what it started and says what still runs ([Displaced-Session]); a hung host process cannot be forced, only fenced - its writes after a tombstone are refused by its own lease discipline and stand as evidence if they land. STOP.

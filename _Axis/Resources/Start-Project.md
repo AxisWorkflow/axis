@@ -105,15 +105,15 @@ Ask User if they want to work with you to draft a Plan to govern the Project.
 
 ## Step 9: Version Control and Portable Git (optional)
 
-Version control gives the project an undo history; a private remote can also carry saved checkpoints between computers (see [Practices > GIT]).
+Version control gives the project an undo history; a private remote can also hold a one-way copy of it (see [Practices > GIT]).
 
 - Read `host-shell` under [Practices > Flags > Reading Flags]. Unless it is valid `yes`, skip this step quietly.
 - Quietly check whether the project is already under version control: run `git rev-parse --show-toplevel` from the project root.
 	- If it returns the project root, a repository already exists - skip this step.
 	- If it returns a PARENT folder and the current Project passes [Practices > Subprojects > Recognition Contract], STOP at [Practices > GIT > Decision Point and Record]: explain the three supported arrangements and ask User to choose parent-tracked, independent ignored repository, or intentional submodule. Apply, verify, and record the selected arrangement before continuing.
 	- If it returns a PARENT folder but the current Project is not a recognized Subproject, warn User that this placement is outside the Axis Subproject contract and ask whether to leave it managed by the parent repository or manage it as a nested Subproject before creating its own repository.
-	- If it returns nothing, ask User: "Axis can set up version control for this project, starting with a private local undo history. After that you can choose whether to connect a private remote for computer-to-computer handoff. Set it up?"
-- If Yes: run the setup portion of `^git`: initialize the repository, make the first commit, then offer the optional private remote. If User connects one, explain that `^save` sends and `^resume` receives linear checkpoints automatically; only one computer may write at a time.
+	- If it returns nothing, ask User: "Axis can set up version control for this project, starting with a private local undo history. After that you can choose whether to connect a private remote that keeps a copy of it. Set it up?"
+- If Yes: run the setup portion of `^git`: initialize the repository, make the first commit, then offer the optional private remote. If User connects one, explain that `^save`, `^shutdown` and Auto Send push the history there one way; Axis never takes work in from it.
 - If No: note that User can type `^git` at any time, and continue.
 
 ## Step 10: Wrap Up

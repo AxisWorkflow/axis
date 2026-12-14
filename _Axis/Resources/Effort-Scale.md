@@ -15,6 +15,7 @@ Main, Auxiliary and Assistant (every role that writes) run only at the floor or 
 - A value in the table below reads as its Axis level. A value it does not list, and every bare number, reads as `unknown`: no host's numeric form (a thinking budget in tokens, or the numeric reasoning value Claude Code shows a model) can be placed on this scale from what the host publishes.
 - When no effort is reported, a model name that ends in a listed level in brackets, such as `Gemini 4 Neon (High)` in Antigravity, states that level.
 - When the host itself gives commands the session's effort (Claude Code sets `CLAUDE_EFFORT` for the commands it runs), that value stands in for an unknown report, and a value below the floor refuses the start even when the agent reported more. Codex's configuration files can also refuse a start; they never stand in for a report, because a session can change its effort without them.
+- On Codex an unknown effort is settled by Codex's own session records for the thread, read only with the User's permission; without it, or when they do not show the effort, it reads as low. The User may state the effort instead, as the report ([Rules > Capabilities]).
 - `unknown` keeps its handling: Main may start in a vacant project, showing `Effort: unknown - not reported by host`, and may take over an idle Main only on the owner's yes to a question that names the unknown effort.
 - If this file is missing or cannot be read, the levels of the scale and the aliases `off`, `fast`, `standard` and `default` keep their places and everything else is `unknown`.
 

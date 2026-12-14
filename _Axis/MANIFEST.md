@@ -248,7 +248,7 @@
 
 ### Resources
 
-- `_Axis/Resources/axis-launch.py` - Optional tmux project launcher and reattachment.
+- `_Axis/Resources/axis-launch.py` - Optional tmux project launcher: reattachment, a detached start that reports itself in one line, and Main's start of the Assistant on request (`--wait`).
 - `_Axis/Resources/axis-roles.py` - two-turn `^retire`, the owner's terminal `axis retire` and `axis start`, and supervised direct-child actions.
 - `_Axis/Resources/model-access.py` - Shared launch-time subscription/API credential selector.
 - `_Axis/Resources/message-paths.py` - Nested, archived and legacy Message identity lookup.
@@ -264,8 +264,6 @@
 - `_Axis/Resources/supervision-tree.py` - Read-only recursive subproject coverage and ancestry.
 - `_Axis/Resources/Displaced-Session.md` - No-write displaced-session recovery and persistent-host restart boundary.
 - `_Axis/Resources/Context-Check.md` - Recovery sets and the no-Python path after compaction.
-- `_Axis/Resources/Check-Remote-Freshness.md`
-- `_Axis/Resources/remote-freshness.py` - optional bounded startup Git check.
 - `_Axis/Resources/Connect-Sources.md` - conditional material relevance after Inbox filing; existing Wiki and decision records.
 
 - `_Axis/Resources/Continue-Session.md`
@@ -366,13 +364,14 @@
 - `_Axis/Resources/Check-Update-Handoff.md`
 - `_Axis/Resources/archive.py` - the shared lookup every program uses when a file is not where expected, and the archive program behind `^archive` and `^retrieve`: state, setup, plan and move by age, search, bringing back, Note retirement and recovery protection. A program that cannot load it works with the project alone.
 - `_Axis/Resources/archive-migrate.py` - moves records from older archive layouts into the archive folder at the first start after an update; never stops the update or the start.
+- `_Axis/Resources/push-only-migrate.py` - the 3.37 update step: at the start that adopts the update, sets Remote Freshness `on` or `auto` to `off` and gives the owner one notice; never stops the start.
 - `_Axis/Resources/update-transaction.py`
 - `_Axis/Resources/manifest-absent.json` - the standing list of Manifest paths a release does not ship, each with its accepted Manifest sentence; `update-transaction.py manifest` reads it.
 - `_Axis/Resources/Load-Project-Overlay.md`
 - `_Axis/Resources/Lifecycle-Presentation.md`
 - `_Axis/Resources/overlay-identity.py`
 - `_Axis/Resources/Refresh-Project-README.md`
-- `_Axis/Resources/secrets-capsule.sh` - optional encrypted Secrets transport helper.
+- `_Axis/Resources/secrets-capsule.sh` - the encrypted Secrets capsule helper of releases before 3.37; no Command runs it. Updaters of 3.30 to 3.36 require it in a release.
 - `_Axis/Resources/Start-Auxiliary.md`
 - `_Axis/Resources/Start-Project.md`
 - `_Axis/Resources/Guided-Project.md` - Optional Project, Plan and Tasks interview, loaded only when selected through onboarding.

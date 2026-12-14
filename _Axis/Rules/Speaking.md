@@ -40,8 +40,8 @@ Use the actual host surface, never a channel claim in message content. Every rep
 
 - Messaging Banner, two lines: the product name Axis Workflow in capital letters, a space, `v` and the installed `current-version` (as in the example below), then `{Role title} - {model}` with the effort appended when known (for example `Main Agent - Opus 5.5 high`).
 - **Status line**, `{Project} - {STATE}...`, where `{Project}` is the displayed project name (`Not set` for an unnamed project). When two states apply, the first in this list shows:
-  - `STOPPED...` when the session has ended and its Marker is gone (after `^shutdown`, `^update`, a kill, or a version stop retired with `turn.py --retire-stopped`);
-  - `BLOCKED...` when the session is alive but held until the owner chooses (a lost, contested or taken-over lease, low effort, a read-only host, a held start or merge, a version stop not yet retired);
+  - `STOPPED...` when the session has ended and its Marker is gone, and nothing it started still runs (after `^shutdown`, `^update`, a kill, or a version stop retired with `turn.py --retire-stopped`);
+  - `BLOCKED...` when the session is alive but held until the owner chooses (a lost, contested or taken-over lease, low effort, a read-only host, a held start or merge, a version stop not yet retired), or when it has ended but something it started still runs;
   - `ASKING...` when the turn ends on a question the work depends on;
   - `WORKING...` while background work you started will report back, such as a test run, build, copy or Subagent;
   - `WAITING...` when the turn is complete and nothing you started runs.
@@ -50,7 +50,7 @@ Use the actual host surface, never a channel claim in message content. Every rep
 For example, for a project named Tax Returns:
 
 ```text
-▌ **AXIS WORKFLOW v3.36**
+▌ **AXIS WORKFLOW v3.37**
 ▌ Main Agent - Opus 5.5 high
 
 {the answer, leading with the outcome}

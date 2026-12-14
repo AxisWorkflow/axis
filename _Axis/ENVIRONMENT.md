@@ -13,4 +13,4 @@ The `None declared` row is the exact empty-state placeholder; remove it when add
 
 This file is portable project state. Never put commands, install paths, hostnames, usernames, account or channel identifiers, scheduler job IDs, machine timestamps, secret filenames or values, credentials, current-health claims, or an environment-signature ID here. Current host facts belong in Capability Flags; credentials belong only under `_Axis/Secrets/` or an approved host secret store. A scheduler row describes portable intent and points to a non-secret Axis Note; the host job itself never travels.
 
-`^git` adds logical declarations for Git, remote authentication, and optional Secrets encryption when those features are enabled. It records only the portable requirement and restoration guidance; host login state and the private Secrets identity remain outside the project.
+`^git` adds logical declarations for Git and remote authentication when those features are enabled. It records only the portable requirement and restoration guidance; host login state remains outside the project.

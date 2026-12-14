@@ -65,10 +65,12 @@ Host interruption can arrive between checkpoints; agents must not assume continu
 
 Agents do not experience time passing, so [Settings > Tracking] defines which events should emit a line:
 
-- `off` - never write.
-- `commands` - session start, INTENT and DONE for each Command that changes something, each Subagent spawn, return and later bound as `STATUS [spawn] {seat Session ID} {label} bound {UTC identifier time}`, `STATUS [return] {seat Session ID} accepted | rejected | stopped | re-issued as {new Session ID}` and `STATUS [bound] {seat Session ID} until {UTC identifier time}` ([Practices > Monitoring]), and every ASK and REPLY. Read-only Commands such as `^track`, `^tasks` without an update, `^help` or `^memos` listing need no lines.
+- `off` - never write, apart from the `STATUS [started]` and `[ended]` lines below.
+- `commands` - session start, INTENT and DONE for each Command that changes something, each Subagent spawn, return and later bound as `STATUS [spawn] {seat Session ID} {label} bound {UTC identifier time}`, `STATUS [return] {seat Session ID} accepted | rejected | stopped | re-issued as {new Session ID}` and `STATUS [bound] {seat Session ID} until {UTC identifier time}` ([Practices > Monitoring]), every ASK and REPLY, and one `STATUS [resume] ^resume ran` line for each `^resume`. Read-only Commands such as `^track`, `^tasks` without an update, `^help` or `^memos` listing need no lines.
 - `writes` - `commands`, plus INTENT and DONE for each unit of work that writes a shared file (core files, mutable indices, Wiki), with STATUS at milestones.
 - `verbose` - `writes`, plus step-level STATUS inside long protocols.
+
+Whatever the Setting, `off` included, a session records what it starts that keeps running after the turn, because every stop reads that record (`turn.py --stop-check`, `^shutdown` step 3); this is the one exception to `off`. Write `STATUS [started] {kind} {handle} {label}` when it starts (kind `helper`, `seat`, `process`, `monitor`, `schedule` or `task`; a process handle is `pid:{n}`, `port:{n}` or `pid:{n},port:{n}`; a helper or seat handle is its Session ID; a spawn line counts as one), and `STATUS [ended] {handle} stopped | closed | kept {how it runs and how to stop it}` when it stops. A port still listening after `ended` keeps the stop check RUNNING; when the owner confirms that another program now holds it, write `STATUS [ended] {handle} kept (not this session's: {what holds it})`.
 
 ## Who Tracks
 

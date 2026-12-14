@@ -256,15 +256,21 @@ class Context:
         self.spawns={};self.returns={};self.spawn_tokens=[];self.extensions={}
         for session,data in self.tracking.items():
             for e in data['lines']:
-                if e['type']!='STATUS' or e['scope'] not in ('spawn','return','bound'):continue
-                words=e['text'].split()
+                if e['type']!='STATUS':continue
+                scope,text=e['scope'],e['text']
+                # A line written after a work scope (`STATUS [{scope}] [return] ...`, as the Tracking helper writes it
+                # when given one) counts as well, as turn.py's stop check reads `[started]` lines.
+                lead=re.match(r'\[(spawn|return|bound)\] (.*)$',text) if scope not in ('spawn','return','bound') else None
+                if lead:scope,text=lead.group(1),lead.group(2)
+                if scope not in ('spawn','return','bound'):continue
+                words=text.split()
                 if not words:continue
-                if e['scope']=='bound':
+                if scope=='bound':
                     # A later line of the same writer replaces an earlier one; delegate() takes only the seat's spawner's.
                     m=EXTENDED.match(' '.join(words))
                     if m and epoch(m.group(2)) is not None:self.extensions.setdefault(m.group(1),{})[session]=(epoch(m.group(2)),m.group(2))
                     continue
-                if e['scope']=='spawn':
+                if scope=='spawn':
                     self.spawn_tokens.append((session,words[0]))
                     if not re.fullmatch(ID,words[0]) or words[0] in self.spawns:continue
                     label=words[1] if len(words)>1 and words[1]!='bound' else None

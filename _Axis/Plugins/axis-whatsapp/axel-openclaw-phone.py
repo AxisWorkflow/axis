@@ -39,13 +39,13 @@ class Supervisor:
     def __init__(self, directory, alias):
         self.path = directory / ("phone-" + alias + ".sock")
 
-    def request(self, action, payload=None):
+    def request(self, action, payload=None, timeout=5):
         try:
             info = self.path.lstat()
             need(stat.S_ISSOCK(info.st_mode) and info.st_uid == os.getuid()
                  and not info.st_mode & 0o077, "qualified-openclaw-host-unavailable")
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as stream:
-                stream.settimeout(5)
+                stream.settimeout(timeout)
                 stream.connect(str(self.path))
                 current = self.path.lstat()
                 need((current.st_dev, current.st_ino) == (info.st_dev, info.st_ino), "phone-installation-changed")
@@ -64,17 +64,26 @@ class Supervisor:
         return self.request("inspect")
 
     def send_one(self, request):
-        return self.request("send-one", request)
+        # One CLI send through the gateway takes longer than an inspection; the reply program bounds it itself.
+        return self.request("send-one", request, timeout=SEND_TIMEOUT)
+
+
+SEND_TIMEOUT = 90  # seconds the host waits for the reply program's one send; it gives up on the CLI after 60
+QUALIFIED_BUILDS = ("2026.10.2",)  # OpenClaw builds this route was qualified on; another build holds the route
+HOOK_INGRESS = "openclaw-before-dispatch/v1"  # the axis-whatsapp extension: OpenClaw's account of each message
 
 
 def current_profile(inspect, account, peer):
-    """inspect() is supervisor code reading the current dedicated gateway enrollment."""
+    """inspect() is supervisor code reading the current dedicated gateway enrollment. Two ingress forms: the
+    native claim (`axel-phone`, needs WhatsApp's raw record) and the hook route (`axis-whatsapp`, OpenClaw's account
+    of each message in an Axis-only profile whose fallback cannot answer)."""
     profile = inspect()
-    need(type(profile) is dict and profile.get("build") == "2026.10.2" and
+    need(type(profile) is dict and profile.get("build") in QUALIFIED_BUILDS and
          profile.get("channel") == "whatsapp" and profile.get("account") == account and
-         profile.get("peer") == peer and profile.get("claim_owner") == "axel-phone" and
-         profile.get("dedicated") is True and profile.get("private") is True and
-         profile.get("native_ingress_verified") is True and
+         profile.get("peer") == peer and profile.get("dedicated") is True and profile.get("private") is True and
+         ((profile.get("claim_owner") == "axel-phone" and profile.get("native_ingress_verified") is True) or
+          (profile.get("claim_owner") == "axis-whatsapp" and profile.get("ingress") == HOOK_INGRESS
+           and profile.get("fail_closed") is True)) and
          base.matches(base.HEX, profile.get("installation_sha256")), "qualified-phone-profile-required")
     return profile
 
@@ -168,6 +177,8 @@ class PhoneConnector(whatsapp.WhatsApp):
 
     def send(self, intent, packet):
         body = self.destination(intent, packet)
+        # A second layer behind the host: the return path never follows an outside recipient (CHKWA FX3).
+        need("outside" not in packet, "outside-whatsapp-reply-unavailable")
         need(packet.get("pin") == self.source_pin and packet.get("route") == self.alias, "phone-return-enrollment")
         quote = None
         native = packet.get("native_reply")
@@ -231,6 +242,30 @@ def claim(host, alias, pin, request):
     saved, _ = store.read(locator)
     need(all(saved["native"][k] == v for k, v in request.items()), "phone-claim-conflict")
     return host.ingest(alias, wire={"delivery": locator}, expected_pin=pin)
+
+
+ATTESTED_FIELDS = {"account", "sender", "conversation", "id", "body", "observed", "quote", "attachment_count"}
+ATTESTED_KIND = "openclaw-before-dispatch"
+
+
+def attested(host, alias, facts):
+    """One message as the axis-whatsapp extension took it from OpenClaw's before_dispatch hook, as the observation
+    and claim the store keeps. OpenClaw's account is the proof: it admitted the message as inbound and one-to-one
+    before any agent saw it. Pictures, voice notes and files are not carried."""
+    transport, settings = host.route_settings(alias)
+    need(transport == "whatsapp", "phone-claim-scope")
+    need(type(facts) is dict and set(facts) == ATTESTED_FIELDS, "attested-phone-fields")
+    count = facts["attachment_count"]
+    need(facts["account"] == settings["account"] and facts["conversation"] == facts["sender"]
+         and type(count) is int and count >= 0, "attested-phone-scope")
+    need(count == 0, "phone-media-unsupported")
+    native = dict(channel="whatsapp", account=facts["account"], peer=settings["peer"], conversation=facts["sender"],
+                  sender=facts["sender"], admitted=True, from_me=False, audience="private",
+                  participants=[facts["sender"]], audience_complete=True, operation="new-text", attachment_count=0,
+                  id=facts["id"], update_id=facts["id"], update_kind=ATTESTED_KIND, quote=facts["quote"],
+                  body=facts["body"], observed=facts["observed"])
+    delivery(native, settings)  # the same checks as every kept or served message
+    return native, dict({key: native[key] for key in CLAIM_FIELDS}, sender=native["sender"])
 
 
 HELD_LIMIT = 1000  # messages kept per route while it is held; past this a message stays only on the linked phone
@@ -400,6 +435,8 @@ def main(argv=None, *, host_factory=None):
         parser.add_argument("--" + key, required=True)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--publish-native", action="store_true")
+    mode.add_argument("--attested", action="store_true",
+                      help="one message as the axis-whatsapp extension took it from OpenClaw's hook: store and claim")
     mode.add_argument("--take-held", action="store_true", help="take in the messages kept while the route was held")
     mode.add_argument("--list-held", action="store_true", help="count the messages kept while the route was held")
     args = parser.parse_args(argv)
@@ -418,12 +455,15 @@ def main(argv=None, *, host_factory=None):
         except Exception as exc:
             print(json.dumps({"status": "held", "reason": reason_of(exc)}))
             return 75
+    native = None
     try:
-        limit = 900000 if args.publish_native else 8192
+        limit = 900000 if args.publish_native or args.attested else 8192
         raw = sys.stdin.buffer.read(limit + 1)
         need(0 < len(raw) <= limit, "phone-claim-size")
         request = json.loads(raw.decode("utf-8"), object_pairs_hook=base.io.unique_object)
         host = factory(Path(args.host_dir))
+        if args.attested:
+            native, request = attested(host, args.route, request)
     except Exception:
         return 75
     try:
@@ -432,6 +472,8 @@ def main(argv=None, *, host_factory=None):
         # The route is held (its Plugin off, not approved or changed, its review out of date, or its project
         # unavailable): keep the message privately instead of letting the gateway drop it.
         try:
+            if args.attested:
+                keep_held(host, args.route, args.pin, native=native)
             keep_held(host, args.route, args.pin, **({"native": request} if args.publish_native else {"request": request}))
             return 0 if args.publish_native else KEPT
         except Exception:
@@ -440,6 +482,8 @@ def main(argv=None, *, host_factory=None):
         if args.publish_native:
             publish_native(host, args.route, args.pin, request)
             return 0
+        if args.attested:
+            publish_native(host, args.route, args.pin, native)
         if HoldStore(host.directory, args.route).entries():
             # Messages kept during a hold go in first; this one waits behind them if they cannot.
             if take_held(host, args.route, args.pin)["stopped"]:

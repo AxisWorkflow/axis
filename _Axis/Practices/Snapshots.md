@@ -15,7 +15,6 @@ To save a **Snapshot:**
 - Capture what a later Agent needs to continue: conclusions, decisions, actions, interactions, artifacts, file changes, open questions, and verification results.
 - Record the current Follow-Up queue as a count plus the exact timestamp IDs of every open Follow-Up. Do not copy their asks into Snapshot prose; the IDs preserve the point-in-time state without creating a second version of mutable User-facing questions.
 - Record the current Reminder queue as a count plus the exact timestamp IDs of every open Reminder. Do not duplicate Reminder bodies.
-- A Snapshot created by `^save` contains exactly one `## Continuity` block in the shape defined by [Practices > Portability]. Other lifecycle Snapshots may include the latest known portability result but never claim a fresh assessment unless they ran the same checks.
 - For each material decision, record the conclusion, assumptions, evidence, alternatives considered, uncertainty, verification, and why the chosen option won. Summarize this decision record; never request or preserve hidden private reasoning.
 - Save Snapshot details to `_Axis/Snapshots/{yyyy.mm.dd.hh.mm.ss.xxxZ}.md`.
 - Summarize into < 200 words and append to bottom of `_Axis/SNAPSHOTS.md`.

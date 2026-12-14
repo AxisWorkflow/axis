@@ -2,9 +2,8 @@
 """Axis one-command boot: the mechanical Main startup in one call.
 
 Runs from the project root. It composes the installed helpers (update-transaction.py inspect,
-startup-state.py claim/initialize/commit and startup-survey.py survey), records the environment
-binding on a project's first session, and prints the Ready banner followed by the items the Agent
-still owes. It never answers for the Agent and never guesses: anything it cannot finish prints
+startup-state.py claim/initialize/commit and startup-survey.py survey) and prints the Ready banner
+followed by the items the Agent still owes. It never answers for the Agent and never guesses: anything it cannot finish prints
 STOP with the guide to follow (Boot-Manual.md, or Entry-Protocol.md for a pending update)."""
 import argparse,datetime,hashlib,json,os,re,shlex,subprocess,sys,tempfile,time
 from pathlib import Path
@@ -367,12 +366,38 @@ def adopt(sid, claim):
         body=(root/n).read_bytes();records[n]={'sha256':hashlib.sha256(body).hexdigest(),'bytes':len(body),'mode':(root/n).stat().st_mode&0o777}
     inp=root/'_Temp'/f'axis-adoption-{tx}.json'
     inp.write_text(json.dumps({'schema':1,'transaction':tx,'target_commit':plan['source']['commit'],'records':records}))
+    # 3.37 push-only step: the sign is set before consumption, so a start interrupted after it still tells the owner once.
+    try:
+        if push_only_due(plan['from_version']):push_only_sign(plan['from_version'])
+    except OSError:pass  # without the sign only an interrupted start loses the notice; the adoption goes on
     try:c=run(E/'engine.py','consume','--root',root,'--session',sid,'--transaction',tx,'--reconciliation',inp,watch=[E],operation='update consumption')
     finally:
         try:inp.unlink()
         except OSError:pass
     if c.get('state')!='consumed':interrupted('update consumption failed',transaction=tx,result=c)
     return {'from':plan['from_version'],'to':plan['to_version'],'transaction':tx,'unrelated_changes':c.get('unrelated_changes') or [],'harmonization':c.get('harmonization')}
+
+PUSH_ONLY_SIGN='_Axis/Flags/push-only-notice'
+def push_only_due(version):
+    # An update from a release before 3.37 (date-style versions count as earlier) owes the owner the push-only notice.
+    m=re.fullmatch(r'(\d+)\.(\d{2})',version or '')
+    return (int(m[1]),int(m[2]))<(3,37) if m else re.fullmatch(r'\d{2}\.\d{2}\.\d{2}(-\d+)?',version or '') is not None
+
+def push_only_sign(version=None):
+    # Line 1: the release the update came from. Set before consumption; cleared once the start that told the owner is complete.
+    p=root/PUSH_ONLY_SIGN
+    if version is None:
+        if os.path.lexists(p):os.unlink(p)
+        return None
+    if os.path.lexists(p) and (p.is_symlink() or not p.is_file()):os.unlink(p)
+    tmp=p.with_name('.push-only-notice.tmp');tmp.write_text(version+'\n');os.replace(tmp,p)
+
+def push_only_pending():
+    # The release named by an unfinished sign, or None; a link, a folder or an unreadable value is no sign.
+    p=root/PUSH_ONLY_SIGN
+    try:v=(p.read_text(errors='replace').splitlines() or [''])[0].strip() if p.is_file() and not p.is_symlink() else ''
+    except OSError:v=''
+    return v if push_only_due(v) else None
 
 def update_state():
     # File-only read of _Axis/Updates/: this boot never executes an update helper that an unconsumed
@@ -392,26 +417,6 @@ def update_state():
         state='ready' if {'ready.json','released.json'}<=names else 'pending'
         if state=='pending':return state
     return state
-
-def secrets_guidance():
-    # Encrypted Secrets: say exactly what to run when this computer cannot open them. Reads only the public
-    # .recipient and whether files exist; never a Secret, the key, or the password (GIT.md > Password Unlock).
-    import shlex,shutil
-    sec=root/'_Axis/Secrets';rec=sec/'.recipient'
-    if not ((sec/'.capsule.age').is_file() and rec.is_file()):return None
-    kid=re.search(r'^key-id: ([0-9a-f]{40}(?:[0-9a-f]{24})?)$',rec.read_text(),re.M)
-    if not kid:return None
-    keys=Path(os.environ.get('AXIS_SECRETS_KEY_DIR') or os.path.expanduser('~/.axis/keys'))
-    if (keys/f'{kid.group(1)}.agekey').is_file():
-        if not (sec/'.binding').exists():later.append('receive the encrypted Secrets: _Axis/Practices/GIT.md > Receive automatically')
-        return None
-    go='cd '+shlex.quote(str(root))
-    if not (shutil.which('age') and shutil.which('age-keygen')):
-        inst='brew install age' if sys.platform=='darwin' else 'sudo apt install age'
-        return f'This project keeps encrypted Secrets, but the age tool is not installed on this computer. In a terminal, run: {inst}  (other systems: https://github.com/FiloSottile/age#installation). Then start a new conversation here.'
-    if (sec/'.identity.age').is_file():
-        return f'This project\'s Secrets are locked on this computer. Open a terminal window (not this chat) and run: {go} && bash _Axis/Resources/secrets-capsule.sh unlock  -- then type your Secrets password at the prompt. Tell me when it says "unlocked" and I will finish receiving the Secrets.'
-    return f'This project\'s Secrets cannot be opened on this computer: its key is not here and no password copy exists. On a computer that already opens them, run in a terminal: cd <that project folder> && bash _Axis/Resources/secrets-capsule.sh password-set  -- choose a password, save and push, then on this computer run: {go} && bash _Axis/Resources/secrets-capsule.sh unlock'
 
 def network_folder():
     # A LAN share (SMB/CIFS/NFS/AFP) is one copy with several writers: folder locks work there, with brief busy
@@ -437,21 +442,70 @@ def replace_shared(src, dst):
             if e.errno not in (_errno.EBUSY,_errno.EACCES) or _time.monotonic()>deadline:raise
             _time.sleep(0.05)
 
-def sync_directives():
+def sync_directives(origin=None):
     # Default Directives (2.04, User decision 2026-10-04): append each Directive shipped in the managed
     # Resources/Default-Directives.md that the project's DIRECTIVES.md lacks, unless the project opts out with
-    # <!-- axis:omit-directive: {name} -->. Existing Directives are never edited, reordered or removed.
-    src=R/'Default-Directives.md';dst=root/'_Instructions/DIRECTIVES.md'
+    # <!-- axis:omit-directive: {name} --> or the ledger shows it was offered before (3.37). Existing Directives are never
+    # edited, reordered or removed.
+    # The ledger of default Directives offered to this project (3.37, Main's answer to TWKA 2): the per-project Flag
+    # _Axis/Flags/default-directives, Line 1 the UTC time of its last change, then one Directive name per line. A default
+    # it names and DIRECTIVES.md lacks was deleted by the project, so it stays out. Without a readable ledger (the first
+    # 3.37 start) it is seeded with the defaults earlier releases shipped (Main's decisions on B2 4 and CHKADM 2): those
+    # reached the project at earlier starts, so one it lacks was deleted. ORIGIN, the release an adopted update came from,
+    # limits the seed to the defaults shipped up to that release, so a project that skipped releases still receives the
+    # later ones; without it every earlier default counts. Kept inside this function: tests run it alone, cut from this file.
+    import datetime as _dt
+    # Every default Directive a release before 3.37 shipped, in the order Default-Directives.md lists them, with the first
+    # release that shipped it (the installed Default-Directives.md in this project's Git history, 2.04 to 3.36).
+    EARLIER={'Fault Tolerance':'3.07','Explain Download Permissions':'3.00','Maintain Valid Links':'3.00','Ask Questions':'2.04',
+             'Verify Completion':'2.04','Accept the Decision Promised':'3.13','Lazy-Load Context':'2.04','Record a Reminder':'2.04',
+             'Organize Project Folders':'2.04','Save a Snapshot on Wind-Down':'2.04','Resolve a Follow-Up':'2.04',
+             'Sync Mindset':'2.04','Act at the Permissions Level':'2.04','Suggest a Context Method':'2.04','Write a Memo':'2.08',
+             'Testing Calibration':'3.20'}
+    def release(v):
+        m=re.fullmatch(r'(\d+)\.(\d{2})',v or '')
+        if m:return (int(m[1]),int(m[2]))
+        return (0,0) if re.fullmatch(r'\d{2}\.\d{2}\.\d{2}(-\d+)?',v or '') else None  # date-style releases came first
+    since=release(origin)
+    seed=[n for n,first in EARLIER.items() if since is None or release(first)<=since]
+    src=R/'Default-Directives.md';dst=root/'_Instructions/DIRECTIVES.md';ledger=root/'_Axis/Flags/default-directives'
     if not src.is_file() or not dst.is_file() or src.is_symlink() or dst.is_symlink():return []
     def sections(text):
         parts=re.split(r'(?m)^(?=## )',text);return [(x.splitlines()[0][3:].strip(),x.rstrip('\n')+'\n') for x in parts if x.startswith('## ')]
-    have=dst.read_text()
-    known={n.casefold() for n,_ in sections(have)}|{m.strip().casefold() for m in re.findall(r'<!-- axis:omit-directive: (.+?) -->',have)}
-    add=[(n,b) for n,b in sections(src.read_text()) if n.casefold() not in known]
-    if not add:return []
-    new=have.rstrip('\n')+'\n'+''.join('\n'+b for _,b in add)
-    tmp=dst.with_name('.DIRECTIVES.md.axis-sync');tmp.write_text(new);replace_shared(tmp,dst)
-    if dst.read_text()!=new:raise OSError('directive sync readback')
+    def offered_directives():
+        """The ledger's names as {casefolded name: name}; None when it is absent or cannot be read safely."""
+        try:
+            if ledger.is_symlink() or not ledger.is_file() or ledger.stat().st_size>65536:return None
+            lines=ledger.read_text(encoding='utf-8').splitlines()
+        except (OSError,UnicodeError):return None
+        if not lines or not re.fullmatch(r'\d{4}(?:\.\d{2}){5}\.\d{3}Z',lines[0].strip()):return None
+        return {n.strip().casefold():n.strip() for n in lines[1:] if n.strip()}
+    def record_offered(offered,names,seeded=False):
+        """Add NAMES to the ledger when they are not all in it yet, or write it whole when it was SEEDED; never fails the
+        start (a ledger not written is seeded again at the next start)."""
+        known=dict(offered or {})
+        fresh=[n for n in names if n.casefold() not in known]
+        if offered is not None and not seeded and not fresh:return
+        for n in fresh:known[n.casefold()]=n
+        try:
+            if ledger.is_symlink() or (ledger.exists() and not ledger.is_file()) or not ledger.parent.is_dir() or ledger.parent.is_symlink():return
+            n=_dt.datetime.now(_dt.timezone.utc);now=n.strftime('%Y.%m.%d.%H.%M.%S.')+'%03dZ'%(n.microsecond//1000)
+            tmp=ledger.with_name('.default-directives.axis-ledger');tmp.write_text(now+'\n'+''.join(x+'\n' for x in known.values()),encoding='utf-8')
+            replace_shared(tmp,ledger)
+        except OSError:pass
+    have=dst.read_text();shipped=sections(src.read_text());offered=offered_directives()
+    omitted={m.strip().casefold() for m in re.findall(r'<!-- axis:omit-directive: (.+?) -->',have)}
+    seeded=offered is None
+    # An omitted default is not seeded: removing its omit line brings it back, as before 3.37.
+    if seeded:offered={n.casefold():n for n in seed if n.casefold() not in omitted}
+    present={n.casefold() for n,_ in sections(have)}
+    known=present|omitted|set(offered or {})
+    add=[(n,b) for n,b in shipped if n.casefold() not in known]
+    if add:
+        new=have.rstrip('\n')+'\n'+''.join('\n'+b for _,b in add)
+        tmp=dst.with_name('.DIRECTIVES.md.axis-sync');tmp.write_text(new);replace_shared(tmp,dst)
+        if dst.read_text()!=new:raise OSError('directive sync readback')
+    record_offered(offered,[n for n,_ in shipped if n.casefold() in present]+[n for n,_ in add],seeded)
     return [n for n,_ in add]
 
 # Earlier shipped texts of default Directives (3.35): SHA-256 of each earlier section as sections() cuts it, by lower-case
@@ -1463,17 +1517,92 @@ if gate.effort_class(o.effort) != 'below':
     elif (observed and observed.get('host') == 'claude-code' and gate.effort_class(o.effort) == 'unknown'
           and gate.effort_class(level) == 'eligible'):
         o.effort = floor_effort = level
+# Codex records an effort changed inside a running thread only in its own session records, read only with the User's
+# permission (host-effort.py consent). It decides only an effort still unknown: a stated one (--effort) or a refusal
+# from the configuration comes first. Without permission, or when the records do not tell, Axis assumes low.
+consent = None
+if gate.effort_class(floor_effort) == 'unknown' and scale is not None and hasattr(scale, 'consent'):
+    try:
+        consent = scale.consent(root, harness=o.harness)
+    except Exception:
+        consent = {'decision': 'unread', 'why': 'error'}
+    decision = (consent or {}).get('decision')
+    if decision == 'read':
+        level = scaled(consent['effort'])
+        if gate.effort_class(level) == 'below':
+            floor_effort, effort_source, effort_host = level, consent['source'], 'codex-records'
+        elif gate.effort_class(level) == 'eligible':
+            o.effort = floor_effort = level
+    elif decision in ('withheld', 'unread'):
+        floor_effort, effort_source, effort_host = 'low', decision, 'codex-assumed'
+elif gate.effort_class(floor_effort) == 'eligible' and scale is not None and hasattr(scale, 'consent'):
+    # A stated effort on Codex with the User's yes: the lower of it and the records decides, as at every turn (Main's
+    # decision on CHKADM D4-1). Without a yes, or when the records do not tell, the stated effort settles the start.
+    try:
+        stated_consent = scale.consent(root, harness=o.harness)
+    except Exception:
+        stated_consent = None
+    if (stated_consent or {}).get('decision') == 'read' and gate.effort_class(scaled(stated_consent['effort'])) == 'below':
+        floor_effort, effort_source, effort_host = scaled(stated_consent['effort']), stated_consent['source'], 'codex-records'
+
+
+def without_effort(argv):
+    """ARGV without its --effort options, for a start again with the effort the user states."""
+    kept, words = [], iter(argv)
+    for word in words:
+        option, equals, _ = word.partition('=')
+        if len(option) > 2 and option.startswith('--') and '--effort'.startswith(option):
+            if not equals:
+                next(words, None)
+            continue
+        kept.append(word)
+    return kept
+
+
+def codex_answers():
+    """The commands for each answer to the Codex question: the effort the user states, yes, no."""
+    stated = retry_command([], [*without_effort(sys.argv[1:]), '--effort', 'LEVEL'])
+    again = retry_command([], sys.argv[1:])
+    allow = 'python3 _Axis/Resources/host-effort.py permission yes && ' + again
+    deny = 'python3 _Axis/Resources/host-effort.py permission no && ' + again
+    return stated, allow, deny
 
 
 def refused(receipt):
     message = receipt['message']
     if effort_source and effort_host == 'claude-code':
         message += f' (Claude Code runs this session at {floor_effort} effort.)'
+    elif effort_host == 'codex-records':
+        message += f" (Codex's session records show this thread at {floor_effort} effort.)"
+    elif effort_host == 'codex-assumed' and effort_source == 'withheld':
+        message += (" (Axis assumes low effort: you have not allowed it to read Codex's session records for this"
+                    ' thread\'s effort on this computer. Tell me the effort this session runs at, or allow that read,'
+                    ' and say "start".)')
+    elif effort_host == 'codex-assumed':
+        message += (" (Axis assumes low effort: Codex's session records on this computer do not show this thread's"
+                    ' effort. Tell me the effort this session runs at and say "start".)')
     elif effort_source:
         message += f' (Codex is set to {floor_effort} effort in {effort_source}.)'
     print(json.dumps({'axis_boot': 'REFUSED', 'written': False}))
     print('REFUSED: ' + message)
+    if effort_host == 'codex-assumed':
+        stated, allow, _ = codex_answers()
+        print(f'When the user states the effort, run: {stated}, with LEVEL replaced by that level.'
+              + (f' When the user allows the read, run: {allow}' if effort_source == 'withheld' else ''))
     sys.exit(gate.REFUSED)
+
+
+def ask_codex_permission():
+    """Nothing written: ask once whether Axis may read Codex's session records for this thread's effort."""
+    stated, allow, deny = codex_answers()
+    print(json.dumps({'axis_boot': 'ASK', 'question': 'codex-session-effort', 'written': False}))
+    print("ASK: Tell the user: Codex does not tell Axis the effort this session runs at, and a change made inside the"
+          " session shows only in Codex's own session records on this computer. May Axis read this thread's effort"
+          ' from those records, now and at later starts of this project on this computer? Answer yes or no, or tell'
+          ' me the effort this session runs at. Without a yes or a stated effort, Axis assumes low effort and does not'
+          f' start as Main. On yes, run: {allow}. On no, run: {deny}. On a stated effort, run: {stated}, with LEVEL'
+          ' replaced by that level. Wait for the answer.')
+    sys.exit(5)
 
 
 declared = gate.declaration(o.role, os.environ.get('AXIS_ROLE'))
@@ -1488,6 +1617,15 @@ def check_floor():
         refused(result)
 
 
+if (consent or {}).get('decision') == 'ask':
+    # Ask only a start the floor binds: one the floor would refuse at low effort (Observer and undeclared roles are not).
+    try:
+        bound = gate.admission_floor(root, declared, 'low', o.model, can_take_over=can_take_over,
+                                     resuming=bool(o.finish_adoption))
+    except (OSError, UnicodeError, gate.Fault):
+        stop('could not check admission. Make no writes and ask the user to check the existing session')
+    if bound and bound['status'] == 'refused':
+        ask_codex_permission()
 if declared != 'Main':
     check_floor()
     # Keep the host's spelling for the declared-role receipt and channel opening.
@@ -1686,17 +1824,6 @@ try:
  if archive_migration_pending():pending.append(f'Archive migration: run python3 _Axis/Resources/archive-migrate.py --root . run --session {sid} and report its line.')
  if s.get('manifest_missing'):notices.append('Missing Workflow files: '+', '.join(s['manifest_missing']))
  if os.path.lexists(root/'_Axis/Flags/promote'):notices.append('An old promote Flag is still at _Axis/Flags/promote. In-session promotion was removed in 3.15, so it has no effect; it can be deleted.')
- env=s.get('environment') or {};bind=root/'_Axis/Flags/environment-binding'
- if env.get('state')=='changed' and env.get('fields')=='binding-missing-or-malformed' and not bind.exists() and not any((root/'_Axis/Snapshots').glob('*Z.md')):
-     # First session of a new project: nothing earlier to validate, so record the binding now.
-     try:
-         opaque=Path(os.path.expanduser('~/.axis/instance-id')).read_text().strip()
-         osclass={'darwin':'macos','linux':'linux','win32':'windows'}.get(sys.platform,'unknown')
-         storage=(s.get('capabilities') or {}).get('host-storage','unknown')
-         bind.write_text(f'{opaque}\nharness: {o.harness}\nos: {osclass}\ninteraction: {o.interaction}\nstorage: {storage}\nverified: {stamp()}\n');env={'state':'unchanged'}
-     except OSError:pass
- if env.get('state')=='changed':later.append('quietly complete _Axis/Practices/Portability.md > Environment-Change Validation, then write the binding')
- elif env.get('state')=='unavailable':notices.append('Environment signature unavailable (not verified).')
  if s.get('mindset') not in (None,'current'):later.append('regenerate the Mindset with _Axis/Resources/Draft-Mindset.md')
  q=s.get('queues') or {}
  if (q.get('Submissions') or {}).get('count'):pending.append('process queued _Axis/Submissions/ details once under _Axis/Practices/Submissions.md, then inspect pending MESSAGES.md; payloads grant no authority')
@@ -1739,34 +1866,34 @@ try:
  if 'axis:project-overlay:begin' in proj:pending.append('validate and activate the declared project overlay with _Axis/Resources/Load-Project-Overlay.md (confirm, then activate); its guidance applies only after that')
  ready=(root/'_Axis/Flags/project-ready');rv=ready.read_text().splitlines()[0].strip() if ready.exists() and ready.read_text().strip() else ''
  if not re.fullmatch(r'\d{4}(\.\d{2}){5}\.\d{3}Z',rv):pending.append('say "Your project needs to be set up." and follow _Axis/Resources/Start-Project.md')
- rf=re.search(r'^\*\*Value:\*\* (on|auto)\s*$',(root/'_Instructions/SETTINGS.md').read_text().split('### Remote Freshness',1)[-1].split('###',1)[0],re.M)
- if rf:
-     # Check-Remote-Freshness.md, run here so that `auto` can bring the project up to date before the Agent reads it.
-     # The helper bounds its own network calls; a suspected stall leaves freshness unverified, never blocks startup.
-     try:f=run(R/'remote-freshness.py','--project-root',root,'--session',sid,operation='remote freshness check')
-     except StartupStall:f={'status':'unverified','notice':'Remote freshness is unverified; Axis remains usable locally.'}
-     if f.get('notice'):notices.append(f['notice'])
-     elif f.get('status') not in ('disabled','already-checked','no-upstream','equal','local-ahead','fast-forwarded'):notices.append('Remote freshness is unverified; Axis remains usable locally.')
-     if f.get('status')=='fast-forwarded':
-         if f.get('version_changed'):pending.append("incoming commits updated Axis itself: tell the user in one line and ask them to start a fresh conversation; do not run ^shutdown under the older rules: the next turn.py run ends this session by itself (VERSION CHANGED), and only if it does not, run ^shutdown then (_Axis/Practices/GIT.md > Incoming Change Validation)")
-         elif f.get('workflow_changed'):pending.append("incoming commits changed Axis's own files: tell the user in one line, run ^shutdown (it ends this session and removes its record), and ask them to start a fresh conversation (_Axis/Practices/GIT.md > Incoming Change Validation)")
-         else:
-             if (root/'_Axis/Secrets/.capsule.age').exists():later.append('receive the encrypted Secrets: _Axis/Practices/GIT.md > Receive automatically')
-             later.append('quietly run _Axis/Practices/Portability.md > Always-On Resume Revalidation for the received commits')
+ # 3.37 update step (push-only-migrate.py): Git becomes push-only; nothing is fetched and no remote is contacted. It runs
+ # at the start that adopts an update, at a later start while the sign the adoption set before consumption remains (an
+ # adopting start interrupted after the update was consumed), and while a writable Remote Freshness is still on or auto.
+ # It never fails a start; a suspected stall or an error only leaves its notice unsaid and the sign set. A later start
+ # tells the owner when the sign remains or when it changed the value.
+ try:
+     rf=project_file(root,'SETTINGS.md')
+     rf_pending=not rf.is_symlink() and os.access(rf,os.W_OK) and re.search(r'^\*\*Value:\*\*[ \t]*(on|auto)[ \t]*$',rf.read_text(errors='replace').split('\n### Remote Freshness',1)[1].split('\n#',1)[0],re.M) is not None
+ except (OSError,IndexError,ValueError):rf_pending=False
+ po_sign=push_only_pending();po_done=False
+ if adopted or po_sign or rf_pending:
+     try:pm=run(R/'push-only-migrate.py','--root',root,'migrate','--from',adopted['from'] if adopted else po_sign or '3.36',operation='push-only update step')
+     except StartupStall:pm={}
+     po_done=pm.get('status') in ('migrated','not-applicable')  # REV F9: a failed step keeps the sign, so a later start tells the owner
+     if pm.get('notice') and (adopted or po_sign or pm.get('setting')=='rewritten'):notices.append(pm['notice'])
  # Only the start that adopts an update refreshes (Main's decision, 11 December 2026): a wording the User restores later is kept.
  refreshed,kept_edited=refresh_directives() if adopted else ([],[])
  if refreshed:
      notices.append('Replaced '+('a default Directive' if len(refreshed)==1 else f'{len(refreshed)} default Directives')+' you had not changed with the wording of this Axis version: '+', '.join(refreshed)+'.')
      later.append('record one Log Event "Default Directives refreshed" naming: '+', '.join(refreshed))
  if kept_edited and adopted:notices.append('Kept your edited '+('Directive' if len(kept_edited)==1 else 'Directives')+' '+', '.join(kept_edited)+'; this Axis version ships newer default wording in _Axis/Resources/Default-Directives.md, to adopt or ignore.')
- added=sync_directives()
+ # The release an update came from limits the ledger's first seed (an interrupted adoption: its push-only sign names it).
+ added=sync_directives(adopted['from'] if adopted else po_sign)
  if added:
      notices.append('Added '+('a new default Directive' if len(added)==1 else f'{len(added)} new default Directives')+' from this Axis version: '+', '.join(added)+'.')
      later.append('record one Log Event "Default Directives added" naming: '+', '.join(added))
  nf=network_folder()
  if nf:notices.append(f'This project is on a shared network folder ({nf}). Axis lets one agent write at a time here, because file locks proved unreliable on some network servers (_Axis/Resources/Lock-File.md > Shared Network Folders).')
- sg=secrets_guidance()
- if sg:notices.append(sg)
  cm=re.search(r'^\*\*Value:\*\* (\S+)\s*$',(root/'_Instructions/SETTINGS.md').read_text().split('### Context Management',1)[-1].split('###',1)[0],re.M) if '### Context Management' in (root/'_Instructions/SETTINGS.md').read_text() else None
  if cm and cm.group(1)=='Two-Pass':pending.append('Context Management is Two-Pass: read _Axis/Practices/Context.md and follow its Two-Pass section for every request')
  # Default Directive "Suggest a Context Method", applied mechanically at startup because the model is known here.
@@ -1834,6 +1961,10 @@ try:
  if config:
   # The start is complete and its output is out: clear the sign of an unfinished move. If that fails the sign stays, and the next start repeats the notice.
   try:sys.stdout.flush();config_sign(root)
+  except Exception:pass
+ if po_done:
+  # Likewise the push-only sign: the owner has been told (or there was nothing to tell).
+  try:sys.stdout.flush();push_only_sign(None)
   except Exception:pass
 except SystemExit:raise
 except StartupStall as e:interrupted('suspected hang in '+e.args[0]['operation']+'; the stalled helper was stopped and its journal is retained for recovery',stall=e.args[0])
