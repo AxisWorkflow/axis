@@ -155,7 +155,7 @@ A restart never widens the grant: the contract copy is checked against its launc
 
 Main never blindly forwards or writes a Subagent return. Run the acceptance checklist in `_Axis/Roles/Delegating.md`, mechanical checks first; every changed or produced path, evidence files included, must be inside the attempt's scope. Accept valid in-scope artifacts separately from a scope defect and keep the defect on record. Then confirm the chosen validation levels, required facts, prohibited claims, omissions and source fidelity. An interim return is waiting, not done.
 
-Completion needs the deliverables and required reviews, not a count of lines or Messages. Preserve dissent, partial results and Main interventions; a seat's return, a complete study, an accepted change and a released implementation are different things.
+Completion needs the deliverables and required reviews, not a count of lines or Messages. Preserve dissent, partial results and Main interventions; a seat's return, a complete study, an accepted change and a released implementation are different things. For recorded Teams, carry the checked scope and remaining gaps into each acceptance and close under [Practices > Coordination > Positions and checkpoints].
 
 Retry once only when specific validation feedback can correct the failure and the recipe permits it; never until an answer happens to pass. On a repeated failure, a failed aptitude gate, an unverified fingerprint or an unavailable route, follow [Start-Subagent > Restrictions & Fallback] and record the downgrade.
 

@@ -154,14 +154,22 @@ def without_comments(value):
 def signing_domain(props):
     """The one domain a DKIM pass signed for: its header.d when it names one, else the domain of its header.i.
     A header.i outside a named header.d, or a repeated value, gives None."""
-    def ends(name):
-        return [value.rsplit("@", 1)[-1] for value in props.get(name, [])]
-    signed, identity = ends("header.d"), ends("header.i")
-    if "header.d" not in props:
-        return identity[0] if len(identity) == 1 and identity[0] else None
-    if len(signed) != 1 or not signed[0] or len(identity) > 1:
+    signed, identities = props.get("header.d", []), props.get("header.i", [])
+    if len(signed) > 1 or len(identities) > 1:
         return None
-    if identity and not (identity[0] == signed[0] or identity[0].endswith("." + signed[0])):
+    # d= is a domain, never a mailbox. Only i= can supply an address.
+    identity = None
+    if identities:
+        if identities[0].count("@") != 1:
+            return None
+        identity = identities[0].split("@")[1]
+    for value in signed + ([identity] if identity is not None else []):
+        if len(value) > 253 or not all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+                                       for label in value.split(".")):
+            return None
+    if not signed:
+        return identity
+    if identity and not (identity == signed[0] or identity.endswith("." + signed[0])):
         return None
     return signed[0]
 
@@ -203,8 +211,9 @@ def provider_authentication(msg, authserv, peer):
     spf, dmarc = outcomes["spf"], outcomes["dmarc"]
     require(len(spf) == 1 and spf[0][0] == "pass" and spf[0][1].get("smtp.mailfrom") == [peer.casefold()],
             "owner-spf-not-for-owner-address")
-    require(any(result == "pass" and signing_domain(props) == domain for result, props in outcomes["dkim"]),
-            "owner-dkim-not-aligned")
+    # No second passing signature can rescue a conflicting or malformed signing claim.
+    signers = [signing_domain(props) for result, props in outcomes["dkim"] if result == "pass"]
+    require(signers and all(signer == domain for signer in signers), "owner-dkim-not-aligned")
     require(len(dmarc) == 1 and dmarc[0][0] == "pass" and one(dmarc[0][1], "header.from") == domain,
             "owner-dmarc-failed")
 
@@ -347,13 +356,13 @@ def html_text(markup):
     return "\n".join(line for line in lines if line)
 
 
-def readable_body(msg):
-    """Read any message as text: the first plain part, else HTML as text. Returns (text, attachments, source)."""
+def readable_body(msg, *, strict=False):
+    """Prefer plain text to alternate HTML. Strict intake holds ambiguous bodies for review."""
     plain, markup, count = [], [], 0
 
     def visit(part, depth):
         nonlocal count
-        require(depth <= 12, "mail-mime-unsupported")
+        require(depth <= 12 and not (strict and part.defects), "mail-mime-unsupported")
         if part.get_content_disposition() == "attachment" or part.get_filename() is not None:
             count += 1
             return
@@ -361,17 +370,30 @@ def readable_body(msg):
         if part.is_multipart():
             children = list(part.iter_parts())
             require(len(children) <= 128, "mail-mime-unsupported")
+            bodies = 0
             for child in children:
+                before = len(plain) + len(markup)
                 visit(child, depth + 1)
+                if len(plain) + len(markup) > before:
+                    bodies += 1
+            if strict:
+                require(kind.startswith("multipart/"), "mail-mime-unsupported")
+                require(bodies <= 1 or kind == "multipart/alternative", "mail-body-ambiguous")
         elif kind in ("text/plain", "text/html"):
             raw = part.get_payload(decode=True)
-            require(isinstance(raw, bytes), "mail-mime-unsupported")
-            text = raw.decode(part.get_content_charset() or "us-ascii", errors="replace")
+            require(isinstance(raw, bytes) and not (strict and part.defects), "mail-mime-unsupported")
+            if strict:
+                require(part.get("Content-Transfer-Encoding", "7bit").lower() in
+                        {"base64", "quoted-printable", "7bit", "8bit", "binary"}, "mail-mime-unsupported")
+            text = raw.decode(part.get_content_charset() or "us-ascii", errors="strict" if strict else "replace")
             (plain if kind == "text/plain" else markup).append(text)
         else:
+            require(not strict or not kind.startswith("text/"), "mail-mime-unsupported")
             count += 1  # Inline images and other parts are counted, never read.
 
     visit(msg, 0)
+    if strict:
+        require(len(plain) <= 1 and len(markup) <= 1, "mail-body-ambiguous")
     if plain:
         return plain[0], count, "plain" if len(plain) == 1 else "first-of-several"
     if markup:
@@ -469,7 +491,10 @@ class PrivateRoute:
         try:
             msg = BytesParser(policy=policy.default).parsebytes(raw)
             facts = mail_facts(msg, self.account, authserv)
-            body, count, source = readable_body(msg)
+            gmail = getattr(self, "driver", None) == "gmail-web/v1"
+            body, count, source = readable_body(msg, strict=gmail)
+            if gmail:
+                require(body.strip() and source in {"plain", "html-as-text"}, "mail-body-ambiguous")
             ids = [i for i in str(msg.get("Message-ID", "")).split() if matches(MSG_ID, i) and len(i) <= 256]
             check = owner_check(msg, authserv, self.owner)
             verified = check == "verified"

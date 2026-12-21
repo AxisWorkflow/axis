@@ -149,6 +149,7 @@ def main(argv=None):
     sub = ap.add_subparsers(dest='action', required=True)
     m = sub.add_parser('migrate', allow_abbrev=False); m.add_argument('--from', dest='from_version', required=True)
     a = ap.parse_args(argv)
+    if version(a.from_version) is None: ap.error(f'not a version: {a.from_version}')
     root = Path(a.root).resolve()
     if not root.is_dir(): raise SystemExit('push-only-migrate: no such project folder')
     print(json.dumps(migrate(root, a.from_version), sort_keys=True))

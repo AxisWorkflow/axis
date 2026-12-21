@@ -159,6 +159,66 @@ def decode(raw):
  core.identity(envelope.get('submission'))
  return envelope
 
+def retained_bytes(store,name,*,optional=False):
+ # Inspect a known local handle only. Never discover, import or dispatch work from the mirror.
+ core.identity(name[:-3])
+ if not name.endswith('.md'):raise ValueError('invalid submission name')
+ rel='_Axis/Submissions/_received/'+name
+ active=store.root/rel
+ copies=set()
+ if os.path.lexists(active):copies.add(read_bytes(active,LEGACY_MAX))
+ archive=core.archive_module()
+ if archive is not None:
+  mirror,why=archive._usable(store.root)
+  if not why and mirror is not None and os.path.lexists(mirror/rel):
+   safe(mirror,directory=True)
+   if archive.archive_inside(store.root) is None and read_bytes(mirror/'_Axis/History.project')!=(store.project_id()+'\n').encode():
+    raise ValueError('retained submission project mismatch')
+   copies.add(read_bytes(mirror/rel,LEGACY_MAX))
+ if not copies and optional:
+  receipt=store.root/'_Axis/HistoryReceipts'/(core.digest(core.canonical(rel))+'.json')
+  if not os.path.lexists(receipt):return None
+ if len(copies)!=1:raise ValueError('missing or divergent retained submission')
+ return copies.pop()
+
+def settlement(store,name,raw):
+ # A retained handle alone has no authority. Require a unique accepted decision and its exact digest.
+ envelope=decode(raw)
+ if name!=envelope['submission']+'.md' or envelope['destination']!=store.project_id():
+  raise ValueError('retained submission identity')
+ matches=[]
+ for record in store.records('Messages'):
+  data=record.get('data',{})
+  for field in ('proposal','transport','submission_disposition'):
+   evidence=data.get(field,{})
+   if evidence.get('submission')!=name:continue
+   core.accepted(record)
+   if field=='submission_disposition':
+    if evidence['digest']!=core.digest(raw):raise ValueError('changed rejected submission')
+    status='already-declined'
+   else:
+    key='submission_digest' if field=='transport' else 'digest'
+    if evidence[key]!=core.digest(envelope) or evidence['key']!=_key(envelope):raise ValueError('retained submission mismatch')
+    status='already-imported'
+   matches.append({'status':status,'id':record['id'],'submission':name,'envelope':name})
+ if len(matches)!=1:raise ValueError('no unique accepted submission decision')
+ return matches[0]
+
+def _retired_delivery(directory,name,candidate):
+ # The sender can verify one receipt at the neighbour, never search its mirror.
+ rel='_Axis/Submissions/_received/'+name
+ folder=directory.parent/'HistoryReceipts'
+ if not os.path.lexists(folder):return False
+ key=hashlib.sha256(json.dumps(rel).encode()).hexdigest()
+ path=safe(folder,directory=True)/(key+'.json')
+ if not os.path.lexists(path):return False
+ receipt=json.loads(read_bytes(path,LEGACY_MAX))
+ if (not isinstance(receipt,dict) or receipt.get('project')!=candidate['destination']
+     or receipt.get('path')!=rel or not isinstance(receipt.get('files'),dict)
+     or receipt['files'].get(rel)!=hashlib.sha256(encode(candidate)).hexdigest()):
+  raise ValueError('ambiguous archived delivery')
+ return True
+
 def _deliver(store,directory,envelope,initial):
  if envelope.get('schema') not in WRITABLE:raise ValueError('no writer for this submission schema in this build; nothing was sent')
  # Sender identities are handles in this queue, outside receiver record IDs.
@@ -168,6 +228,15 @@ def _deliver(store,directory,envelope,initial):
   name=ident+'.md';path=directory/name;retained=directory/'_received'/name
   candidate=dict(envelope,submission=ident)
   found=None
+  if directory!=store.root/'_Axis/Submissions' and _retired_delivery(directory,name,candidate):
+   return {'status':'already-delivered','submission':name,'envelope':name}
+  if directory==store.root/'_Axis/Submissions' and not os.path.lexists(path) and not os.path.lexists(retained):
+   archived=retained_bytes(store,name,optional=True)
+   if archived is not None:
+    old=decode(archived)
+    if _key(old)!=_key(candidate):ident=core._START.advance(ident);continue
+    if old!=candidate:raise ValueError('changed submission for existing origin')
+    return {'status':'already-delivered','submission':name,'envelope':name}
   for existing in (path,retained):
    if existing.exists() or existing.is_symlink():
     raw_existing=read_bytes(existing,LEGACY_MAX)
@@ -269,8 +338,12 @@ def import_message(store,name):
   queue=store.path('_Axis/Submissions',kind='directory')
   if (queue/'_migration.md').exists() and not (queue/'_migration-complete.md').exists():raise ValueError('complete queue migration before processing submissions')
   path=store.path('_Axis/Submissions/'+name,missing=True)
-  if not path.exists():path=store.path('_Axis/Submissions/_received/'+name)
-  raw=read_bytes(path,LEGACY_MAX)
+  if not path.exists():
+   raw=retained_bytes(store,name)
+   if not os.path.lexists(store.root/'_Axis/Submissions/_received'/name):
+    return settlement(store,name,raw)
+  else:
+   raw=read_bytes(path,LEGACY_MAX)
   rejected=[r for r in store.records('Messages') if r.get('data',{}).get('submission_disposition',{}).get('submission')==name]
   if rejected:
    if len(rejected)!=1 or rejected[0]['data']['submission_disposition']['digest']!=core.digest(raw):raise ValueError('changed rejected submission')

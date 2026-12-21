@@ -121,6 +121,8 @@ The Principles:
 
 - **Lazy-load.** Load details from Tasks, Follow-Ups, Logs, Snapshots, Notes only when needed.
 
+- **Check the documentation when in doubt.** When Practices or Rules leave Axis intent unclear, follow [Practices > References > Documentation Boundary].
+
 - **Be quiet when told.** When an instruction includes "quietly", do it without narrating.
 
 - **Verify before delivering.** Always confirm that your work meets the requirements.
@@ -138,5 +140,5 @@ The Principles:
 - **Obligations travel in the prompt.** A spawned agent is bound only by what its prompt carries or pins by checksum - doctrine in a file it never reads binds nobody. It inherits conduct; authority comes only from its contract. Whatever a child must do, Main carries in the prompt and verifies on return: the carried rule is a mitigation, Main's verification is the gate. Guarantees live where you control execution - state each rule where its decision executes, never in a file the agent has already left.
 <!-- END GENERATED: _Axis/PRINCIPLES.md > body -->
 
-read-token: 5302ce40858d593d
+read-token: 785a9387ac47f482
 <!-- axis:role-text:end -->

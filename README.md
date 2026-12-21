@@ -2,7 +2,7 @@
 > **Purpose:** Introduce Axis, start a project, and find the user and technical guides.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-2ea44f.svg)](/_Axis/LICENSE)
-[![Version](https://img.shields.io/badge/Version-3.37-blue.svg)](https://github.com/AxisWorkflow/axis)
+[![Version](https://img.shields.io/badge/Version-3.38-blue.svg)](https://github.com/AxisWorkflow/axis)
 
 The [**Axis Workflow™**](https://github.com/AxisWorkflow/axis) is an open-source project developed by [Kenneth Younge Advisory](https://kennethyounge.com), released under the [MIT License](/_Axis/LICENSE). The license grants no trademark rights. If you like **Axis**, [please buy us a coffee](https://buymeacoffee.com/axisworkflow). Please **[star the repo](https://github.com/AxisWorkflow/axis)** - it helps others to find it.
 
@@ -27,9 +27,9 @@ The badges show the license and document version. Host requirements and the evid
 
 ## Quick Start
 
-**Updating an existing project?** The startup banner shows the installed release: after `Main v` in its `Agent:` row, or in the `Version:` row of an installation at 3.25 or earlier. An installation at 3.20 or later updates in one step: type `^update`. An installation at 3.19 or earlier must update to 3.20 first: type `^update v3.20`, let that update finish, close the session and start a fresh one, and only then type `^update` for the latest release. See the [update guidance](/_Axis/USERMANUAL.md#faq).
+**Updating an existing project?** Look for the installed release in the banner title or WhatsApp footer. Older startup banners show it after `Main v` in the `Agent:` row or, at 3.25 and earlier, in the `Version:` row. An installation at 3.20 or later updates in one step: type `^update`. An installation at 3.19 or earlier must update to 3.20 first: type `^update v3.20`, let that update finish, close the session and start a fresh one, and only then type `^update` for the latest release. See the [update guidance](/_Axis/USERMANUAL.md#faq).
 
-1. [Download Axis](https://github.com/AxisWorkflow/axis/releases/latest/download/axis-project.zip) and unzip - now you have a project folder.
+1. [Download Axis](https://github.com/AxisWorkflow/axis/releases/latest/download/axis-project.zip) and unzip it to create a project folder.
 2. Open the folder in a compatible AI host. The [host compatibility table](/_Axis/SPECIFICATION.md#host-and-model-compatibility) lists observed starts and host-specific limits.
 3. Type `Start Axis`. Your Agent finds the Workflow and helps you get started.
 
@@ -74,8 +74,8 @@ The Dashboard illustration uses fictional project records and example settings, 
 - **A live Dashboard.** `^dashboard` shows the Plan, Tasks, queues, activity and reports, read directly from your files.
 - **An inbox and memos.** Drop new material into `_Inbox/` and your Agent [files it](/_Axis/USERMANUAL.md#inbox). Decisions, findings and project reports you will want to read later arrive as dated [Memos](/_Axis/USERMANUAL.md#memos).
 - **Simple commands.** Type `^help` for the list: save and resume, notes, ideas, status, archive and more. `^help <topic>` finds the section that covers a topic.
-- **Portability.** Switch AI tools mid-project in the same folder, or move the whole folder to another computer after `^shutdown move`; optional Git keeps the history and can push it to a private remote.
-- **More than one Agent or project.** A second session joins as a bounded helper beside the one Main Agent. Every helper Main starts is an Axis Team of Agents, a Team of one or several seats on one purpose, and Main [tells you when a helper is stuck](/_Axis/USERMANUAL.md#main-tells-you-when-a-helper-is-stuck). A recorded [Axis Team of Agents](/_Axis/USERMANUAL.md#an-axis-team-of-agents-and-its-jobs) works under a charter with recorded Jobs, when the work needs one; under a delegation grant, a member can [sponsor a child Team](/_Axis/USERMANUAL.md#sponsoring-a-child-team) for part of the work. A parent project can [supervise the Axis projects nested inside it](/_Axis/USERMANUAL.md#supervising-child-projects). What runs depends on your AI host.
+- **Portability.** Switch AI tools mid-project in the same folder, or [move the whole folder](/_Axis/USERMANUAL.md#moving-a-project) to another computer after `^shutdown move`; optional Git keeps the history and can push it to a private remote.
+- **More than one Agent or project.** A second session can join as a bounded helper beside the one Main Agent. When Main delegates work, one or more helpers form an Axis Team of Agents. Main [tells you when a helper is stuck](/_Axis/USERMANUAL.md#main-tells-you-when-a-helper-is-stuck). A recorded [Axis Team of Agents](/_Axis/USERMANUAL.md#an-axis-team-of-agents-and-its-jobs) works under a charter with recorded Jobs, when the work needs one; under a delegation grant, a member can [sponsor a child Team](/_Axis/USERMANUAL.md#sponsoring-a-child-team) for part of the work. A parent project can [supervise the Axis projects nested inside it](/_Axis/USERMANUAL.md#supervising-child-projects). What runs depends on your AI host.
 - **Reach it from another device.** Optional routes let you use a session on your own computer from a [laptop or phone](/_Axis/USERMANUAL.md#remote-access-from-a-laptop-or-phone), or talk to a project through a messaging channel with [OpenClaw](/_Axis/USERMANUAL.md#openclaw-integration). An optional personal assistant, Axel, can serve a project on a dedicated mailbox, WhatsApp or SMS route and deliver a scheduled brief, once an operator has set up and verified that route ([Working with Axel](/_Axis/USERMANUAL.md#working-with-axel)). Each has its own setup and limits.
 - **Project upkeep.** `^fix` checks a long-running project's health and proposes repairs, archiving and a clean-up of the Instructions, and runs only the steps you approve. Finished records move to one archive folder that has your project's own layout, so the project stays small and old records stay findable; see [Project maintenance](/_Axis/USERMANUAL.md#project-maintenance) and [the archive folder](/_Axis/USERMANUAL.md#the-archive-folder).
 - **Cost control.** Routine work can go to cheaper or local models while stronger models handle judgment.
@@ -102,7 +102,7 @@ The Dashboard illustration uses fictional project records and example settings, 
 
 - **Cross-examine results.**
 
-  **Axis** does not just oversell the first solution - it can spin up a devil's advocate to cross-examine results. When a local model is used (see [Settings > CX Model](/_Instructions/SETTINGS.md#cx-model)), that additional critique has no per-token provider charge, so you can use it on routine work as well as final deliverables.
+  Ask for a cross-examination with `^cx`. A separate Agent can challenge the first solution and look for missed evidence. The [CX Model setting](/_Instructions/SETTINGS.md#cx-model) selects the reviewer. Running a qualified model on your computer uses local hardware and energy.
 
 - **Improve security.**
 
@@ -110,7 +110,7 @@ The Dashboard illustration uses fictional project records and example settings, 
 
 - **Control Costs.**
 
-  **Axis** implements an internal routing table to route tasks to the least expensive model that is qualified to perform it. Local and lower-cost models can handle routine work; stronger models are responsible for synthesis, judgment, and sensitive decisions. Every handoff is validated, with retry and fallback when the economical route does not meet a rigorous contract.
+  The Agent weighs the cost of handing off and checking the work when choosing a qualified route. A local model can handle bounded work when its skills match the task and the result can be checked. Main retains responsibility for the decision. Retries depend on the failure and the procedure. For example, a local model timeout goes straight to the fallback.
 
 - **Work how YOU want to work.**
 
@@ -197,7 +197,7 @@ Copyright 2026 Kenneth A. Younge. All rights reserved except as expressly licens
 | Extending Axis | [Why use the Axis Workflow?](#why-use-the-axis-workflow) | [Specification: Extending Axis](/_Axis/SPECIFICATION.md#extending-axis) |
 | Features at a glance | [Features at a Glance](#features-at-a-glance) |  |
 | Folders and file layout | [What is the Axis Workflow?](#what-is-the-axis-workflow) | [User Manual: Setup](/_Axis/USERMANUAL.md#setup); [Specification: Layout](/_Axis/SPECIFICATION.md#layout) |
-| Help and where to read more | [Learn More](#learn-more); [Contents](#contents); [Topic Index](#topic-index) | [User Manual: Commands](/_Axis/USERMANUAL.md#commands); [Specification: How to Read This Document](/_Axis/SPECIFICATION.md#how-to-read-this-document) |
+| Help and where to read more | [Learn More](#learn-more); [Contents](#contents); [Topic Index](#topic-index) | [User Manual: Tips](/_Axis/USERMANUAL.md#tips); [Specification: How to Read This Document](/_Axis/SPECIFICATION.md#how-to-read-this-document) |
 | Installing Axis | [Quick Start](#quick-start) | [User Manual: Setup](/_Axis/USERMANUAL.md#setup) |
 | Known limitations | [Choosing a workflow](#choosing-a-workflow) | [Specification: Known Limitations and Open Issues](/_Axis/SPECIFICATION.md#known-limitations-and-open-issues) |
 | License | [License](#license) | [User Manual: License](/_Axis/USERMANUAL.md#license); [Specification: License, contributions and contact](/_Axis/SPECIFICATION.md#license-contributions-and-contact) |

@@ -1,7 +1,7 @@
 # Changelog
 > **Purpose:** Record Axis release identity and the structural migrations needed to update an existing project safely.
 
-current-version: 3.37
+current-version: 3.38
 changelog-format: 1
 self-update-baseline: 26.08.19
 
@@ -39,6 +39,40 @@ update-impact: automatic
 ### Verification
 
 - None.
+
+## 3.38
+
+released: 2026-12-21
+
+update-impact: automatic
+
+### Structural Changes
+
+- Add `_Axis/Resources/Tree-Administration.md` and `_Axis/Resources/tree-administration.py` for scoped orders through each owning project. Preserve existing authority, checkpoints and unresolved decisions.
+- Add `_Axis/Resources/Channel-History.md` and `_Axis/Resources/channel-history.py` for authorized local correspondence under `_Axis/Channels/`. Preserve existing channels and support files. Leave capture, original retention and historical imports off without their grants.
+- Declared session admission records its own version on request. Verify it before service. Keep the session ID in records and use an answer-first footer on WhatsApp.
+- Add `_Axis/Plugins/axis-gmail/axel-gmail-recover.py` for optional private receiver checks and approved recovery. Preserve the existing operator, mailbox, settings, grants, trial and delivery history. Check the changed Plugin before use. Installation alone leaves all routes inactive or unchanged.
+- `_Axis/Resources/coordination.py` records evidence references on validation and closure of a recorded Axis Team of Agents and derives the handoff index at a checkpoint. Preserve existing Teams, Jobs, Messages and archived publications. Older validations without a report retain their evidence limits.
+- Update only the shipped `axis-` folders in `_Axis/Plugins/` and shipped `axis-{name}.md` files directly in `_Axis/Customizations/`. Preserve other entries, settings and project approvals. Recheck enabled files against their approved content.
+- `_Axis/Plugins/axis-gmail/` and the connector host track a resumable inbox scan, disclose incomplete reads and check every passing signing domain. Keep the monitor database. Its scan boundary limits each pass while new arrivals continue. Recheck inbox labels on previously excluded mail. Preserve operator records, route approvals and previous captures. Resolve outstanding work under its original registration. Reapprove changed programs before use. On a renewed binding the automatic scan starts after the new baseline. Review earlier mail separately.
+- Add `_Axis/Resources/Shared-Assistant.md` and `_Axis/Resources/shared-assistant.py` for offline group checks. Preserve route bindings and private transcripts. An update cannot change the active gateway. Before setup or reuse, check the changed Plugin and verify group intake is disabled at the gateway. Keep groups paused pending isolation and owner approval.
+- `_Axis/Plugins/axis-whatsapp/` saves supported texts privately for transfer. The enrolled number has its own queue. Other senders share a paced queue. Preserve the hold store and resolve outstanding transfers before changing the route pin.
+- Shutdown distinguishes helpers from other sessions. `_Axis/Resources/track-process.py` records process start times outside the startup helper. The stop check also accepts earlier entries. Startup preserves an unreadable default Directive ledger. Codex checks recent effort from the end of the thread. The lease guard checks path aliases and wildcard removals above the project.
+
+### Project-State Migrations
+
+- None.
+
+### Retired Paths
+
+- None.
+
+### Verification
+
+- Verify child-side ID recovery, outstanding owner decisions, interruption, revocation and a second operation across three levels. Check the installed version, adoption and local checkpoint separately.
+- Verify capture, import, evidence, archive conflicts, restored history and held delivery with no replay. Check ordinary continuation after declared admission with Tracking on and off.
+- Verify startup, subsequent replies, status and stop on terminal and messaging surfaces. Keep exact output and privacy holds.
+- Check a recorded contribution, a correction, a missing return and a closed assignment after a change of reader. Check that an older Message remains readable without a fabricated report. Exercise scan recovery and conflicting signatures without live mail. Check process reuse, ledger failure and project path aliases. Check WhatsApp replay under the original pin, separate queues and database checks that include committed log entries and leave the live files untouched.
 
 ## 3.37
 

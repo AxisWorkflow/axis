@@ -49,7 +49,7 @@ def project_name(root,name):
 def model_label(model):
     """The `Model:` row: the reported model id in readable form; an unrecognized form unchanged; Unknown when none is reported."""
     m = re.sub(r'\[[^\]]*\]$', '', (model or '').strip()).strip()
-    if not m or '<' in m or m.lower() in ('unknown', 'cleared', 'none', 'n/a') or any(ord(c) < 32 or ord(c) == 127 for c in m):
+    if not m or '<' in m or m.lower() in ('unknown', 'cleared', 'none', 'n/a') or not m.isprintable():
         return 'Unknown'
     x = re.fullmatch(r'claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?', m.lower())
     if x:
@@ -77,8 +77,14 @@ a.add_argument('--role',help='a role the host declared for this session (3.16); 
 a.add_argument('--surface',help='the surface the host declared for this session; a host-bound surface row stops startup before the claim')
 a.add_argument('--undeclared',action='store_true',help='the answer to the declaration check of a messaging-channel start: the host configuration declares no Axis role for this chat')
 a.add_argument('--effort',dest='effort_reports',action='append',metavar='EFFORT',help='the model effort when the host told it (for example xhigh); the banners show it after the model')
+a.add_argument('--transport',default='standard',help='actual host transport: whatsapp, plain or standard')
+a.add_argument('--approved-folder',help='exact home-relative display path already approved for this shared audience')
 o=a.parse_args();root=Path.cwd().resolve();R=root/'_Axis/Resources'
-# Form F, the owner's choice of 11 December 2026: the Messaging Banner and the status line start with this typed bar. An
+if o.interaction.strip().lower()=='group' and o.transport.strip().lower()=='whatsapp':
+    print(json.dumps({'axis_boot':'STOP','reason':'whatsapp-group-isolation-required','written':False}))
+    print('STOP: keep WhatsApp group intake disabled. Review the isolated handoff at the private desk.')
+    sys.exit(2)
+# The session banner and WhatsApp footer start with this typed bar. An
 # output stream that cannot encode it (a legacy code page) switches to UTF-8, else escapes it, so the banner never fails a start.
 BAR='▌'
 for change in ({'encoding':'utf-8'},{'errors':'backslashreplace'}):
@@ -442,14 +448,14 @@ def replace_shared(src, dst):
             if e.errno not in (_errno.EBUSY,_errno.EACCES) or _time.monotonic()>deadline:raise
             _time.sleep(0.05)
 
-def sync_directives(origin=None):
+def sync_directives(origin=None,notices=None):
     # Default Directives (2.04, User decision 2026-10-04): append each Directive shipped in the managed
     # Resources/Default-Directives.md that the project's DIRECTIVES.md lacks, unless the project opts out with
     # <!-- axis:omit-directive: {name} --> or the ledger shows it was offered before (3.37). Existing Directives are never
     # edited, reordered or removed.
     # The ledger of default Directives offered to this project (3.37, Main's answer to TWKA 2): the per-project Flag
     # _Axis/Flags/default-directives, Line 1 the UTC time of its last change, then one Directive name per line. A default
-    # it names and DIRECTIVES.md lacks was deleted by the project, so it stays out. Without a readable ledger (the first
+    # it names and DIRECTIVES.md lacks was deleted by the project, so it stays out. Without a ledger (the first
     # 3.37 start) it is seeded with the defaults earlier releases shipped (Main's decisions on B2 4 and CHKADM 2): those
     # reached the project at earlier starts, so one it lacks was deleted. ORIGIN, the release an adopted update came from,
     # limits the seed to the defaults shipped up to that release, so a project that skipped releases still receives the
@@ -473,13 +479,26 @@ def sync_directives(origin=None):
     def sections(text):
         parts=re.split(r'(?m)^(?=## )',text);return [(x.splitlines()[0][3:].strip(),x.rstrip('\n')+'\n') for x in parts if x.startswith('## ')]
     def offered_directives():
-        """The ledger's names as {casefolded name: name}; None when it is absent or cannot be read safely."""
-        try:
-            if ledger.is_symlink() or not ledger.is_file() or ledger.stat().st_size>65536:return None
-            lines=ledger.read_text(encoding='utf-8').splitlines()
-        except (OSError,UnicodeError):return None
+        """Only a missing ledger or readable malformed timestamp calls for the earlier-release seed."""
+        import stat
+        if ledger.parent.is_symlink():raise OSError
+        try:info=ledger.lstat()
+        except FileNotFoundError:return None
+        if (not stat.S_ISREG(info.st_mode) or info.st_nlink!=1 or info.st_size>65536
+                or (os.name=='posix' and not info.st_mode&0o444)):raise OSError
+        lines=ledger.read_text(encoding='utf-8').splitlines()
         if not lines or not re.fullmatch(r'\d{4}(?:\.\d{2}){5}\.\d{3}Z',lines[0].strip()):return None
         return {n.strip().casefold():n.strip() for n in lines[1:] if n.strip()}
+    def install_text(path,text):
+        import tempfile
+        handle=tempfile.NamedTemporaryFile(mode='w',encoding='utf-8',dir=path.parent,delete=False)
+        try:
+            with handle:handle.write(text)
+            replace_shared(handle.name,path)
+        except BaseException:
+            try:os.unlink(handle.name)
+            except OSError:pass
+            raise
     def record_offered(offered,names,seeded=False):
         """Add NAMES to the ledger when they are not all in it yet, or write it whole when it was SEEDED; never fails the
         start (a ledger not written is seeded again at the next start)."""
@@ -490,10 +509,14 @@ def sync_directives(origin=None):
         try:
             if ledger.is_symlink() or (ledger.exists() and not ledger.is_file()) or not ledger.parent.is_dir() or ledger.parent.is_symlink():return
             n=_dt.datetime.now(_dt.timezone.utc);now=n.strftime('%Y.%m.%d.%H.%M.%S.')+'%03dZ'%(n.microsecond//1000)
-            tmp=ledger.with_name('.default-directives.axis-ledger');tmp.write_text(now+'\n'+''.join(x+'\n' for x in known.values()),encoding='utf-8')
-            replace_shared(tmp,ledger)
+            install_text(ledger,now+'\n'+''.join(x+'\n' for x in known.values()))
         except OSError:pass
-    have=dst.read_text();shipped=sections(src.read_text());offered=offered_directives()
+    try:offered=offered_directives()
+    except (OSError,UnicodeError):
+        if notices is not None:
+            notices.append('Axis could not read _Axis/Flags/default-directives safely. It left the ledger alone and added no default Directives. Check the file before the next start.')
+        return []
+    have=dst.read_text();shipped=sections(src.read_text())
     omitted={m.strip().casefold() for m in re.findall(r'<!-- axis:omit-directive: (.+?) -->',have)}
     seeded=offered is None
     # An omitted default is not seeded: removing its omit line brings it back, as before 3.37.
@@ -503,7 +526,7 @@ def sync_directives(origin=None):
     add=[(n,b) for n,b in shipped if n.casefold() not in known]
     if add:
         new=have.rstrip('\n')+'\n'+''.join('\n'+b for _,b in add)
-        tmp=dst.with_name('.DIRECTIVES.md.axis-sync');tmp.write_text(new);replace_shared(tmp,dst)
+        install_text(dst,new)
         if dst.read_text()!=new:raise OSError('directive sync readback')
     record_offered(offered,[n for n,_ in shipped if n.casefold() in present]+[n for n,_ in add],seeded)
     return [n for n,_ in add]
@@ -520,7 +543,7 @@ PRIOR_DIRECTIVES={
 def refresh_directives():
     # Self-healing for default Directives (3.35, owner decision 2026-12-11): a project Directive that is byte for byte an
     # earlier shipped default (PRIOR_DIRECTIVES) is replaced in place by the current default. A Directive the project
-    # changed is never touched; it comes back in the second list (the caller reports it once). The caller runs this only at
+    # changed is preserved and reported once in the second list. The caller runs this only at
     # the start that adopts an update. Missing Directives (sync_directives appends them), project-only Directives and Directives under
     # <!-- axis:omit-directive: {name} --> are not touched here.
     import hashlib
@@ -542,7 +565,16 @@ def refresh_directives():
                 edited.append(cur[key][0])
         out.append(part)
     if replaced:
-        new=''.join(out);tmp=dst.with_name('.DIRECTIVES.md.axis-refresh');tmp.write_bytes(new.encode('utf-8'));replace_shared(tmp,dst)
+        import tempfile
+        new=''.join(out)
+        handle=tempfile.NamedTemporaryFile(mode='wb',dir=dst.parent,delete=False)
+        try:
+            with handle:handle.write(new.encode('utf-8'))
+            replace_shared(handle.name,dst)
+        except BaseException:
+            try:os.unlink(handle.name)
+            except OSError:pass
+            raise
         if dst.read_bytes()!=new.encode('utf-8'):raise OSError('directive refresh readback')
     return replaced,edited
 
@@ -1366,9 +1398,6 @@ def before_claim(*args,operation):
     # No startup ownership exists yet, so a stalled helper stops startup without an interrupted claim.
     try:return run(*args,operation=operation)
     except StartupStall as e:stop('suspected hang in '+e.args[0]['operation'],stall=e.args[0])
-def banner_project(text):
-    """The Project name as the Main banner shows it: Line 1 `# Project: {name}`; `Not set` when missing or an unfilled template."""
-    name=re.match(r'# Project: (.+)',text);return name.group(1).strip() if name and name.group(1).strip() and '{{' not in name.group(1) else 'Not set'
 def installed_version():
     """`current-version` from the installed _Axis/CHANGELOG.md; None when missing, unreadable or not exactly one line."""
     try:found=re.findall(r'^current-version: (\S+)$',(root/'_Axis/CHANGELOG.md').read_text(),re.M)
@@ -1380,30 +1409,48 @@ def role_title(role):
     word=re.sub(r'\s+','',role).lower();word=ROLE_LEDGER['role_aliases'].get(word,word).lower()
     row=next((r for r in ROLE_TABLE if r['cls']=='session' and r['name'].lower()==word),None)
     return next((r['title'] for r in ROLE_TABLE if r['cls']=='session' and r['name']==row['short']),row['title']) if row else role.strip()
-def banner_lines(title,ver=None,plain=False):
-    """The two-line Messaging Banner (owner's design of 11 December 2026): `AXIS WORKFLOW v{version}`, then `{Role title} -
-    {model}` with the effort when known. Form F (the typed bar, a bold title) unless plain, for SMS and other plain-text channels."""
-    ver=installed_version() if ver is None else ver
-    head='AXIS WORKFLOW'+(' v'+ver if ver else ' (version unavailable)');who=f'{title} - {model_text(o.model,o.effort)}'
-    return f'{head}\n{who}' if plain else f'{BAR} **{head}**\n{BAR} {who}'
-def status_text(project,word,plain=False):
-    """The status line `{Project} - {WORD}...`: bar and bold in Form F, plain for SMS and other plain-text channels."""
-    text=f'{project} - {word}...';return text if plain else f'{BAR} **{text}**'
-def local_time():
-    """The Time row: now in the Project Time Zone Setting's zone, in the host's zone when it is Unknown or unusable."""
-    now=datetime.datetime.now(datetime.timezone.utc)
+def display_folder(shared):
+    """Show a current, one-line path. A shared audience gets only its approved home-relative path."""
     try:
-        text=project_file(root,'SETTINGS.md').read_text(encoding='utf-8',errors='replace')
-        zone=re.search(r'^### Project Time Zone\n(?:(?!\n#{2,3} ).)*?\*\*Value:\*\* ([^\n]+)',text,re.M|re.S)
-        zone=zone.group(1).strip() if zone else 'Unknown'
-        if zone=='UTC':return now.strftime('%Y-%m-%d %H:%M')
-        if zone!='Unknown':
-            from zoneinfo import ZoneInfo
-            return now.astimezone(ZoneInfo(zone)).strftime('%Y-%m-%d %H:%M')
-    except Exception:pass
-    return now.astimezone().strftime('%Y-%m-%d %H:%M')
+        home=Path.home()
+        folder=('~' if root==home else '~/'+root.relative_to(home).as_posix()) if root.is_relative_to(home) else root.as_posix()
+        folder=folder.rstrip('/')+'/'
+        if folder.isprintable() and (not shared or folder.startswith('~/') and folder==o.approved_folder):return folder
+    except (OSError,RuntimeError,ValueError):pass
+    return ''
+
+def reply_frame(title,shared,sid=None):
+    """Presentation only. A declared role still needs its own admission before showing these lines."""
+    version=installed_version()
+    tag=' v'+version if version and version.isprintable() else ' (version unavailable)'
+    print('Reply frame: preserve mandatory notices and exact-output contracts. Progress has no frame. Log substantial reports first.')
+    if o.transport=='whatsapp':
+        print('WhatsApp: answer, question or important notice first. Keep next steps in the body. No routine startup messages, greeting, visible ID, banner, path or status. End after one blank line with only:')
+        print(f'{BAR} AXIS{tag} - {title} - {model_label(o.model)}')
+        return
+    plain=o.transport=='plain'
+    head='AXIS WORKFLOW'+tag
+    who=f'{title}, {model_text(o.model,o.effort)}'
+    folder=display_folder(shared)
+    if sid:
+        print('Banner for the user: your reply starts with these lines exactly as they stand, with nothing before them. Handle any pending items first. In the reply the greeting, every notice and anything a pending item tells the user come after the banner:')
+        print('SID_'+sid+'\n')
+    else:
+        print('After admission only: start every reply with your exact SID_ line and one blank line. An Observer has no ID and omits both. Then use:')
+    print(head if plain else f'{BAR} **{head}**')
+    print(who if plain else f'{BAR} {who}')
+    if folder:print(folder if plain else f'{BAR} {folder}')
+    if sid:print('Greeting: one blank line under the banner, greet the user in one line as the Main Agent of this project, with no persona name (for example "Hi, Main Agent for Acme here.").')
+    print('After a blank line give the answer. Immediately above the last line give '+("What's Next" if plain else "### What's Next")+
+          ': owner action or verified outcome, who acts, why and how, with links to required reading. After one blank line use the state alone, e.g. '+
+          ('READY' if plain else f'{BAR} **READY**')+'.')
+
+def handback():
+    print('Before returning: check the question AND standing assignment against the applicable order and evidence. Honor stops and limits. Continue safe authorized steps inline, including independent work. Detach only with a verified actor and return. Disclose a forced manual restart. '
+          'STOPPED... after retirement and cleanup, BLOCKED... for a real hold, ASKING... for a required owner action, WORKING... for live work that will report back, WAITING... for a named event with verified return, READY only after all applicable outcomes are verified. See _Axis/Rules/Speaking.md > Final response boundary.')
+
 def frame_record(sid):
-    """Scratch for the Messaging Banner and ^status, never a record: _Temp/Context/frames/{sid}.json holds the model id, the
+    """Scratch for the reply frame and ^status, never a record: _Temp/Context/frames/{sid}.json holds the model id, the
     effort and the surface this session started with. Never written through a link."""
     folder=root
     for part in ('_Temp','Context','frames'):
@@ -1413,7 +1460,7 @@ def frame_record(sid):
         if folder.is_symlink() or not folder.is_dir():return
     temp=folder/f'.{sid}.{os.getpid()}.tmp'
     fd=os.open(temp,os.O_WRONLY|os.O_CREAT|os.O_EXCL|getattr(os,'O_NOFOLLOW',0),0o644)
-    try:os.write(fd,(json.dumps({'model':o.model,'effort':effort_label(o.effort),'interaction':o.interaction})+'\n').encode())
+    try:os.write(fd,(json.dumps({'model':o.model,'effort':effort_label(o.effort),'interaction':declared_interaction})+'\n').encode())
     finally:os.close(fd)
     os.replace(temp,folder/f'{sid}.json')
     # Frames of other sessions older than a day are left-over scratch (never a record): remove them, never through a link.
@@ -1424,32 +1471,28 @@ def frame_record(sid):
 def surface_facts(role):
     """The declared surface's own row (role and read scope) and nothing else of the table, or why there is none."""
     named=[v.strip() for v in (o.surface,os.environ.get('AXIS_SURFACE')) if v is not None]
-    if not named:return "none, because no channel was declared (--surface or AXIS_SURFACE); Start-Auxiliary step 3's admission helper decides."
-    if not all(named) or len(set(named))>1:return 'none, because the declared channel is blank, or --surface and AXIS_SURFACE disagree; admission refuses this session.'
+    if not named:return "none, because no channel was declared (--surface or AXIS_SURFACE); Start-Auxiliary step 3's admission helper decides.", True
+    if not all(named) or len(set(named))>1:return 'none, because the declared channel is blank, or --surface and AXIS_SURFACE disagree; admission refuses this session.', True
     try:
         admission=gate.SurfaceReader(str(root));table=admission.surfaces();row=gate.role_named(role)
-    except Exception:return 'none, because the channel table could not be read; admission refuses this session.'
+    except Exception:return 'none, because the channel table could not be read; admission refuses this session.', True
     hit=table.get(named[0])
     # fixd2 FD-1: step 3 admits an Auxiliary declaration without a row (--legacy-channel); never predict a refusal.
-    if row is not None and row['name']=='Auxiliary' and hit is None:return "none for this channel; Start-Auxiliary step 3's admission helper decides (its --legacy-channel admits an Auxiliary declaration without a row, read scope project)."
+    if row is not None and row['name']=='Auxiliary' and hit is None:return "none for this channel; Start-Auxiliary step 3's admission helper decides (its --legacy-channel admits an Auxiliary declaration without a row, read scope project).", True
     # 3.26: the row decides an Assistant's profile; a declaration of the shared-channel profile never reaches a private row.
-    if row is None or hit is None or not (hit[0] is row or hit[0]['file']==row['name']!=hit[0]['name']):return 'none for this channel and role; admission refuses this session.'
+    if row is None or hit is None or not (hit[0] is row or hit[0]['file']==row['name']!=hit[0]['name']):return 'none for this channel and role; admission refuses this session.', True
     row=hit[0]
-    return f"channel {named[0]}; role {row['title']}; read scope {'project' if hit[1] is None else ', '.join(hit[1])}."
+    return f"channel {named[0]}; role {row['title']}; read scope {'project' if hit[1] is None else ', '.join(hit[1])}.", hit[1] is not None or row['name'] in ('GroupAgent','Observer')
 def declared_exit(role,head):
-    """3.16: a declared non-Main role boots through Start-Auxiliary, never as Main. Nothing is written; the role gets its messaging
-    opening and its own surface row here, so it never opens the Project file or _Axis/SURFACES.md for them."""
+    """Return only the declared channel's row and its reply instructions. No project file or identity claim."""
     print(json.dumps(head));print(f'AUXILIARY: this session is declared {role}, not Main. Follow _Axis/Resources/Start-Auxiliary.md.')
-    try:project=banner_project(project_file(root,'PROJECT.md').read_text() if project_file(root,'PROJECT.md').is_file() else '')
-    except (OSError,UnicodeError,ValueError):project='Not set'
     notice = gate.declared_notice(root)
     if notice:
         print(notice)
-    print('Your reply frame, on every surface: every reply that hands the turn back to the user opens with the two Messaging Banner lines and one blank line, and ends with one blank line and the status line; a message with nothing new is one line beginning "* ", with no frame. Your first reply puts SID_ and your own Session ID on its first line, then one blank line, then the banner; an Observer, which has none, prints no SID_ line. Terminals, desktop apps and WhatsApp:')
-    print(banner_lines(role_title(role)))
-    print(f'Status line, the last line, when your reply completes the turn (turn.py names the other states on later turns): {status_text(project,"WAITING")}')
-    print(f'SMS and other plain-text channels, the same lines with no bar and no asterisks:\n{banner_lines(role_title(role),plain=True)}\n{status_text(project,"WAITING",plain=True)}')
-    print('Your channel row: '+surface_facts(role)+' Use these lines; never open _Instructions/PROJECT.md or _Axis/SURFACES.md for them.')
+    row,shared=surface_facts(role)
+    reply_frame(role_title(role),shared or o.interaction.strip().lower()=='group')
+    handback()
+    print('Your channel row: '+row+' Use these lines; never open _Instructions/PROJECT.md or _Axis/SURFACES.md for them.')
     sys.exit(3)
 # Use the same read-only decision as callers of claim and admit. Refusals precede
 # helper subprocesses (including their temporary output files) and adoption resumption.
@@ -1598,7 +1641,9 @@ def ask_codex_permission():
     print(json.dumps({'axis_boot': 'ASK', 'question': 'codex-session-effort', 'written': False}))
     print("ASK: Tell the user: Codex does not tell Axis the effort this session runs at, and a change made inside the"
           " session shows only in Codex's own session records on this computer. May Axis read this thread's effort"
-          ' from those records, now and at later starts of this project on this computer? Answer yes or no, or tell'
+          ' from those records at startup and on later turns, including future sessions in this project? The project folder keeps'
+          ' your answer. A full copy carries it to another computer. Git ignores it. SQLite may create or update'
+          ' side files when reading a live database. Answer yes or no, or tell'
           ' me the effort this session runs at. Without a yes or a stated effort, Axis assumes low effort and does not'
           f' start as Main. On yes, run: {allow}. On no, run: {deny}. On a stated effort, run: {stated}, with LEVEL'
           ' replaced by that level. Wait for the answer.')
@@ -1888,7 +1933,7 @@ try:
      later.append('record one Log Event "Default Directives refreshed" naming: '+', '.join(refreshed))
  if kept_edited and adopted:notices.append('Kept your edited '+('Directive' if len(kept_edited)==1 else 'Directives')+' '+', '.join(kept_edited)+'; this Axis version ships newer default wording in _Axis/Resources/Default-Directives.md, to adopt or ignore.')
  # The release an update came from limits the ledger's first seed (an interrupted adoption: its push-only sign names it).
- added=sync_directives(adopted['from'] if adopted else po_sign)
+ added=sync_directives(adopted['from'] if adopted else po_sign,notices)
  if added:
      notices.append('Added '+('a new default Directive' if len(added)==1 else f'{len(added)} new default Directives')+' from this Axis version: '+', '.join(added)+'.')
      later.append('record one Log Event "Default Directives added" naming: '+', '.join(added))
@@ -1898,13 +1943,12 @@ try:
  if cm and cm.group(1)=='Two-Pass':pending.append('Context Management is Two-Pass: read _Axis/Practices/Context.md and follow its Two-Pass section for every request')
  # Default Directive "Suggest a Context Method", applied mechanically at startup because the model is known here.
  cmv=cm.group(1) if cm and cm.group(1) in ('Default','Two-Pass') else 'Default';mid=o.model.lower()
- context_label='Two-pass' if cmv=='Two-Pass' else cmv
+
  if cmv=='Default' and any(k in mid for k in ('claude','sonnet','opus','haiku','fable')):notices.append('This project runs on Claude, where Two-Pass context loading used about 38% fewer tokens on question-and-lookup work in Axis\'s tests, with no loss of accuracy. Say "switch Context Management to Two-Pass" to turn it on.')
  elif cmv=='Two-Pass' and any(k in mid for k in ('codex','gpt')):notices.append('This project uses Two-Pass context loading, which did not save tokens on Codex in Axis\'s tests. Say "switch Context Management to Default" to turn it off.')
  later.append('check for a parent Project (Start-Session Step 5, Subproject detection)')
 
- name=banner_project(proj)
- ver=re.search(r'^current-version: (\S+)$',(root/'_Axis/CHANGELOG.md').read_text(),re.M);ver=ver.group(1) if ver else 'Unavailable'
+ if not installed_version():interrupted('installed version unavailable or ambiguous')
  m=run(R/'startup-state.py','--root',root,'commit','--session',sid,'--owner',owner,'--starting-log',i['starting_log'])
  if m.get('status')!='committed':interrupted('commit failed',commit=m)
  cleanup=cleanup_notices(c)+cleanup_notices(m)
@@ -1924,24 +1968,15 @@ try:
   if (R/'host-context.py').is_file():run(R/'host-context.py','bind','--session',sid,*(('--host',{'claude-code':'claude','codex':'codex'}[o.harness]) if o.harness in ('claude-code','codex') else ()))
  except BaseException:pass  # optional; turn.py binds on the next renewed lease
  try:frame_record(sid)
- except BaseException:pass  # optional; turn.py then shows the model Flag and both surface forms
+ except BaseException:pass  # optional; turn.py then shows the model Flag or the host report
  # Admission has committed: start enabled Plugins' start steps detached; turn.py reports them. Never delays or stops this start.
  if plugins is not None and plugin_starts:
   try:started=plugins.launch(root,sid)
   except BaseException:started=False
   if not started:notices[notices.index(plugin_line)]=plugin_line[:-1]+"; their start steps could not be launched, ^plugins shows each Plugin's state."
 
- agent='Main'+(' v'+ver if ver!='Unavailable' else ' (version unavailable)')
- print(json.dumps({'axis_boot':'READY','session':sid,'notes':s['notes'],'notices':notices,'pending':pending,'later':later,**({'config_move':config[3]} if config else {})}))
- print('Banner for the user: your reply starts with these lines exactly as they stand (your SID_ line, one blank line, then the banner), with nothing before them. Handle any pending items first; the greeting, every notice and anything a pending item tells the user come after the banner:')
- # User design of 26 November 2026: the SID_ line first, then the banner, printed as it stands (no fence, no leading blank lines).
- if o.interaction=='channel':
-  print(f"SID_{sid}\n\n{banner_lines('Main Agent','' if ver=='Unavailable' else ver)}")
- else:
-  home=Path.home()
-  display_path=('~' if root==home else '~/' + str(root.relative_to(home))) if root.is_relative_to(home) else str(root)
-  print(f"SID_{sid}\n\n>  ## A X I S   W O R K F L O W\n>  \n>  Time:     {local_time()}\n>  Project:  {name} ({display_path})\n>  Model:    {model_text(o.model,o.effort)}\n>  Agent:    {agent}\n>  Context:  {context_label}\n>  Status:   Ready")
- print('Greeting: one blank line under the banner, greet the user in one line as the Main Agent of this project, with no persona name (for example "Hi, Main Agent for Acme here.").')
+ print(json.dumps({'axis_boot':'READY','session':sid,'context_mode':cmv,'notes':s['notes'],'notices':notices,'pending':pending,'later':later,**({'config_move':config[3]} if config else {})}))
+ reply_frame('Main Agent',declared_interaction=='group',sid)
  for x in notices:print('Notice for the user: '+x)
  for x in pending:print('Pending before the first answer: '+x)
  try:
@@ -1949,15 +1984,8 @@ try:
   for x in brief.due_lines(root,sid,startup=True):print(x)
  except Exception:pass  # Practices > Status > Daily brief; without status.py, Boot-Manual step 12 applies
  print('Before any answer other than the greeting or a requested exact reply: read _Axis/Resources/Load-Starting-Context.md (core rules), _Axis/Roles/Main.md, _Instructions/GUIDANCE.md, _Instructions/MINDSET.md, _Instructions/DIRECTIVES.md, _Instructions/PLAN.md, _Instructions/TASKS.md, the newest Snapshots and the bounded Notes index in READY'+('; and: '+'; '.join(later) if later else '')+'.')
- print(f'On every later turn, first run: python3 _Axis/Resources/turn.py --session {sid}')
- # Owner's design of 11 December 2026 in Form F: the two-line Messaging Banner and the status line, on every surface.
- print('Reply frame, required on every reply that hands the turn back to the user, this one included (exceptions: _Axis/Rules/Speaking.md > Final response boundary): this reply opens with the SID_ line and the banner above; every later reply opens with the two Messaging Banner lines, with nothing before them, not even a sentence, then one blank line. Every reply, this one included, ends with one blank line and the status line, on every surface: '
-       f'"{status_text(name,"WAITING")}" when the turn is complete and nothing you started runs; ASKING... when it ends on a question the work depends on; WORKING... while background work you started will report back; BLOCKED... when this session is held until the owner chooses; STOPPED... only when it has ended and retired its Marker. When two apply, the first in the order STOPPED, BLOCKED, ASKING, WORKING, WAITING shows. '
-       'On SMS and other plain-text channels the same lines carry no bar and no asterisks. A message with nothing new is one line beginning "* ", with no banner and no status line; a report worth giving is logged first. turn.py hands you these lines filled in on every later turn. A later reply looks like this (the fence only marks the example; never print the fence itself):')
- if o.interaction=='channel':
-  print(f'Later messaging reply: the same two banner lines ({banner_lines("Main Agent","" if ver=="Unavailable" else ver).replace(chr(10),", then ")}), one blank line, then the answer with blank lines between paragraphs, one blank line and the status line ({status_text(name,"WAITING")}).')
- else:
-  print(f'```text\n{banner_lines("Main Agent","" if ver=="Unavailable" else ver)}\n\n{{the answer, leading with the outcome}}\n\n{status_text(name,"WAITING")}\n```')
+ print(f'On every later turn, first run: python3 _Axis/Resources/turn.py --session {sid}'+(' --transport '+o.transport if o.transport in ('plain','whatsapp') else '')+(' --interaction group' if declared_interaction=='group' else ''))
+ handback()
  if config:
   # The start is complete and its output is out: clear the sign of an unfinished move. If that fails the sign stays, and the next start repeats the notice.
   try:sys.stdout.flush();config_sign(root)

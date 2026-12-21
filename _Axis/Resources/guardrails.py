@@ -336,7 +336,9 @@ def lease_shell_write(command,root,own=None):
     a relative path is read from the project root, also after a `cd` (the stated limit)."""
     names=[f.casefold().rstrip('/') for f in LEASE_FOLDERS]
     mine=('_Axis/Agents/'+own+'.md').casefold() if own else None
-    top=str(root).rstrip('/')+'/'
+    top=root.parts
+    def matched(x,pattern):
+        return x==pattern or fnmatch.fnmatchcase(x,pattern) or fnmatch.fnmatchcase(x.casefold(),pattern.casefold())
     def named(word,remover=False):
         word=word.strip('\'"')
         # 3.37 (REV F7, RCHK D2): `$PWD` and `${PWD}` are the project root and `~` the home folder; every word is resolved
@@ -347,24 +349,50 @@ def lease_shell_write(command,root,own=None):
         if not word:return False
         full=os.path.realpath(os.path.join(str(root),word))
         rel=relative(root,full)
-        if rel is None:return remover and top.startswith(full.rstrip('/')+'/')  # removing an ancestor removes the project whole
+        if rel is None:
+            # Expand only against this root and its ancestors. Never walk a caller's arbitrary glob.
+            parts=Path(full).parts
+            if not all(matched(x,pattern) for x,pattern in zip(top,parts)):return False
+            if len(parts)<=len(top):return remover
+            rel='/'.join(parts[len(top):])
+        elif rel.casefold()==mine:return False
+        raw=rel
         rel=rel.casefold()
-        if rel==mine:return False
         if any(rel==n or rel.startswith(n+'/') for n in names):return True
         if remover and rel in ('.','_axis','_temp'):return True
         if any(c in rel for c in '*?['):
-            given=rel.split('/')
-            for n in names:
-                parts=n.split('/');k=min(len(given),len(parts))
-                if all(fnmatch.fnmatchcase(parts[i],given[i]) for i in range(k)) and (len(given)>=len(parts) or remover):return True
+            given=raw.split('/')
+            for n in LEASE_FOLDERS:
+                parts=n.rstrip('/').split('/');k=min(len(given),len(parts))
+                if all(matched(parts[i],given[i]) for i in range(k)) and (len(given)>=len(parts) or remover):return True
         return False
-    # `>& file` (RCHK D2) before the split on `&` loses its target; `>&2` and `>&-` name a descriptor, not a file.
-    for target in re.findall(r'>&\s*([^\s;&|<>]+)',command):
-        if not re.fullmatch(r'\d+-?|-',target) and named(target):return LEASE_WRITE
-    for segment in re.split(r'[;&\n()]+|(?<!>)\|+',command):
-        for target in re.findall(r'(?:^|[^<>])>{1,2}\|?\s*([^\s;&|<>]+)',segment):
-            if named(target):return LEASE_WRITE
-        words=[w.strip('\'"') for w in segment.split()]
+    # Interpret complete quoted words as well as bare shell operands, without expanding commands.
+    word_re=r"""(?:[^\s;&|<>()'"\\]|\\.|"[^"]*"|'[^']*')+"""
+    def unquote(word):
+        try:parts=shlex.split(word)
+        except ValueError:return word.strip("'\"")
+        return parts[0] if len(parts)==1 else word
+    for target in re.findall(r'>&\s*('+word_re+')',command):
+        if not re.fullmatch(r'\d+-?|-',target) and named(unquote(target)):return LEASE_WRITE
+    def segments():
+        start=0;quote=None;escape=False
+        for i,char in enumerate(command):
+            if escape:escape=False;continue
+            if char=='\\' and quote!="'":escape=True;continue
+            if quote:
+                if char==quote:quote=None
+            elif char in ('"',"'"):quote=char
+            elif char in ';&\n()' or (char=='|' and not (i and command[i-1]=='>')):
+                yield command[start:i];start=i+1
+        yield command[start:]
+        # Retain the check for commands embedded in quoted substitutions.
+        if start or any(c in command for c in ';&\n()|'):
+            yield from re.split(r'[;&\n()]+|(?<!>)\|+',command)
+    for segment in dict.fromkeys(segments()):
+        for target in re.findall(r'(?:^|[^<>])>{1,2}\|?\s*('+word_re+')',segment):
+            if named(unquote(target)):return LEASE_WRITE
+        try:words=shlex.split(segment)
+        except ValueError:words=[w.strip('\'"') for w in segment.split()]
         while words and (words[0].casefold() in WRAPPERS or re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*=\S*',words[0]) or words[0].startswith('-')):words=words[1:]
         if not words:continue
         verb=words[0].rsplit('/',1)[-1].casefold()
@@ -544,7 +572,8 @@ def role_refusal(root,row,tool,ti,event):
         # A search with no path searches the project root, which a role serving others may not read whole.
         if others and tool in ('Grep','Glob'):return who+' searches only inside a folder its channel\'s row names; give that folder as the path'
         return None
-    rel=relative(root,path)
+    # A folded alias can trigger a refusal, never grant access to a case-distinct neighbouring project.
+    rel=relative(root,path,folded=not others)
     if rel is None:return who+' stays inside this project' if others else None
     if folded_secret(rel):return who+' never uses _Axis/Secrets/'
     write=tool in WRITE_TOOLS;exists=(root/rel).exists()
@@ -895,11 +924,18 @@ def line_words(line):
         lexer=shlex.shlex(line,posix=True,punctuation_chars=True);lexer.whitespace_split=True;return list(lexer)
     except ValueError:return re.findall(r'[^\s;&|()`<>]+|[;&|()`<>]+',line)
 
-def relative(root,path):
+def relative(root,path,*,folded=True):
     p=Path(path)
     if not p.is_absolute():p=root/p
-    try:return Path(os.path.realpath(p)).relative_to(root).as_posix()
-    except ValueError:return None
+    real=Path(os.path.realpath(p))
+    try:return real.relative_to(root).as_posix()
+    except ValueError:
+        # Real paths on case-insensitive volumes may retain the caller's spelling. Fold the prefix by
+        # component, preserving the suffix and its boundaries even when folding changes a name's length.
+        n=len(root.parts)
+        if folded and len(real.parts)>=n and all(x.casefold()==y.casefold() for x,y in zip(root.parts,real.parts)):
+            return Path(*real.parts[n:]).as_posix()
+        return None
 
 # Strict read comparison (S4 M1), inert: `guardrails.py --strict-read` takes one explicit JSON context on stdin
 # (project_root, role, principal, read_scope and a typed request) and compares it with the pure strict-read-policy.py

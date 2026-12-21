@@ -56,13 +56,15 @@ def alias(value):
 
 
 def edited(before, request):
-    need(type(request) is dict and request.get("action") in ("bind", "remap", "unbind", "enroll", "suspend"), "mapping-action")
+    need(type(request) is dict and request.get("action") in ("bind", "remap", "unbind", "enroll", "suspend", "history"), "mapping-action")
     action = request["action"]
     required = {"action"}
     if action != "bind":
         required.add("old_route")
     if action in ("bind", "remap"):
         required |= {"binding", "driver"}
+    if action == "history":
+        required |= {"enabled", "originals", "private_backup"}
     need(set(request) == required, "mapping-fields")
     new = copy.deepcopy(before)
     # Retiring an alias prevents a later return to a previous mapping from reviving its pins.
@@ -70,6 +72,22 @@ def edited(before, request):
     need(isinstance(retired, list) and all(alias(x) for x in retired) and len(set(retired)) == len(retired),
          "retired-aliases")
     bindings = new["bindings"]["routes"]
+    if action == "history":
+        old = alias(request["old_route"])
+        previous = new["routes"].get(old)
+        route = api.LocalBindings(new["bindings"]).routes.get(old)
+        need(previous and route and previous["mode"] in ("reviewed", "trial")
+             and route["qualified"] and route["transport"] in ("email", "whatsapp")
+             and route["audience"] == "private" and route["authors"] == [route["project"]]
+             and "plugin" not in previous, "history-private-route-required")
+        need(all(type(request[k]) is bool for k in ("enabled", "originals", "private_backup")), "history-options")
+        if request["enabled"]:
+            previous["history"] = dict(schema="axis.channel-history/v1", project=route["project"],
+                                       binding=route["pin"], originals=request["originals"],
+                                       private_backup=request["private_backup"])
+        else:
+            need(not request["originals"] and not request["private_backup"], "history-options")
+            previous.pop("history", None)
     if action in ("enroll", "suspend"):
         old = alias(request["old_route"])
         previous = new["routes"].get(old)
@@ -126,6 +144,15 @@ def change(host, request, expected=None):
         result = {"preview": proof, "action": request["action"],
                   "old_route": request.get("old_route"), "new_route": request.get("binding", {}).get("route"),
                   "project": request.get("binding", {}).get("project"), "status": "preview"}
+        if action == "history":
+            name = request["old_route"]
+            route = api.LocalBindings(after["bindings"]).routes[name]
+            grant = after["routes"][name].get("history")
+            if grant:
+                host.storage_grants(after, name, route, grant)
+            result.update(project=route["project"], binding=route["pin"], enabled=bool(grant),
+                          originals=request["originals"], private_backup=request["private_backup"],
+                          requires_route_review=True)
         if expected is None:
             return result
         backup_name = "registry-before-" + api.digest(before) + ".json"

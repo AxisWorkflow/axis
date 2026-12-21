@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run one bounded history poll or one operator-requested gap repair step."""
+"""Scan one part of the dedicated inbox, inspect coverage or repair a history gap."""
 import argparse
 import sys as _bytecode_sys; _bytecode_sys.dont_write_bytecode = True  # never write bytecode beside a Plugin's files: it would change the Plugin's fingerprint
 import importlib.util
@@ -62,6 +62,20 @@ def baseline(connector):
 
 def schema(db):
     db.executescript("""
+        CREATE TABLE IF NOT EXISTS gmail_scans (
+            route TEXT NOT NULL, pin TEXT NOT NULL, cycle INTEGER NOT NULL DEFAULT 1,
+            page INTEGER NOT NULL DEFAULT 1, pages INTEGER NOT NULL DEFAULT 0, reason TEXT, unread INTEGER,
+            peak INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY(route,pin));
+        CREATE TABLE IF NOT EXISTS gmail_scan_tail (
+            route TEXT PRIMARY KEY, pin TEXT NOT NULL, cycle INTEGER NOT NULL, last_item INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS gmail_seen (
+            route TEXT NOT NULL, pin TEXT NOT NULL, message TEXT NOT NULL, cycle INTEGER NOT NULL,
+            eligible INTEGER NOT NULL, PRIMARY KEY(route,pin,message));
+        CREATE TABLE IF NOT EXISTS gmail_threads (
+            route TEXT NOT NULL, pin TEXT NOT NULL, thread TEXT NOT NULL, anchor TEXT NOT NULL,
+            cycle INTEGER NOT NULL, state TEXT NOT NULL, PRIMARY KEY(route,pin,thread));
+        CREATE INDEX IF NOT EXISTS gmail_thread_work ON gmail_threads(route,pin,state);
         CREATE TABLE IF NOT EXISTS gmail_pages (
             route TEXT PRIMARY KEY, ids TEXT NOT NULL, offset INTEGER NOT NULL,
             next_cursor TEXT NOT NULL, more INTEGER NOT NULL);
@@ -83,8 +97,9 @@ def schema(db):
 def pending(db, route):
     return [row[0] for row in db.execute(
         """SELECT i.message FROM gmail_items i LEFT JOIN gmail_item_retries r USING(route,message)
-           WHERE i.route=? AND i.disposition='pending'
-           ORDER BY CASE WHEN i.reason='ingress-or-project-unavailable' THEN COALESCE(r.last_hold,1) ELSE 0 END,
+           WHERE i.route=? AND i.disposition IN ('pending','awaiting-origin')
+           ORDER BY CASE WHEN i.reason='gmail-label-recheck' THEN 1 ELSE 0 END,
+                    CASE WHEN i.reason='ingress-or-project-unavailable' THEN COALESCE(r.last_hold,1) ELSE 0 END,
                     i.rowid LIMIT ?""",
         (route, DELIVERY_CHUNK))]
 
@@ -224,18 +239,292 @@ def renew(host, route, old_pin, new_pin):
             "prior_gaps": gaps, "prior_open_gaps": unresolved}
 
 
-def poll(host, route, *, initialize=False, repair=False, days=None):
-    require(not (initialize and repair) and (days is None or repair), "gmail-monitor-action")
+# Gmail Web has no stable history API. A cursor alone misses old unread mail and
+# messages a person or a reply already marked read. Walk the entire visible list
+# in bounded steps. New feed entries get a chance even during a long walk.
+WEB_THREADS = 2
+WEB_DELIVERIES = 3
+SKIPPED = ("gmail-echo-ignored", "gmail-message-quarantined", "gmail-outside-inbox")
+
+
+def has_inbox_pages(connector):
+    return getattr(getattr(connector, "services", None), "inbox_pages", False) is True
+
+
+def cutover(db, route, pin):
+    renewed = db.execute("SELECT new_baseline FROM gmail_retired WHERE route=? AND new_pin=?",
+                         (route, pin)).fetchone()
+    return history_id(renewed[0]) if renewed else 0
+
+
+def observe(db, route, pin, cycle, ids):
+    """Keep a distinct record even of IDs the current binding cannot ingest."""
+    floor = cutover(db, route, pin)
+    admitted = []
+    for message in ids:
+        require(ingress.connectors.matches(ingress.GMAIL_ID, message), "gmail-search-format")
+        eligible = int(message, 16) > floor
+        if eligible:
+            # A message restored as read never appears in the unread feed. A thread
+            # alone cannot prove its labels. Recheck once per scan under this pin.
+            db.execute("""UPDATE gmail_items SET disposition='pending',reason='gmail-label-recheck'
+                          WHERE route=? AND message=? AND (disposition='omitted' OR
+                            (disposition='refused' AND reason IN ('gmail-outside-inbox','gmail-message-quarantined')))
+                          AND NOT EXISTS (SELECT 1 FROM gmail_seen WHERE route=? AND pin=? AND message=? AND cycle=?)""",
+                       (route, message, route, pin, message, cycle))
+        db.execute("""INSERT INTO gmail_seen VALUES(?,?,?,?,?)
+                      ON CONFLICT(route,pin,message) DO UPDATE SET cycle=excluded.cycle""",
+                   (route, pin, message, cycle, eligible))
+        if eligible:
+            admitted.append(message)
+    ingress.gmail_enqueue(db, route, sorted(set(admitted), key=lambda x: int(x, 16)))
+
+
+def list_inbox(db, host, route, pin):
+    """Save the page before opening any thread. An open changes Gmail's unread flags."""
+    key = (route, pin)
+    with ingress.gmail_transaction(db, host, route, pin) as connector:
+        db.execute("INSERT OR IGNORE INTO gmail_scans(route,pin) VALUES(?,?)", key)
+        cycle, page = db.execute("SELECT cycle,page FROM gmail_scans WHERE route=? AND pin=?", key).fetchone()
+        threads = db.execute("""SELECT 1 FROM gmail_threads WHERE route=? AND pin=? AND state='pending'
+                                LIMIT 1""", key).fetchone()
+        # Drain this finite set before a new scan could refill it with the
+        # same excluded IDs. New unread mail can still join on every poll.
+        draining = False
+        if not page and not threads:
+            db.execute("""INSERT INTO gmail_scan_tail
+                          SELECT ?,?,?,COALESCE(MAX(rowid),0) FROM gmail_items WHERE route=?
+                          ON CONFLICT(route) DO UPDATE SET pin=excluded.pin,cycle=excluded.cycle,last_item=excluded.last_item
+                          WHERE pin!=excluded.pin OR cycle!=excluded.cycle""", (*key, cycle, route))
+            draining = db.execute("""SELECT 1 FROM gmail_items WHERE route=? AND disposition='pending'
+                                     AND (reason IS NULL OR reason='gmail-label-recheck')
+                                     AND rowid<=(SELECT last_item FROM gmail_scan_tail WHERE route=?) LIMIT 1""",
+                                  (route, route)).fetchone()
+        if not threads and not page and not draining:
+            cycle, page = cycle + 1, 1
+            db.execute("UPDATE gmail_scans SET cycle=?,page=1,pages=0,peak=0,reason=NULL WHERE route=? AND pin=?",
+                       (cycle, *key))
+        feed = connector.api("GET", "unread")
+        require(type(feed) is dict and type(feed.get("unread")) is int and feed["unread"] >= 0
+                and isinstance(feed.get("ids"), list) and len(feed["ids"]) <= 100, "gmail-search-format")
+        observe(db, route, pin, cycle, feed["ids"])
+        # A fresh unread-inbox observation may follow a prior archive, removal or quarantine.
+        # Recheck labels at delivery. Never reopen a successful capture on this signal.
+        db.executemany("""UPDATE gmail_items SET disposition='pending',reason=NULL
+                          WHERE route=? AND message=? AND (disposition='omitted' OR
+                          (disposition='refused' AND reason IN ('gmail-outside-inbox','gmail-message-quarantined')))""",
+                       ((route, message) for message in feed["ids"]))
+        db.execute("UPDATE gmail_scans SET unread=?,peak=MAX(peak,?) WHERE route=? AND pin=?",
+                   (feed["unread"], feed["unread"], *key))
+        connector = ingress.gmail_scope(host, route, pin)
+        if threads or draining:
+            return
+        try:
+            batch = connector.api("GET", "inbox", {"page": page})
+            require(type(batch) is dict and "older" in batch and (batch["older"] is None or type(batch["older"]) is bool)
+                    and isinstance(batch.get("rows"), list) and len(batch["rows"]) <= 100, "gmail-search-format")
+        except ValueError as exc:
+            if not ingress.gmail_provider_error(exc) or str(exc) not in {"gmail-web-timeout", "gmail-search-format"}:
+                raise
+            # A stale page of a moving search must not strand the whole delivery queue.
+            ingress.gmail_scope(host, route, pin)
+            db.execute("UPDATE gmail_scans SET page=0,reason='listing-unavailable' WHERE route=? AND pin=?", key)
+            return
+        rows, older = batch["rows"], batch["older"]
+        reason = None if older is not None else "pagination-unconfirmed"
+        if not rows and page == 1 and (feed["unread"] or feed["ids"]):
+            reason = "empty-listing-with-unread-mail"
+        floor = cutover(db, route, pin)
+        fresh = 0
+        for row in rows:
+            require(isinstance(row, list) and len(row) == 2 and all(
+                ingress.connectors.matches(ingress.GMAIL_ID, value) for value in row), "gmail-search-format")
+            thread, anchor = row
+            previous = db.execute("SELECT cycle FROM gmail_threads WHERE route=? AND pin=? AND thread=?",
+                                  (*key, thread)).fetchone()
+            if previous == (cycle,):
+                reason = "listing-changed"
+            else:
+                fresh += 1
+            # Never open a conversation entirely before a binding change.
+            state = "pending" if int(anchor, 16) > floor else "prior-binding"
+            if state == "prior-binding":
+                observe(db, route, pin, cycle, [anchor])
+            db.execute("""INSERT INTO gmail_threads VALUES(?,?,?,?,?,?)
+                          ON CONFLICT(route,pin,thread) DO UPDATE SET
+                          anchor=excluded.anchor,cycle=excluded.cycle,state=excluded.state""",
+                       (*key, thread, anchor, cycle, state))
+        # No advancing cursor on an empty nonterminal page or a repeating list.
+        if not fresh and (rows or older is not False):
+            reason, older = "listing-no-progress", False
+        db.execute("""UPDATE gmail_scans SET page=?,pages=pages+1,reason=COALESCE(?,reason)
+                      WHERE route=? AND pin=?""", (0 if older is False else page + 1, reason, *key))
+        ingress.gmail_scope(host, route, pin)
+
+
+def open_thread(db, host, route, pin):
+    with ingress.gmail_transaction(db, host, route, pin) as connector:
+        row = db.execute("""SELECT thread,anchor,cycle FROM gmail_threads
+                            WHERE route=? AND pin=? AND state='pending' ORDER BY rowid LIMIT 1""",
+                         (route, pin)).fetchone()
+        if not row:
+            return False
+        thread, anchor, cycle = row
+        try:
+            actual, messages = connector.conversation(anchor)
+            require(actual == thread and anchor in messages and len(messages) == len(set(messages)),
+                    "gmail-search-format")
+            state = "listed"
+        except ValueError as exc:
+            if not ingress.gmail_provider_error(exc) or str(exc) not in {
+                    "gmail-search-format", "gmail-web-timeout", "gmail-web-structure-changed",
+                    "gmail-message-unavailable", "gmail-history-conversation-unavailable"}:
+                raise
+            # A broken conversation must not silently vanish or freeze the rest.
+            messages, state = [anchor], "unlisted"
+        ingress.gmail_scope(host, route, pin)
+        observe(db, route, pin, cycle, messages)
+        db.execute("UPDATE gmail_threads SET state=? WHERE route=? AND pin=? AND thread=?",
+                   (state, route, pin, thread))
+        return True
+
+
+def report(db, route, pin):
+    """The read count needs both a distinct locator and a full-body receipt for this pin."""
+    key = (route, pin)
+    scan = db.execute("SELECT cycle,page,pages,reason,unread,peak FROM gmail_scans WHERE route=? AND pin=?", key).fetchone()
+    cycle, page, pages, reason, unread, peak = scan or (0, 1, 0, None, None, 0)
+    seen = db.execute("SELECT COUNT(*) FROM gmail_seen WHERE route=? AND pin=? AND cycle=?", (*key, cycle)).fetchone()[0]
+    threads = dict(db.execute("SELECT state,COUNT(*) FROM gmail_threads WHERE route=? AND pin=? GROUP BY state", key))
+    pending_threads, unlisted = threads.get("pending", 0), threads.get("unlisted", 0)
+    older = db.execute("SELECT COUNT(*) FROM gmail_seen WHERE route=? AND pin=? AND eligible=0", key).fetchone()[0]
+    counts, problems = {}, {}
+    read = waiting = excluded = found = 0
+    for disposition, why, proven, count in db.execute("""
+            SELECT i.disposition,i.reason,r.message IS NOT NULL,COUNT(*)
+            FROM gmail_items i LEFT JOIN gmail_reads r ON r.route=i.route AND r.message=i.message AND r.pin=?
+            WHERE i.route=? GROUP BY i.disposition,i.reason,r.message IS NOT NULL""", (pin, route)):
+        if disposition == "refused" and why in SKIPPED:
+            excluded += count
+            continue
+        found += count
+        counts[disposition] = counts.get(disposition, 0) + count
+        if disposition == "waiting-for-project":
+            waiting += count
+        if proven and disposition in {"captured", "waiting-for-project"}:
+            read += count
+        elif disposition != "pending" or why and why != "gmail-label-recheck":
+            kind = why or "read-unconfirmed"
+            problems[kind] = problems.get(kind, 0) + count
+    gaps = db.execute("SELECT COUNT(*) FROM gmail_gaps WHERE route=? AND pin=? AND coverage='incomplete'", key).fetchone()[0]
+    if not page and not pending_threads and peak > seen:
+        reason = reason or "unread-count-exceeds-listing"
+    prior = db.execute("SELECT COUNT(*) FROM gmail_retired WHERE route=? AND coverage='incomplete'",
+                       (route,)).fetchone()[0]
+    blocked = bool(reason or unlisted or problems or older or gaps or prior)
+    more = bool(page or pending_threads or found != read)
+    status = "partial" if blocked else "more-pending" if more else "current"
+    steps = []
+    if page or pending_threads or counts.get("pending") or counts.get("deferred"):
+        steps.append("Continue polling. Saved work resumes automatically.")
+    if reason or unlisted:
+        steps.append("Check Gmail's inbox view and pagination. The next scan retries missing conversations.")
+    if problems:
+        steps.append("Use issues privately to find unread IDs. Check originals and retry recoverable IDs with gmail-receive.")
+    if "read-unconfirmed" in problems:
+        steps.append("Review earlier receipts with the owner. Do not replay a capture without proof of its contents.")
+    if "gmail-storage-full" in problems:
+        steps.append("Free space without removing the ledgers, then poll again.")
+    if older or gaps or prior:
+        steps.append("Review the previous route or missing period with the owner before recovering older mail.")
+    if waiting:
+        steps.append("Check the host for any tickets still waiting and resume them through the approved project route.")
+    return dict(status=status, scope="dedicated-inbox", cycle=cycle, pages=pages, gmail_unread=unread,
+                coverage="incomplete" if blocked or more else "listed-only", mailbox_total=None,
+                seen_this_scan=seen, found=found, read=read, unread=found-read, excluded=excluded, before_renewal=older,
+                pending_threads=pending_threads, unlisted_threads=unlisted, listing_issue=reason,
+                history_gaps=gaps, earlier_bindings=prior, waiting_at_intake=waiting, states=counts, item_reasons=problems,
+                summary=f"Found {found} distinct messages on this route and read {read}. The mailbox total is unknown.",
+                next=steps)
+
+
+def inspect(host, route, *, issues=False, offset=0):
     pin = ingress.gmail_pin(host, route)
     ingress.gmail_scope(host, route, pin)
     with ingress.gmail_db(host) as db:
         schema(db)
+        with ingress.gmail_transaction(db, host, route, pin):
+            require(db.execute("SELECT 1 FROM cursors WHERE route=? AND pin=?", (route, pin)).fetchone(),
+                    "gmail-monitor-start-required")
+            if not issues:
+                return report(db, route, pin)
+            # The explicit, operator-only view returns locators. Normal output never does.
+            rows = db.execute("""SELECT i.message,COALESCE(i.reason,i.disposition) FROM gmail_items i
+                    LEFT JOIN gmail_reads r ON r.route=i.route AND r.message=i.message AND r.pin=?
+                    WHERE i.route=? AND r.message IS NULL AND NOT
+                      (i.disposition='refused' AND COALESCE(i.reason,'') IN (?,?,?))
+                    UNION ALL SELECT anchor,'conversation-unavailable' FROM gmail_threads
+                      WHERE route=? AND pin=? AND state='unlisted'
+                    ORDER BY 1,2 LIMIT 26 OFFSET ?""", (pin, route, *SKIPPED, route, pin, offset)).fetchall()
+            return dict(status="issues", items=[dict(message=m, reason=r) for m, r in rows[:25]],
+                        next_offset=offset+25 if len(rows) > 25 else None)
+
+
+def inbox_poll(db, host, route, pin):
+    list_inbox(db, host, route, pin)
+    for _ in range(WEB_THREADS):
+        if not open_thread(db, host, route, pin):
+            break
+    with ingress.gmail_transaction(db, host, route, pin):
+        work = pending(db, route)
+        retries = due_retries(db, route, 1)
+        check = db.execute("""SELECT message FROM gmail_items WHERE route=? AND disposition='pending'
+                              AND reason='gmail-label-recheck' ORDER BY rowid LIMIT 1""", (route,)).fetchone()
+        limit = WEB_DELIVERIES - len(retries)
+        work = work[:limit]
+        if check and check[0] not in work:
+            work[-1:] = [check[0]]
+        work += retries
+    for message in work:
+        row, retry = ingress.gmail_deliver(db, host, route, pin, message)
+        if retry and row["status"] == "held":
+            raise ingress.connectors.ProviderError(row["reason"])
+    with ingress.gmail_transaction(db, host, route, pin):
+        return report(db, route, pin)
+
+
+def due_retries(db, route, limit):
+    return [row[0] for row in db.execute("""
+            SELECT r.message FROM gmail_item_retries r JOIN gmail_items i USING(route,message)
+            WHERE r.route=? AND i.disposition='deferred' AND r.due<=?
+            ORDER BY r.due,i.rowid LIMIT ?""", (route, int(time.time()), limit))]
+
+
+def poll(host, route, *, initialize=False, repair=False, days=None):
+    require(not (initialize and repair) and (days is None or repair), "gmail-monitor-action")
+    pin = ingress.gmail_pin(host, route)
+    web = has_inbox_pages(ingress.gmail_scope(host, route, pin))
+    with ingress.gmail_db(host) as db:
+        schema(db)
+        if web and not initialize and not repair:
+            with ingress.gmail_transaction(db, host, route, pin):
+                require(db.execute("SELECT 1 FROM cursors WHERE route=? AND pin=?", (route, pin)).fetchone(),
+                        "gmail-monitor-start-required")
+                # Do not discard an earlier monitor's saved page or bypass a held history gap.
+                saved = db.execute("SELECT 1 FROM gmail_pages WHERE route=?", (route,)).fetchone()
+                gap = db.execute("SELECT 1 FROM gmail_gaps WHERE route=? AND pin=? AND phase!='finished'",
+                                 (route, pin)).fetchone()
+            if not saved and not gap:
+                return inbox_poll(db, host, route, pin)
         with ingress.gmail_transaction(db, host, route, pin) as connector:
             found = db.execute("SELECT cursor FROM cursors WHERE route=?", (route,)).fetchone()
             if found is None:
                 require(initialize, "gmail-monitor-start-required")
                 current = baseline(connector)
                 db.execute("INSERT INTO cursors VALUES(?,?,?)", (route, pin, str(current)))
+                if web:
+                    return {"status": "started", "scope": "dedicated-inbox", "coverage": "incomplete",
+                            "next": "Poll to collect the backlog and new arrivals."}
                 return {"status": "started", "scope": "new-mail-from-now"}
             if initialize:
                 return {"status": "already-started"}
@@ -263,11 +552,8 @@ def poll(host, route, *, initialize=False, repair=False, days=None):
                         return result
                 work = pending(db, route)
             # Reserve some delivery capacity for due retries while new items keep arriving.
-            retries = db.execute("""SELECT r.message FROM gmail_item_retries r JOIN gmail_items i USING(route,message)
-                                    WHERE r.route=? AND i.disposition='deferred' AND r.due<=?
-                                    ORDER BY r.due,i.rowid LIMIT ?""",
-                                 (route, int(time.time()), max(1, DELIVERY_CHUNK // 4))).fetchall()
-            work = work[:DELIVERY_CHUNK - len(retries)] + [row[0] for row in retries]
+            retries = due_retries(db, route, max(1, DELIVERY_CHUNK // 4))
+            work = work[:DELIVERY_CHUNK - len(retries)] + retries
 
         held = omitted = 0
         for message in work:
@@ -303,12 +589,15 @@ def poll(host, route, *, initialize=False, repair=False, days=None):
 def main(argv=None, *, host_factory=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host-dir", required=True, type=Path)
-    parser.add_argument("action", choices=["start", "poll", "repair", "renew"])
+    parser.add_argument("action", choices=["start", "poll", "repair", "renew", "status", "issues"])
     parser.add_argument("route")
+    parser.add_argument("--offset", type=int, help="start of a private issues page")
     parser.add_argument("--days", type=int, choices=range(1, 8), help="owner inbox search window for gap repair")
     parser.add_argument("--expected-old-pin", help="pin of the generation to retire")
     parser.add_argument("--expected-new-pin", help="reviewed pin of the replacement route")
     args = parser.parse_args(argv)
+    if args.offset is not None and (args.action != "issues" or not 0 <= args.offset < 2**63):
+        parser.error("--offset requires issues and a nonnegative index")
     if args.action == "renew":
         if not args.expected_old_pin or not args.expected_new_pin:
             parser.error("renew requires both expected pins")
@@ -318,7 +607,9 @@ def main(argv=None, *, host_factory=None):
         parser.error("--days requires repair")
     try:
         host = (host_factory or ingress.host_api.Host)(args.host_dir)
-        if args.action == "renew":
+        if args.action in {"status", "issues"}:
+            result = inspect(host, args.route, issues=args.action == "issues", offset=args.offset or 0)
+        elif args.action == "renew":
             result = renew(host, args.route, args.expected_old_pin, args.expected_new_pin)
         else:
             result = poll(host, args.route, initialize=args.action == "start", repair=args.action == "repair",
@@ -326,7 +617,11 @@ def main(argv=None, *, host_factory=None):
         print(json.dumps(result))
         return 75 if result["status"] in {"gap", "repair-pending", "partial"} else 0
     except Exception as exc:
-        print(json.dumps({"status": "held", "reason": ingress.gmail_reason(exc)}))
+        reason = ingress.gmail_reason(exc)
+        step = ("Free space in the private service and project folders. Keep the ledgers and poll again."
+                if reason in {"gmail-storage-full", "gmail-history-storage"} else
+                "Restore the approved mailbox and route, then poll again. Check status for saved work.")
+        print(json.dumps({"status": "held", "reason": reason, "coverage": "incomplete", "next": step}))
         return 75
 
 

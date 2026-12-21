@@ -245,7 +245,8 @@ def collect(root, detail):
     name = (re.findall(r'^# Project:\s*(.+)$', project, re.M) or ['Not set'])[0].strip()
     if '{{' in name:
         name = 'Not set'
-    version = (re.findall(r'^current-version: (\S+)$', read(ax / 'CHANGELOG.md'), re.M) or ['Unavailable'])[0]
+    versions = re.findall(r'^current-version: (\S+)$', read(ax / 'CHANGELOG.md'), re.M)
+    version = versions[0] if len(versions) == 1 and versions[0].isprintable() else 'Unavailable'
     plan = read(cfg('PLAN.md'))
     direction = first_paragraph(plan, after='## ') or 'No Plan written yet.'
     tasks = []
@@ -397,7 +398,7 @@ def model_name(m):
 def model_label(m):
     """The banners' Model row (boot.py's rule): claude-opus-5-5[1m] -> Opus 5.5; an unrecognized form unchanged; Unknown when none."""
     m = re.sub(r'\[[^\]]*\]$', '', (m or '').strip()).strip()
-    if not m or '<' in m or m.lower() in ('unknown', 'cleared', 'none', 'n/a') or any(ord(c) < 32 or ord(c) == 127 for c in m):
+    if not m or '<' in m or m.lower() in ('unknown', 'cleared', 'none', 'n/a') or not m.isprintable():
         return 'Unknown'
     x = re.fullmatch(r'claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?', m.lower())
     if x:
@@ -408,20 +409,25 @@ def model_label(m):
     return m
 
 
-def session_view(root, sid):
-    """The Agent and Effort rows: the role's short name from SID's own Marker (else from the session-id Flag's session) and the
-    effort boot.py recorded for that session in _Temp/Context/frames/; None for what is not known."""
+def session_view(root, sid, model, effort, fallback):
+    """Current host report, else this session's display metadata. Only Main uses the model Flag."""
     sid = sid or (read(root / '_Axis/Flags/session-id').splitlines() or [''])[0].strip()
     name = session_role(root, sid)
-    effort = None
     frame = root / '_Temp/Context/frames' / f'{sid}.json'
-    if re.fullmatch(ID_RE, sid or '') and frame.is_file() and not frame.is_symlink():
+    data = {}
+    if name == 'Main' and not any(p.is_symlink() for p in (frame, frame.parent, frame.parent.parent, root / '_Temp')) and frame.is_file():
         try:
-            value = json.loads(read(frame)[:4096]).get('effort')
-            effort = value if isinstance(value, str) and re.fullmatch(r'[A-Za-z][A-Za-z0-9-]{0,15}', value) and value.lower() not in ('unknown', 'none', 'cleared') else None
-        except (ValueError, AttributeError):
-            effort = None
-    return (re.sub(r'(?<=[a-z])(?=[A-Z])', ' ', name) if name else None), effort
+            value = json.loads(read(frame)[:4096])
+            if isinstance(value, dict):
+                data = value
+        except ValueError:
+            pass
+    effort = effort if effort is not None else data.get('effort')
+    if not isinstance(effort, str) or effort.lower() not in ('medium', 'standard', 'default', 'high', 'xhigh', 'max'):
+        effort = None
+    model = model or (data.get('model') if isinstance(data.get('model'), str) else None)
+    shown = model_label(model) if model or name not in (None, 'Main') else fallback
+    return name, effort, shown
 
 
 def clip(s, w):
@@ -443,21 +449,19 @@ def heading_sgr():
 def text(d, width, color):
     sgr = heading_sgr() if color else None
     B = (lambda s: f'\033[{sgr}m{s}\033[0m') if sgr else (lambda s: s)
-    # Layout (User design of 26 November 2026): the Axis banner of `> ` lines between dividers of 27 hyphens, labels padded so
-    # the values align; two blank lines; then each section's title at the left margin, a blank line and its lines indented
-    # three spaces, a blank line before the next title. A line longer than the width, its indent included, is cut with an
-    # ellipsis. Git stays in the background, so it is not shown.
-    rule = '> ' + '-' * 27
+    # Body only. One turn frame surrounds these details and any requested analysis.
     t = d['tasks']
     row = lambda k, v: f">  {(k + ':').ljust(11)}{v}"
-    out = [rule, '>  A X I S   W O R K F L O W', rule,
-           row('Project', d['project']), row('Folder', d['folder_name']), row('Agent', d.get('agent') or 'Unknown'), row('Version', d['version']),
+    out = [row('Project', d['project'])]
+    if not d.get('whatsapp'):
+        out.append(row('Folder', d['folder_name']))
+    out += [row('Agent', d.get('agent') or 'Unknown'), row('Version', d['version']),
            row('Model', d['model_label']), row('Effort', d.get('effort') or 'unknown'), row('Access', d.get('model_access', 'unverified')),
            row('Context', 'Two-pass' if d['context'] == 'Two-Pass' else d['context']), row('Tasks', f"{t['Active']} active"),
            row('Tasks', f"{t['Blocked']} blocked"), row('Notes', d['counts']['Notes']), row('Ideas', d['counts']['Ideas']),
            row('Followups', len(d['followups'])), row('Reminders', len(d['reminders'])), row('Agents', len(d['agents'])),
            row('Snapshot', d['snapshot']['age'] if d['snapshot'] else 'none'),
-           row('Archive', fit_archive(d['archive'], max(width - 14, 20))), rule, '']
+           row('Archive', fit_archive(d['archive'], max(width - 14, 20))), '']
     full = d['detail'] == 'full'
     item = lambda s: clip('   ' + s, width)
     def section(title, lines, empty):
@@ -631,7 +635,7 @@ def plain(s, width=0):
 
 def session_role(root, sid):
     """The role row name from this session's own Marker, through the shipped role table; None when the session is
-    unknown, stopped or malformed, or when AXIS_ROLE names another role. Opens nothing but the Marker."""
+    unknown, stopped or malformed, or when AXIS_ROLE names another role. Declared channels also need current private scope."""
     if not sid or not re.fullmatch(ID_RE, sid):
         return None
     marker = root / '_Axis/Agents' / (sid + '.md')
@@ -653,6 +657,18 @@ def session_role(root, sid):
     declared = 'auxiliary' if declared == 'external' else declared
     if declared and declared not in (row['name'].lower(), row['title'].replace(' ', '').lower()):
         return None
+    if row['name'] in ('Assistant', 'Axel') or (row['name'] == 'Auxiliary' and (
+            os.environ.get('AXIS_SURFACE') or any(s.startswith(('surface:', 'axel-group-pin:')) for s in lines))):
+        try:
+            helper = Path(__file__).with_name('startup-state.py')
+            if helper.is_symlink() or helper.stat().st_nlink != 1:
+                return None
+            spec = importlib.util.spec_from_file_location('axis_status_scope', helper)
+            state = importlib.util.module_from_spec(spec); spec.loader.exec_module(state)
+            if not state.SurfaceReader(root).private_channel(lines, row['name']):
+                return None
+        except Exception:
+            return None
     return row['name']
 
 
@@ -1272,6 +1288,9 @@ def main():
     ap.add_argument('--format', choices=('text', 'html', 'json', 'memo'), default='text')
     ap.add_argument('--view', choices=('status', 'needs', 'brief', 'due', 'prune'), default='status')
     ap.add_argument('--session')
+    ap.add_argument('--model', help='the host-reported model for this session')
+    ap.add_argument('--effort', help='the known Axis effort for this session')
+    ap.add_argument('--transport', default='standard', help='actual host transport for display only: whatsapp, plain or standard')
     ap.add_argument('--surface', choices=('terminal', 'chat'), default='terminal')
     ap.add_argument('--if-due', action='store_true')
     ap.add_argument('--now')
@@ -1289,6 +1308,9 @@ def main():
             print('status: --format html is for ^status; --format memo needs --view brief', file=sys.stderr)
             return 2
         return brief_main(a, root)
+    if (a.session is not None or os.environ.get('AXIS_ROLE')) and session_role(root, a.session) not in ('Main', 'Auxiliary', 'Assistant'):
+        print("NOT FOR THIS SESSION: project status is for the User's own sessions.")
+        return 3
     try:
         d = collect(root, a.detail)
     except ValueError as error:
@@ -1304,7 +1326,8 @@ def main():
         print(out)
     else:
         width = a.width or 80
-        d['agent'], d['effort'] = session_view(root, a.session)
+        d['agent'], d['effort'], d['model_label'] = session_view(root, a.session, a.model, a.effort, d['model_label'])
+        d['whatsapp'] = a.transport == 'whatsapp'
         term = os.environ.get('TERM', '')
         color = a.color == 'always' or (a.color == 'auto' and sys.stdout.isatty() and term not in ('', 'dumb') and not os.environ.get('NO_COLOR'))
         print(text(d, width, color))

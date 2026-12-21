@@ -8,7 +8,7 @@ With --recover it renews nothing and prints the files to re-read after compactio
 With --recover-id (--remembered, --transcript, --host) it renews nothing and writes nothing: ADOPT {ID} (exit 0) when exactly one live
 Main record for this project and host matches the session-id Flag and the remembered copy (the transcript copy only when there is
 no remembered copy), any binding of this host session names it, and startup is not held; otherwise, or for a linked control folder, ASK (exit 5).
-Exit 0 prints OK, the SID_ line for roles with a reply frame (plus any items to handle, then their filled-in reply frame); 3 KILLED; 4 LOST LEASE (missing Marker); 6 FOREIGN MAIN, TAKEN OVER or STARTUP HELD;
+Exit 0 prints OK, internal identity and reply guidance for user-facing roles (plus any items to handle); 3 KILLED; 4 LOST LEASE (missing Marker); 6 FOREIGN MAIN, TAKEN OVER or STARTUP HELD;
 7 READ-ONLY (the host refused the renewal); 8 VERSION CHANGED or VERSION UNVERIFIED; 9 MERGE HELD (a merge is pending or unverified); 10 CONTEXT LOST (a context check failed); 11 EFFORT LOW (checked before renewal: not renewed, no shared writes); 2 an error (a malformed or refused call).
 Stopped means retired: an ordinary turn that meets VERSION CHANGED removes this session's own Marker and, for Main, hands back
 the session-id Flag as ^shutdown does (exit 8, STOPPED); after VERSION UNVERIFIED, or a VERSION CHANGED seen by --check-only or
@@ -55,7 +55,7 @@ MAIN_SUBJECT=next(r['subject'] for r in SESSION_ROLES if r['exclusive'])
 def model_label(model):
     """The banners' Model row (boot.py's rule): the reported model id in readable form; an unrecognized form unchanged; Unknown when none."""
     m=re.sub(r'\[[^\]]*\]$','',(model or '').strip()).strip()
-    if not m or '<' in m or m.lower() in ('unknown','cleared','none','n/a') or any(ord(c)<32 or ord(c)==127 for c in m):return 'Unknown'
+    if not m or '<' in m or m.lower() in ('unknown','cleared','none','n/a') or not m.isprintable():return 'Unknown'
     x=re.fullmatch(r'claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?',m.lower())
     if x:return x[1].title()+' '+x[2]+('.'+x[3] if x[3] else '')
     x=re.fullmatch(r'(gpt|gemini|grok)-(\d[0-9a-z.]*)((?:-[0-9a-z.]+)*)',m.lower())
@@ -70,8 +70,10 @@ def role_of(first):
 a=argparse.ArgumentParser(description='Axis per-turn lease check');a.add_argument('--session',required=True);a.add_argument('--boot-version');a.add_argument('--recover',action='store_true',help='read-only: list the recovery set and state pointers; renews nothing')
 a.add_argument('--check-only',action='store_true',help='validate the existing lease without renewing it or writing context/host state')
 a.add_argument('--prove',nargs=2,metavar=('CHECK_ID','ANSWERS'),help="answer a context check: 'a | b | c'");a.add_argument('--reloaded',action='store_true',help='record a reload the context check ordered');a.add_argument('--gate',action='store_true',help='before a commit, push, spawn, publication or deletion: a context check is due after 10 minutes')
-a.add_argument('--model',help='your model id, for the Messaging Banner (for Main, the model this session started with)');a.add_argument('--effort',help='your model effort when known')
-a.add_argument('--interaction',help='channel on WhatsApp, SMS and equivalent messaging channels; interactive on a terminal or desktop app')
+a.add_argument('--model',help='your model id, for the reply frame (for Main, the model this session started with)');a.add_argument('--effort',help='your model effort when known')
+a.add_argument('--interaction',help='group on a shared channel, channel on private messaging, interactive on a terminal or desktop app')
+a.add_argument('--transport',default='standard',help='actual host transport: whatsapp, plain or standard')
+a.add_argument('--approved-folder',help='exact home-relative display path already approved for this shared audience')
 a.add_argument('--recover-id',action='store_true',help='read-only: re-establish a Main Session ID when the remembered one and the latest SID_ line differ or one is missing')
 a.add_argument('--remembered',default='');a.add_argument('--transcript',default='');a.add_argument('--host',default='')
 a.add_argument('--retire-stopped',action='store_true',help='after VERSION CHANGED or VERSION UNVERIFIED: remove your own Marker and hand back session-id (Main), as ^shutdown does')
@@ -86,7 +88,7 @@ if o.move and not o.stop_check:a.error('--move needs --stop-check')
 if o.check_only:sys.dont_write_bytecode=True
 # The helpers this turn loads (host-effort.py and others) leave no bytecode in _Axis/Resources: the turn writes nothing there.
 sys.dont_write_bytecode=True
-# Form F, the owner's choice of 11 December 2026: the reply frame's lines start with this typed bar. An output stream that
+# The session banner and WhatsApp footer start with this typed bar. An output stream that
 # cannot encode it (a legacy code page) switches to UTF-8, else escapes it, so the frame never fails a turn.
 BAR='▌'
 for change in ({'encoding':'utf-8'},{'errors':'backslashreplace'}):
@@ -111,6 +113,20 @@ def safe_file(path):
             elif not stat.S_ISREG(info.st_mode) or info.st_nlink!=1:return False
         return True
     except (OSError,ValueError):return False
+
+def group_hold():
+    print('STOP: keep WhatsApp group intake disabled. Use the private desk.')
+    sys.exit(9)
+
+group_chat=(o.interaction or '').strip().lower()=='group' and o.transport.strip().lower()=='whatsapp'
+if group_chat:
+    # A private identity never becomes the group reader. Only a bounded rehearsal can check a shared role.
+    if o.recover_id or o.recover or o.gate or o.move or o.stop_check or not safe_file(marker):group_hold()
+    try:
+        with marker.open() as source:
+            header=role_of(source.readline(256).rstrip('\n'))
+        if not header or header['name']!='GroupAgent':group_hold()
+    except (OSError,UnicodeError):group_hold()
 
 @contextmanager
 def open_startup_record(path,limit,*,prefix=False):
@@ -336,26 +352,88 @@ def displacement(killed=False):
     return notice, when, retired, bindings
 
 
-def project_title():
-    """The Project name the banners show: Line 1 of _Instructions/PROJECT.md, else Not set."""
+# Presentation never consults private project documents or decides admission.
+frame_role=None
+effort_helper=[]
+def effort_shown(value):
+    """An effort name recognized by the shipped scale. Unrecognized or unavailable reports stay omitted."""
+    if value.lower() in ('minimal','off','fast','low','medium','standard','default','high','xhigh','max'):return value
+    if value.lower() in ('none','unknown','cleared'):return ''
+    if not effort_helper:return ''  # Do not load fresh code to present an unverified or changed version.
+    try:return effort_helper[0].axis_level(value) or ''
+    except (Exception,SystemExit):return ''
+
+def display_folder(shared):
     try:
-        if safe_file(root/'_Instructions/PROJECT.md'):
-            with open(root/'_Instructions/PROJECT.md',encoding='utf-8',errors='replace') as handle:found=re.match(r'# Project: (.+)',handle.readline(400))
-            if found and found.group(1).strip() and '{{' not in found.group(1) and all(ord(c)>=32 for c in found.group(1).strip()):return found.group(1).strip()
-    except OSError:pass
-    return 'Not set'
+        home=Path.home()
+        folder=('~' if root==home else '~/'+root.relative_to(home).as_posix()) if root.is_relative_to(home) else root.as_posix()
+        folder=folder.rstrip('/')+'/'
+        if folder.isprintable() and (not shared or folder.startswith('~/') and folder==o.approved_folder):return folder
+    except (OSError,RuntimeError,ValueError):pass
+    return ''
 
+def restricted_display():
+    if frame_role['exclusive']:return False
+    if frame_role['name'] not in ('Auxiliary','Assistant','Axel'):return True
+    try:
+        lines=marker_bytes.decode().splitlines()
+        if (frame_role['name']=='Auxiliary' and not os.environ.get('AXIS_SURFACE')
+                and not any(s.startswith(('surface:', 'axel-group-pin:')) for s in lines)):return False
+        path=root/'_Axis/Resources/startup-state.py'
+        if not safe_file(path):return True
+        spec=importlib.util.spec_from_file_location('axis_turn_scope',path)
+        state=importlib.util.module_from_spec(spec);spec.loader.exec_module(state)
+        return not state.SurfaceReader(root).private_channel(lines,frame_role['name'])
+    except Exception:return True
 
-def frame_status(project,word,plain=False):
-    """The status line: `{Project} - {WORD}...`, in Form F with the bar and bold; plain for SMS and other plain-text channels."""
-    text=f'{project} - {word}...'
-    return text if plain else f'{BAR} **{text}**'
+def identity_lines():
+    """The session's verified role and current version. Never borrow Main's model for another role."""
+    frame={}
+    if frame_role['exclusive']:
+        try:
+            path=root/'_Temp/Context/frames'/f'{o.session}.json'
+            if safe_file(path):frame=json.loads(path.read_text(encoding='utf-8',errors='replace')[:4096])
+            if not isinstance(frame,dict):frame={}
+        except (OSError,ValueError):frame={}
+    model=o.model or (frame.get('model') if isinstance(frame.get('model'),str) else '')
+    if not model and frame_role['exclusive']:
+        try:model=(root/'_Axis/Flags/model').read_text().splitlines()[0].strip() if safe_file(root/'_Axis/Flags/model') else ''
+        except (OSError,IndexError,UnicodeError):model=''
+    title=next((r['title'] for r in SESSION_ROLES if r['name']==frame_role['short']),frame_role['title'])
+    tag=' v'+installed if installed and installed.isprintable() else ' (version unavailable)'
+    shown=model_label(model)
+    if o.transport=='whatsapp':
+        return f'{BAR} AXIS{tag} - {title} - {shown}'
+    effort=o.effort if o.effort is not None else frame.get('effort')
+    if isinstance(effort,str) and len(effort)<=64 and effort.isprintable():
+        value=effort_shown(effort.strip())
+        if value:shown+=' '+value
+    shared=restricted_display() or (o.interaction or '').strip().lower()=='group' or frame.get('interaction')=='group'
+    folder=display_folder(shared)
+    plain=o.transport=='plain'
+    head='AXIS WORKFLOW'+tag
+    who=f'{title}, {shown}'
+    lines=['SID_'+o.session,'',head if plain else f'{BAR} **{head}**',who if plain else f'{BAR} {who}']
+    if folder:lines.append(folder if plain else f'{BAR} {folder}')
+    return '\n'.join(lines)
 
+def frame_status(word):
+    text=word if word=='READY' else word+'...'
+    return text if o.transport=='plain' else f'{BAR} **{text}**'
 
-def status_line(word):
-    """STOPPED only for a session that has ended and retired its Marker; BLOCKED for one that is held but may continue."""
-    return 'Status line, the last line: '+frame_status(project_title(),word)
-
+def status_line(word, message=None, action=None):
+    """A held or retired session keeps the exact notices. Never infer a lost identity."""
+    if action is None:
+        action=('Confirm retirement and cleanup. Start a new session to continue.' if word=='STOPPED' else
+                'Explain the hold, who can resolve it and how to resume.')
+    if o.transport=='whatsapp':
+        footer=identity_lines() if frame_role else 'Use only verified session details for the WhatsApp footer.'
+        if message:return message+'\n\n'+action+'\n\n'+footer
+        return 'WhatsApp: required notice first. '+action+' No visible ID, banner, path or status. After one blank line end with only:\n'+footer
+    opening=identity_lines() if frame_role else 'Use only your previously verified opening.'
+    heading="What's Next" if o.transport=='plain' else "### What's Next"
+    body=message or 'Give the required notice and any cleanup in the body. Preserve exact-output exceptions.'
+    return '\n\n'.join((opening,body,heading,action,frame_status(word)))
 
 def save_context(name,record,create=False):
     """Write one of this session's own records as a new single-link regular file inside a real _Temp/Context of this project
@@ -469,7 +547,7 @@ def versions(log_bindings=None):
         if not safe_file(path):raise OSError('unsafe version source')
         matches=re.findall(r'^current-version: (\S+)$',path.read_text(),re.M)
         installed=matches[0] if len(matches)==1 else None
-    except OSError:installed=None
+    except (OSError,UnicodeError):installed=None
     try:
         path=root/'_Axis/Tracking'/f'{o.session}.md'
         if not safe_file(path):raise OSError('unsafe own binding')
@@ -497,10 +575,10 @@ def versions(log_bindings=None):
 #   STATUS [started] {kind} {handle} {label}    kind: helper, seat, process, monitor, schedule or task; a process handle is
 #                                               pid:{n}, port:{n} or pid:{n},port:{n}; a helper or seat handle is its Session ID
 #   STATUS [spawn] {seat} {label} bound {time}  (Monitoring) counts as a started helper
-#   STATUS [ended] {handle} {how}               closes it; {how} `kept` and how it runs names one the owner keeps detached
+#   STATUS [ended] [kind] {handle} {how}               closes it; {how} `kept` and how it runs names one the owner keeps detached
 #   STATUS [return] {seat} stopped | re-issued  (Monitoring) closes that seat; accepted or rejected does not, because a host
 #                                               may still hold a returned helper as continuable until Main closes it
-# A process is checked as well: a live process ID or a listening local port still runs, whatever the record says, and one
+# A process is checked as well: a live process ID (unless reused) or a listening local port still runs, and one
 # whose process and port are both gone has stopped. A helper or seat whose Marker is still present and fresh still runs.
 # The host's own task list (Claude Code's background tasks and agents) is the accelerator; this record is the portable form.
 STARTED_KINDS=('helper','seat','process','monitor','schedule','task')
@@ -517,15 +595,28 @@ def own_lines():
 UNREADABLE={'kind':'record','handle':'own Tracking file','label':'','since':None,'closed':None,
             'state':'your own record of what this session started cannot be read (a link, not a file, or unreadable): '
                     'check the host\'s task list and stop each one, then make that file readable'}
-def process_state(handle):
+def reused_pid(pid,recorded):
+    """Only a verified later start rules out this process. Old entries and unavailable probes stay conservative."""
+    if not recorded:return False
+    try:
+        helper=root/'_Axis/Resources/track-process.py'
+        if not safe_file(helper):return False
+        spec=importlib.util.spec_from_file_location('axis_stop_identity',helper)
+        state=importlib.util.module_from_spec(spec);spec.loader.exec_module(state)
+        start=state.process_start(pid)
+        return bool(start and start>recorded)
+    except Exception:return False
+def process_state(handle,recorded=None):
     """'running', 'gone' or None (not a process handle, or nothing checkable here) for pid:{n} / port:{n} handles."""
     parts=dict(x.split(':',1) for x in handle.split(',') if re.fullmatch(r'(pid|port):[1-9]\d{0,6}',x))
     if not parts:return None
     seen=[]
     if 'pid' in parts and os.name!='nt':  # on Windows os.kill would end the process; there the record alone decides
-        try:os.kill(int(parts['pid']),0);seen.append(True)
-        except ProcessLookupError:seen.append(False)
-        except (PermissionError,OSError,OverflowError):seen.append(True)
+        alive=True
+        try:os.kill(int(parts['pid']),0)
+        except ProcessLookupError:alive=False
+        except (OSError,OverflowError):pass
+        seen.append(alive and not reused_pid(parts['pid'],recorded))
     if 'port' in parts:
         # Both loopback addresses, each written out (REV F1): a server bound to `localhost` often listens on ::1 only.
         import socket
@@ -557,18 +648,33 @@ def inventory():
         words=text.split()
         if kind in ('started','spawn'):
             what,handle,label=started_entry(kind,words,text)
-            entries[handle]={'kind':what,'handle':handle,'label':label,'since':when,'closed':None}
-            if handle in order:order.remove(handle)
-            order.append(handle)
-        elif words and words[0] in entries:
+            key=what,handle
+            entry=entries[key]={'kind':what,'handle':handle,'label':label,'since':when,'closed':None}
+            start=re.search(r'(?:^| )\[pid-start=(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)\]$',label)
+            if start and what in ('process','task','monitor'):
+                try:dt.datetime.fromisoformat(start[1][:-1])
+                except ValueError:pass
+                else:entry.update(pid_start=start[1],label=label[:start.start()])
+            if key in order:order.remove(key)
+            order.append(key)
+        elif words:
+            if kind=='ended' and len(words)>1 and words[0] in STARTED_KINDS:
+                key=(words[0],words[1])
+                if key not in entries:continue
+                words=words[1:]
+            else:
+                # A legacy untyped ending cannot safely close two different things.
+                choices=[k for k in entries if k[1]==words[0] and (kind!='return' or k[0] in ('helper','seat'))]
+                if len(choices)!=1:continue
+                key=choices[0]
             how=' '.join(words[1:])
-            if kind=='ended' or re.match(r'(stopped|re-issued)\b',how):entries[words[0]]['closed']=how or 'ended'
+            if kind=='ended' or re.match(r'(stopped|re-issued)\b',how):entries[key]['closed']=how or 'ended'
     running,stopped,kept=[],[],[]
-    for handle in order:
-        e=entries[handle]
+    for key in order:
+        e=entries[key];handle=e['handle']
         if re.match(r'kept\b\W*\w',e['closed'] or ''):  # the owner's exception, with how it runs: it runs detached on purpose and the stop block names it
             e['state']='kept';kept.append(e);continue
-        state=process_state(handle) if e['kind'] in ('process','task','monitor') else None
+        state=process_state(handle,e.get('pid_start')) if e['kind'] in ('process','task','monitor') else None
         if e['kind'] in ('helper','seat') and marker_live(handle):e['state']='its Marker is still live'
         elif state=='running':
             e['state']='still running'+(' (recorded as ended)' if e['closed'] else '')
@@ -576,10 +682,19 @@ def inventory():
                 e['state']+=('; if another program now holds this port, not this session\'s process, append on the owner\'s word '
                              f'STATUS [ended] {handle} kept (not this session\'s: {{what holds it}})')
         elif state=='gone':e['state']='gone'
-        elif e['closed'] is None:e['state']='not recorded as ended'+(' (a returned helper stays open until Main records that it closed it)' if e['kind'] in ('helper','seat') else '')
+        elif e['closed'] is None:e['state']='not recorded as ended'+(' (a returned helper stays open until its spawner closes it)' if e['kind'] in ('helper','seat') else '')
         else:e['state']='ended'
         (stopped if e['state'] in ('gone','ended') else running).append(e)
+    for path in sorted(agents.glob('*Z.md')):
+        if any((kind,path.stem) in entries for kind in ('helper','seat')):continue
+        if marker_live(path.stem) and spawned_here(path):
+            running.append(dict(kind='helper',handle=path.stem,label='missing start record',since=None,closed=None,state='its Marker is still live'))
     return running,stopped,kept
+def spawned_here(path):
+    try:lines=path.read_text(errors='replace').splitlines()
+    except OSError:return False
+    row=role_of(lines[0]) if lines else None
+    return bool(row and row['created_by']=='spawner' and 'spawned-by: '+o.session in lines)
 def describe(e):
     return f"{e['kind']} {e['handle']}"+(f" ({e['label']})" if e['label'] else '')
 def cleanup_line(stopped,kept):
@@ -595,22 +710,25 @@ def running_lines(running,*,can_record=True):
     out=['Clean-up not finished: this session started these, which still run:']+['  - '+describe(e)+': '+e['state'] for e in running]
     out.append('Stop each one, using the host\'s own task list where it has one (Claude Code: its background tasks and agents), '
                +('then append STATUS [ended] {handle} stopped for each to your own Tracking file; ' if can_record else 'although this session can no longer record it; ')
-               +'confirm that no child process or port is left. Never stop what this session did not start, such as the owner\'s own gateway on port 18789. '
+               +'confirm that no child process or port is left. Verify process identity before stopping it, since IDs can be reused. Never stop what this session did not start, such as the owner\'s own gateway on port 18789. '
                'Until nothing is left, do not say this session has stopped: tell the owner what still runs.')
     return out
 def other_sessions():
     """Fresh, untombstoned Markers other than this session's own and the seats it started (they are its clean-up)."""
-    mine={started_entry(k,w.split(),w)[1] for _,k,w in (own_lines() or []) if k in ('started','spawn')}
-    out=[]
+    started=(started_entry(k,w.split(),w) for _,k,w in (own_lines() or []) if k in ('started','spawn'))
+    mine={handle for kind,handle,_ in started if kind in ('helper','seat')}
+    out=[];helpers=[]
     for p in sorted(agents.glob('*Z.md')):
         if p.stem==o.session or p.stem in mine or not STAMP.fullmatch(p.stem) or not safe_file(p) or os.path.lexists(agents/(p.stem+'.kill')):continue
         try:
             lines=p.read_text(errors='replace').splitlines()[:8];age=time.time()-p.stat().st_mtime
         except OSError:continue
-        if age>=3600 or not lines:continue
+        if age>=3600 or not lines or spawned_here(p):continue
         host=next((v[6:].strip() for v in lines if v.startswith('host: ')),'')
-        out.append({'session':p.stem,'subject':lines[0][:120],'host':host,'idle_minutes':max(0,int(age//60))})
-    return out
+        row=role_of(lines[0])
+        group=helpers if row and row['created_by']=='spawner' else out
+        group.append({'session':p.stem,'subject':lines[0][:120],'host':host,'idle_minutes':max(0,int(age//60))})
+    return out,helpers
 def outside_connections():
     """For a shutdown before a move: the connections outside this folder that Axis knows of, from project records."""
     found=[]
@@ -620,10 +738,26 @@ def outside_connections():
             for row in re.findall(r'^\|\s*([^|\n]+?)\s*\|\s*([^|\n]+?)\s*\|',surfaces.read_text(errors='replace'),re.M):
                 if row[0] not in ('Surface','Channel') and not set(row[0])<=set('-: '):found.append(f'channel {row[0]} ({row[1]})')
         except OSError:pass
-    for p in sorted((root/'_Axis/Schedules').glob('*Z.md')):
+    # Only the move list needs the checked schedule payload. A title or nested status is not activation.
+    schedules=root/'_Axis/Schedules'
+    codec=None
+    if schedules.is_symlink():found.append('check activation by hand for schedules (linked folder)')
+    for p in sorted(schedules.glob('*Z.md')) if not schedules.is_symlink() else ():
+        if not STAMP.fullmatch(p.stem):continue
         try:
-            if safe_file(p):found.append(f'schedule {p.stem} ({p.read_text(errors="replace").splitlines()[0].lstrip("# ").strip()[:80]})')
-        except (OSError,IndexError):pass
+            if not safe_file(p) or p.stat().st_size>131072:raise ValueError
+            if codec is None:
+                helper=root/'_Axis/Resources/coordination-record.py'
+                if not safe_file(helper):raise ValueError
+                spec=importlib.util.spec_from_file_location('axis_move_record',helper)
+                codec=importlib.util.module_from_spec(spec);spec.loader.exec_module(codec)
+            title,payload=codec.decode(p.read_text(encoding='utf-8'))
+            if (payload.get('family')!='Schedules' or payload.get('id')!=p.stem or payload.get('subject')!=title
+                    or payload.get('schedule_schema')!='axis.schedule/v1' or payload.get('status') not in ('draft','paused','retired','active')):
+                raise ValueError
+            if payload['status']=='active':found.append(f'schedule {p.stem} ({title})')
+        except (OSError,ValueError,TypeError,RecursionError,ImportError,AttributeError):
+            found.append(f'check activation by hand for {p.stem} (record unavailable or invalid)')
     plugins=root/'_Axis/PLUGINS.md'
     if safe_file(plugins):
         try:
@@ -636,7 +770,7 @@ def outside_connections():
 def stop_check():
     """--stop-check: read-only. Exit 0 when nothing this session started still runs, 12 when something does."""
     running,stopped,kept=inventory()
-    others=other_sessions()
+    others,helpers=other_sessions()
     print('STOP CHECK: '+('RUNNING' if running else 'CLEAN'))
     if running:
         for line in running_lines(running):print(line)
@@ -645,10 +779,13 @@ def stop_check():
         print('Other sessions are running in this project; ask the owner to end them first ('
               +'; '.join(f"{x['subject']} {x['session']}"+(f" on {x['host']}" if x['host'] else '')+f", idle {x['idle_minutes']} min" for x in others)
               +') and wait for the answer: the owner ends them, or says to stop anyway.')
+    if helpers:
+        print('Helpers of other sessions (their spawners close them): '
+              +'; '.join(f"{x['subject']} {x['session']}" for x in helpers)+'.')
     move=outside_connections() if o.move else []
     if move:print('Outside connections to re-point after the move: '+'; '.join(move)+'.')
     print(json.dumps({'state':'running' if running else 'clean','session':o.session,'running':running,'stopped':stopped,'kept':kept,
-                      'other_sessions':others,'outside_connections':move,'writes':'none'}))
+                      'other_sessions':others,'other_helpers':helpers,'outside_connections':move,'writes':'none'}))
     sys.exit(12 if running else 0)
 
 def held(label,code,reason,*,starting=False,after=()):
@@ -722,6 +859,7 @@ try:
     first=(marker_bytes.decode().splitlines() or [''])[0];age=time.time()-marker_info.st_mtime
 except OSError:missing()
 role=role_of(first)
+if group_chat and (not role or role['name']!='GroupAgent'):group_hold()
 if role is None:
     held('LOST LEASE',4,'Your Marker role is malformed.')
 # 3.16: a process the launcher declared (AXIS_ROLE) serves only through its own role's Marker; its helpers keep theirs.
@@ -760,14 +898,10 @@ def check_main_lease():
             held('FOREIGN MAIN',6,f'another Main session ({p.stem}) is live; ownership is contested.')
 if role['exclusive']:check_main_lease()
 items=[]
-# Idle is not lost (2.01): a Marker at or over one hour old counts as dead for OTHER sessions deciding whether they may
-# become Main, but its own session may resume when nothing replaced it - no tombstone (checked above), no live foreign
-# Main (checked above), and for Main the session-id Flag still names this session.
-if age>=3600 and not o.check_only:
-    items.append(f'this session was idle {int(age//60)} minutes; its lease was renewed because no other session replaced it - mention it to the user in one line')
 # Renewal refused by a read-only host (sandbox or file system) is not a missing Marker: report it, fail closed.
 readonly='READ-ONLY: this host refused to renew your Marker (read-only sandbox or file system); the Marker is still present. Make no shared writes and do not create or repair any Marker; ask the user to rerun this session with write access.'
 installed,booted=versions()
+frame_role=role if role['reply_frame'] else None
 def utc_stamp():
     now=dt.datetime.now(dt.timezone.utc);return now.strftime('%Y.%m.%d.%H.%M.%S.')+f'{now.microsecond//1000:03d}Z'
 def hand_back():
@@ -857,11 +991,17 @@ def retire_own(label,reason):
     clear_block()
     print(f'{label}: {reason} This session is now retired: its Marker was removed'+(' and the session-id Flag handed back' if handback=='verified' else '')+'. Make no further writes.')
     print(json.dumps({'state':'retired','reason':label,'session':o.session,'marker_removed':removed,'identity_handback':handback,'installed_version':installed,'boot_version':booted,'writes_allowed':False}))
-    if handback in ('changed','unverified'):print('The session-id Flag could not be handed back; the next start reports it.')
-    print(cleanup_line(done,kept))
-    print('Tell the user: This session has stopped because Axis was updated since it started. Start a new session to continue.' if label=='VERSION CHANGED'
-          else 'Tell the user: This session has stopped because its Axis version cannot be verified. Start a new session to continue.')
-    print(status_line('STOPPED'))
+    cleanup=cleanup_line(done,kept)
+    reason=('This session has stopped because Axis was updated since it started.' if label=='VERSION CHANGED'
+            else 'This session has stopped because its Axis version cannot be verified.')
+    if label=='VERSION CHANGED' and booted.isprintable() and installed.isprintable():
+        reason+=f' Axis changed from v{booted} to v{installed}.'
+    body='\n\n'.join((reason,cleanup) if o.transport=='whatsapp' else (cleanup,reason))
+    print('Tell the user:')
+    if handback in ('changed','unverified'):
+        print(status_line('BLOCKED',body,'The session-id Flag could not be handed back. Have the owner check recovery at the next start.'))
+    else:
+        print(status_line('STOPPED',body,'Start a new session to continue.'))
     sys.exit(8)
 def version_stop(label,reason):
     # VERSION CHANGED retires in one step (Main's decision of 11 December after CHK-SRT, F3): the session is certainly obsolete,
@@ -871,13 +1011,12 @@ def version_stop(label,reason):
     held(label,8,reason,after=('Stopped means retired: before you reply, run python3 _Axis/Resources/turn.py --session '+o.session+' --retire-stopped '
                                'and relay what it prints. It removes your own Marker'+(' and hands back the session-id Flag' if role['exclusive'] else '')+
                                ', so the next start becomes Main without a question. Until it succeeds this session is blocked, not stopped.',))
-if role['version_bound'] and (root/'_Axis/CHANGELOG.md').exists():
+if role['version_bound'] and (booted or os.path.lexists(root/'_Axis/CHANGELOG.md')):
     if not installed or not booted:version_stop('VERSION UNVERIFIED','The installed or own boot version cannot be verified.')
     if installed!=booted:version_stop('VERSION CHANGED','Loaded Axis rules differ from the installed version; a fresh Axis session is required.')
 if o.retire_stopped:
     print('RETIRE REFUSED: no stop applies to this session (its loaded Axis version matches the installed one); nothing changed.');sys.exit(2)
 effort_floor=['medium']  # the table's floor once effort_below() has read it; named in the EFFORT LOW advice
-effort_helper=[]
 def effort_scale():
     """host-effort.py, which reads the effort table Effort-Scale.md, loaded once (no bytecode); raises when it cannot load."""
     if not effort_helper:
@@ -886,12 +1025,6 @@ def effort_scale():
         spec=importlib.util.spec_from_file_location('axis_turn_effort',helper);scale=importlib.util.module_from_spec(spec);spec.loader.exec_module(scale)
         effort_helper.append(scale)
     return effort_helper[0]
-def effort_shown(value):
-    """The effort as the banners show it, as boot.py shows it: a report the 3.34 names place keeps its spelling; another the
-    effort table places shows as its Axis level (`X-High` as `xhigh`); any other stays as reported."""
-    if value.lower() in ('none','minimal','off','fast','low','medium','standard','default','high','xhigh','max'):return value
-    try:return effort_scale().axis_level(value) or value
-    except (Exception,SystemExit):return value
 def effort_below(value):
     """One effort scale (EFS, Task 2026.12.11.07.46.28.954Z): host-effort.py effort_class() over Effort-Scale.md decides; the
     3.34 names decide when that helper cannot load or answer."""
@@ -1224,7 +1357,7 @@ def recover(exit=True):
         out.append('State: '+' | '.join(state) if state else 'State: no own records found')
         out.append('Keep every User hold or limit a summary mentions; never take approval for a User-only action from a summary alone.')
     if total>65536:out.append(f'This set is {total//1024} KB; if reloads repeat, save and recommend a fresh session.')
-    if exit:out+=['Handle before answering: '+x for x in items if not x.startswith('this session was idle')]
+    if exit:out+=['Handle before answering: '+x for x in items]
     keep,size=[],0
     for n,x in enumerate(out):
         if size+len(x)+1>1950:keep.append(f'(+{len(out)-n} more lines; run turn.py without --recover for every item)');break
@@ -1248,7 +1381,8 @@ if o.prove or o.reloaded:
     for x in r.get('tail',[]):print(x)
     sys.exit(r.get('code',0))
 print('OK: lease renewed.')
-if role['reply_frame']:print('SID_'+o.session)
+if frame_role:
+    print(('Session (internal): '+o.session) if o.transport=='whatsapp' else identity_lines()+'\n')
 if role['created_by'] in ('helper','claim'):
     # Compaction recovery for Main and each declared role: the role file it serves under, pinned by checksum.
     guide=root/'_Axis/Roles'/(role['file']+'.md')
@@ -1271,36 +1405,19 @@ if role['name'] in ('Main','Auxiliary','Assistant') and not o.gate:
         spec=importlib.util.spec_from_file_location('axis_status_brief',Path(__file__).with_name('status.py'));brief=importlib.util.module_from_spec(spec);spec.loader.exec_module(brief)
         for x in brief.due_lines(root,o.session):print(x)
     except Exception:pass
-if role['reply_frame']:
-    project=project_title()  # the status line names the Project as the startup banner does
-    # The reply frame filled in: the Messaging Banner and the status line. Model, effort
-    # and surface come from --model/--effort/--interaction, else from the frame boot.py wrote for this session, else (Main) the model Flag.
-    frame={}
-    try:
-        path=root/'_Temp/Context/frames'/f'{o.session}.json'
-        if safe_file(path):frame=json.loads(path.read_text(encoding='utf-8',errors='replace')[:4096])
-        if not isinstance(frame,dict):frame={}
-    except (OSError,ValueError):frame={}
-    model=o.model or (frame.get('model') if isinstance(frame.get('model'),str) else '')
-    if not model and role['exclusive']:
-        try:model=(root/'_Axis/Flags/model').read_text().splitlines()[0].strip() if safe_file(root/'_Axis/Flags/model') else ''
-        except (OSError,IndexError,UnicodeError):model=''
-    effort=(o.effort if o.effort is not None else frame.get('effort') if isinstance(frame.get('effort'),str) else '') or ''
-    effort=effort.strip() if re.fullmatch(r'[A-Za-z][A-Za-z0-9-]{0,15}',effort.strip()) and effort.strip().lower() not in ('unknown','none','cleared') else ''
-    effort=effort_shown(effort) if effort else ''
-    shown=model_label(model)+(' '+effort if effort else '');surface=o.interaction or (frame.get('interaction') if isinstance(frame.get('interaction'),str) else '')
-    # Owner's design of 11 December 2026 in Form F: the two-line Messaging Banner and the status line, on every surface.
-    title=f'AXIS WORKFLOW v{installed}' if installed else 'AXIS WORKFLOW (version unavailable)'
-    who=next((r['title'] for r in SESSION_ROLES if r['name']==role['short']),role['title'])+' - '+shown  # an Assistant on a shared channel shows as Assistant
-    print('Reply frame: open every reply that hands the turn back to the user with the two banner lines and one blank line; end it with one blank line and the status line as its last line, on every surface. '
-          'A message with nothing new is one line beginning "* ", with no banner, no status line and no Log; a report worth giving is logged first. '
-          'Every message you send that carries something new, including interim notes sent through a message tool, gets the Messaging Banner and the status line; a message with nothing new is one line beginning `* `, with no frame; on terminals, text written while you keep working gets no frame.')
-    print(f'Messaging Banner (terminals, desktop apps and WhatsApp):\n{BAR} **{title}**\n{BAR} {who}')
-    print('Status line, the last line; when two apply, the first of these:\n'
-          f'{frame_status(project,"STOPPED")} only when this session has ended and retired its Marker\n'
-          f'{frame_status(project,"BLOCKED")} when this session is held and cannot make changes until the owner chooses\n'
-          f'{frame_status(project,"ASKING")} when the turn ends on a question the work depends on\n'
-          f'{frame_status(project,"WORKING")} while background work you started will report back\n'
-          f'{frame_status(project,"WAITING")} when the turn is complete and nothing you started runs')
-    if surface not in ('interactive','terminal'):
-        print(f'SMS and other plain-text channels, the same lines with no bar and no asterisks:\n{title}\n{who}\n{frame_status(project,"WAITING",plain=True)}')
+if frame_role:
+    print('Reply frame: progress messages have no frame. A ping with nothing new is one line beginning "* ". Substantive reports are logged first. Preserve exact-output and mandatory notices.')
+    print('Before returning: check the question AND standing assignment against the applicable order and evidence. Respect stops and limits. Continue useful authorized steps inline, including independent work. Verify who will act and how they will report back before detaching. Disclose any forced manual restart.')
+    if o.transport=='whatsapp':
+        print('WhatsApp: answer, question or important notice first. Include next steps and any required reading in the body. No visible ID, banner, path or status. After one blank line end with only:')
+        print(identity_lines())
+    else:
+        heading="What's Next" if o.transport=='plain' else "### What's Next"
+        print('Use the opening above, one blank line, then the answer. Immediately above the final state write '+heading+
+              ' with the required owner action or verified outcome, who acts, why and how. Link required reading. One blank line before the state alone:')
+        print(f'{frame_status("STOPPED")} only after retirement and verified cleanup\n'
+              f'{frame_status("BLOCKED")} for a pause, limit or no safe route\n'
+              f'{frame_status("ASKING")} only for a specific required owner action\n'
+              f'{frame_status("WORKING")} for live work with a verified return\n'
+              f'{frame_status("WAITING")} only for a named external event with verified watcher and return\n'
+              f'{frame_status("READY")} only when all applicable outcomes are verified')

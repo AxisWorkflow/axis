@@ -112,6 +112,8 @@ The Principles, the Rules that bind every agent, and the Directives whose bodies
 
 - **Lazy-load.** Load details from Tasks, Follow-Ups, Logs, Snapshots, Notes only when needed.
 
+- **Check the documentation when in doubt.** When Practices or Rules leave Axis intent unclear, follow [Practices > References > Documentation Boundary].
+
 - **Be quiet when told.** When an instruction includes "quietly", do it without narrating.
 
 - **Verify before delivering.** Always confirm that your work meets the requirements.
@@ -173,5 +175,5 @@ The Principles, the Rules that bind every agent, and the Directives whose bodies
 - **Testing Calibration:** A verification test fails to pass.
 <!-- END GENERATED: _Axis/Resources/Default-Directives.md > triggers: Ask Questions|Verify Completion|Lazy-Load Context|Fault Tolerance|Maintain Valid Links|Testing Calibration -->
 
-read-token: 4c00d9bc56d8c71f
+read-token: f35803b94bddc165
 <!-- axis:role-text:end -->

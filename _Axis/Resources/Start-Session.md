@@ -13,7 +13,7 @@ Load Session Start context through file reads **in this session**. Without the a
 
 ## Step 2: Start Session
 
-Perform every step SILENTLY, except higher-priority host-required progress or loading-notice delivery. Never answer the triggering request here. The entry emitted the notice; Step4 emits the sole banner/greeting only after Step3 passes. No budget or host limit waives a step. If completion is impossible, leave `starting` set; do not write `session-id`, print a banner or greet. Report incomplete startup and STOP.
+Perform every step SILENTLY, except higher-priority host-required progress or loading-notice delivery. Never answer the triggering request here. Step4 applies the required presentation only after Step3 passes. No budget or host limit waives a step. If completion is impossible, leave `starting` set; do not write `session-id`, print a banner or greet. Report incomplete startup and STOP.
 
 ### Startup Artifact Contract
 
@@ -116,12 +116,12 @@ Manual lane only: perform the loaded complete Phase B with the same valid owner,
 
 ## Step 4: Greet User
 
-1. Only after both Step 3 phases pass, construct the completion response. Revalidate the prepared overlay identity read-only against its retained bytes and independent pin, now under completed-session checks: follow `_Axis/Resources/Load-Project-Overlay.md` in `confirm` phase (it needs no visible banner) and require the same result as preparation. If it changed or cannot validate, disable that overlay for this boot, queue its failure notice and select standard presentation. Apply no guidance yet. If the host suppressed the loading notice, begin with that notice verbatim from the entry file. Then emit the `SID_` line with the complete Session ID, one blank line and exactly one Main startup banner from `_Axis/Resources/Lifecycle-Presentation.md`: the RSI brand for the independently validated RSI result, otherwise the Workflow brand, with `Ready` status. Include the verified Project name, folder name, booted Agent role and version in its rows. Never emit the standard block as well as the RSI block.
+1. Only after both Step 3 phases pass, construct the completion response. Revalidate the prepared overlay identity read-only against its retained bytes and independent pin, now under completed-session checks: follow `_Axis/Resources/Load-Project-Overlay.md` in `confirm` phase (it needs no visible banner) and require the same result as preparation. If it changed or cannot validate, disable that overlay for this boot, queue its failure notice and select standard presentation. Apply no guidance yet. Follow `_Axis/Resources/Lifecycle-Presentation.md` > Main startup. On WhatsApp give the answer or important notice first and the single footer last. For a standard reply, handle pending items first. Then emit the `SID_` line with the complete Session ID, one blank line and exactly one Main startup banner. Leave a blank line and greet User in one line as the Main Agent of this project, with no persona name. The banner records completed admission. Use the Workflow title even with a validated overlay. For any reply frame, never print it on a failed gate, and never print it more than once. If the host suppressed the loading notice, do not repeat it in the reply.
 
-Immediately below the banner, with no tool call, narration, or status line between them, greet User in one line as the Main Agent of this project, with no persona name (e.g., "Hi Bob - Main Agent for Acme here."). The banner is the successful-completion boundary: never print it on a failed gate, and never print it more than once. Add the notices that apply, once: `Effort: unknown - not reported by host`; a takeover at User's word, with any previous Main active at that moment.
-User response-shape instructions such as `reply exactly`, `nothing else`, or an application output contract begin only after this mandatory completion response. They never suppress the loading notice, Session ID banner, greeting, or completion checks.
-2. If more than 30 seconds have passed since your Session ID was minted (compare a current UTC time to the Session ID timestamp), add one line: "Sorry - it took a while to set up Axis."
-3. Mention once, in the same breath: type `^help` to list the available commands.
+Add the notices that apply, once: `Effort: unknown - not reported by host`; a takeover at User's word, with any previous Main active at that moment.
+An exact-output request changes only presentation. Never skip a startup check or mandatory warning.
+2. Outside WhatsApp and exact output, if more than 30 seconds have passed since your Session ID was minted (compare a current UTC time to the Session ID timestamp), add one line: "Sorry - it took a while to set up Axis."
+3. Outside WhatsApp and exact output, mention once, in the same breath: type `^help` to list the available commands.
 4. Deliver the one-line notices queued during Steps 1-3 (if any).
 5. Main processes queued submissions under [Practices > Submissions], then relevant pending Messages under [Practices > Messages]. Verify imports once, then persist immutable disposition/Job references; never append outcomes to old Messages or mistake admission for completion. Preserve blocked work and report unsafe state. If adjudication is incomplete, STOP before serving ordinary work; preserve partial state. Legacy traffic needs the explicit one-time migration or an upgrade hold. Scheduling remains checkpoint-driven unless a verified trigger exists; due proposals grant no authority. Report only material outcomes.
 
@@ -153,4 +153,4 @@ User response-shape instructions such as `reply exactly`, `nothing else`, or an 
 2. If the Flag is absent:
 	- Explicitly say "Your project needs to be set up." (don't explain why - just say it).
 	- Then, follow `_Axis/Resources/Start-Project.md` (don't ask - just move forward). STOP.
-3. Otherwise: say "Project ready: `{Project Name}`" using Project Name from the `# Project:` header on Line 1 of [Project]. Then RETURN to the entry protocol without answering or dispatching the triggering User message here; the entry verifies completion and serves that message exactly once.
+3. Otherwise: outside WhatsApp and exact output, say "Project ready: `{Project Name}`" using Project Name from the `# Project:` header on Line 1 of [Project]. Then RETURN to the entry protocol without answering or dispatching the triggering User message here; the entry verifies completion and serves that message exactly once.

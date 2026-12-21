@@ -10,7 +10,7 @@ a process and never reads credentials, session transcripts, history or state dat
 Codex's own session records (consent()): Codex records a thread's live effort, a change inside the session included,
 only in its state database (`threads.reasoning_effort` in `state_N.sqlite` under its SQLite home) and in the thread's
 rollout file (`turn_context` lines under $CODEX_HOME/sessions/). consent() reads them for the thread CODEX_THREAD_ID
-names, and only when this computer's record `_Axis/Flags/codex-session-effort` says `yes`, the User's answer to the
+names, and only when the project record `_Axis/Flags/codex-session-effort` says `yes`, the User's answer to the
 question boot.py asks; `permission yes|no` on the command line writes that record and nothing else.
 
 Codex is the only host read (checked against codex-cli 0.174.0). The session counts as Codex when the nearest
@@ -534,7 +534,7 @@ STATE_DB = re.compile(r'state_([0-9]{1,4})\.sqlite')
 
 
 def permission(root):
-    """The User's recorded answer for this computer, 'yes' or 'no'; None when never asked or the record does not read."""
+    """The User's recorded answer for this project folder, 'yes' or 'no'; None when never asked or the record does not read."""
     path = Path(root) / PERMISSION
     try:
         if path.is_symlink() or not path.is_file():
@@ -605,6 +605,21 @@ def sqlite_home(env, system=SYSTEM):
     return Path(value).expanduser() if value else home
 
 
+def _quiet_wal(database):
+    """Identify a checkpointed WAL database with no journal present. Never ignore live or inaccessible WAL data."""
+    with database.open('rb') as stream:
+        info = os.fstat(stream.fileno())
+        if stream.read(20)[18:] != b'\x02\x02':
+            return None
+    for suffix in ('-wal', '-journal'):
+        try:
+            os.lstat(str(database) + suffix)
+        except FileNotFoundError:
+            continue
+        return None
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
 def _database_row(folder, thread):
     """(effort, rollout path) from the newest `state_N.sqlite` in FOLDER, opened read-only; None without a row."""
     import sqlite3
@@ -621,16 +636,26 @@ def _database_row(folder, thread):
         return None
     database = max(found)[1]
     uri = 'file:' + urllib.parse.quote(str(database)) + '?mode=ro'
-    connection = sqlite3.connect(uri, uri=True, timeout=2)
-    try:
-        columns = {row[1] for row in connection.execute('PRAGMA table_info(threads)')}
-        if not {'id', 'reasoning_effort'} <= columns:
-            return None
-        path = 'rollout_path' if 'rollout_path' in columns else 'NULL'
-        row = connection.execute(f'SELECT reasoning_effort, {path} FROM threads WHERE id = ?', (thread,)).fetchone()
-    finally:
-        connection.close()
-    return (row[0], row[1]) if row else None
+    # Opening a closed WAL database even with mode=ro can create -wal and -shm. Only on a stable, journal-free
+    # snapshot can immutable=1 avoid that. On a live one SQLite needs its normal sidecars to see committed effort.
+    def lookup(options):
+        connection = sqlite3.connect(uri + options, uri=True, timeout=2)
+        try:
+            columns = {row[1] for row in connection.execute('PRAGMA table_info(threads)')}
+            if not {'id', 'reasoning_effort'} <= columns:
+                return None
+            path = 'rollout_path' if 'rollout_path' in columns else 'NULL'
+            row = connection.execute(f'SELECT reasoning_effort, {path} FROM threads WHERE id = ?', (thread,)).fetchone()
+            return (row[0], row[1]) if row else None
+        finally:
+            connection.close()
+
+    quiet = _quiet_wal(database)
+    if quiet is not None:
+        row = lookup('&immutable=1')
+        if _quiet_wal(database) == quiet:
+            return row
+    return lookup('')
 
 
 def _rollout(home, thread, named):
@@ -645,23 +670,43 @@ def _rollout(home, thread, named):
     return found[0] if len(found) == 1 else None
 
 
+def _tail_lines(stream):
+    """Read backwards in 64 KiB blocks. Reassemble split lines before decoding, even a partial final line."""
+    end = stream.seek(0, os.SEEK_END)
+    suffix = []
+    while end:
+        size = min(end, 65536)
+        end -= size
+        stream.seek(end)
+        block = stream.read(size)
+        if len(block) != size:
+            raise OSError('rollout changed size')
+        parts = re.split(rb'[\r\n]', block)
+        suffix.append(parts.pop())
+        if parts:
+            yield b''.join(reversed(suffix))
+            yield from reversed(parts[1:])
+            suffix = [parts[0]]
+    if suffix:
+        yield b''.join(reversed(suffix))
+
+
 def _rollout_effort(path):
-    """(True, effort) from the last `turn_context` line of a rollout file; (False, None) when it has none."""
-    seen, effort = False, None
-    with open(path, encoding='utf-8', errors='replace') as handle:
-        for line in handle:
-            if '"turn_context"' not in line:
+    """The last complete turn_context wins. A long tool result must never hide an earlier effort drop."""
+    with open(path, 'rb') as handle:
+        for line in _tail_lines(handle):
+            if b'"turn_context"' not in line:
                 continue
             try:
-                item = json.loads(line)
+                item = json.loads(line.decode('utf-8', errors='replace'))
             except ValueError:
                 continue  # a line still being written
             if not isinstance(item, dict):
                 continue
             payload = item.get('payload')
             if item.get('type') == 'turn_context' and isinstance(payload, dict):
-                seen, effort = True, payload.get('effort')
-    return seen, effort
+                return True, payload.get('effort')
+    return False, None
 
 
 def thread_effort(thread, env=None, system=SYSTEM):
@@ -698,7 +743,7 @@ def thread_effort(thread, env=None, system=SYSTEM):
 
 def consent(root, harness=None, env=None, read=read_process, start=None, system=SYSTEM):
     """How the Codex consent rule decides this start; None when it does not apply (not a Codex thread). Never raises.
-      {'decision': 'ask'}                        no answer recorded on this computer
+      {'decision': 'ask'}                        no answer recorded for this project folder
       {'decision': 'withheld'}                   the User answered no: assume low
       {'decision': 'read', 'effort', 'source'}   the User answered yes and the records state the effort
       {'decision': 'unread', 'why'}              the User answered yes and the records do not tell: assume low"""
@@ -723,7 +768,7 @@ def consent(root, harness=None, env=None, read=read_process, start=None, system=
 
 def main(argv):
     """`host-effort.py [HARNESS]` prints what observe() sees; `host-effort.py permission yes|no [--root DIR]` records
-    the User's answer for this computer; `host-effort.py permission` prints the recorded one."""
+    the User's answer for this project folder; `host-effort.py permission` prints the recorded one."""
     if argv[:1] != ['permission']:
         print(json.dumps(observe(harness=argv[0] if argv else None)))
         return 0

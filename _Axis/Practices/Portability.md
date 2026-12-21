@@ -7,6 +7,8 @@ Everything a project knows lives in its folder. A project moves as the whole fol
 
 A project moves by `^shutdown`, then a copy of the whole folder. There is no other transfer procedure, and nothing in `^save`, `^resume` or start-up prepares for or checks a move.
 
+For a requested move with an Axel gateway, have Main and the operator reconcile outstanding work and stop the old receiver and wake services before shutdown. For enrolled routines, follow [Portability and host move fencing](../Resources/axel-routines.md#portability-and-host-move-fencing) at the source before shutdown and at the destination before service resumes.
+
 When User asks to move the project:
 
 1. Run `^shutdown move`: it names the project's other running sessions, asks User to end them first and waits for the answer (end them, or stop anyway), stops this Main, and its Shutdown Log lists the outside connections to re-point after the move.

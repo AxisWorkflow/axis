@@ -17,6 +17,8 @@
 
 - **Lazy-load.** Load details from Tasks, Follow-Ups, Logs, Snapshots, Notes only when needed.
 
+- **Check the documentation when in doubt.** When Practices or Rules leave Axis intent unclear, follow [Practices > References > Documentation Boundary].
+
 - **Be quiet when told.** When an instruction includes "quietly", do it without narrating.
 
 - **Verify before delivering.** Always confirm that your work meets the requirements.

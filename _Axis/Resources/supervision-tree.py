@@ -53,27 +53,40 @@ def retirement(path):
     if not os.path.lexists(q):return None
     info=q.lstat()
     if not stat.S_ISREG(info.st_mode) or info.st_nlink!=1 or info.st_size>4096:raise ValueError('invalid retirement record')
-    value=json.loads(q.read_text());ids=re.findall(r'^project-id: (\S+)\s*$',project_file(path,'PROJECT.md').read_text(),re.M)
+    value=json.loads(q.read_text())
+    if not isinstance(value,dict) or not isinstance(value.get('destination_id'),str) or not value['destination_id']:raise ValueError('invalid retirement record')
+    ids=re.findall(r'^project-id: (\S+)\s*$',project_file(path,'PROJECT.md').read_text(),re.M)
     if len(ids)!=1 or value.get('schema')!=1 or value.get('source_id')!=ids[0] or value.get('source_preserved') is not True or not re.fullmatch(r'\d{4}(?:\.\d{2}){5}\.\d{3}Z',value.get('transaction','')):raise ValueError('retirement identity mismatch')
     return value['destination_id']
 
-def discover(root,limit=50000):
+def discover(root,limit=50000,*,administration=False):
     root=Path(root).absolute()
     if root!=root.resolve() or not root.is_dir():raise ValueError('canonical non-linked root required')
     found=[];held=[];retired=[];visited=0
+    opaque={n.casefold() for n in OPAQUE}
     def walk(parent,ancestor,depth,readonly):
         nonlocal visited
         try:entries=sorted(parent.iterdir(),key=lambda p:p.name)
         except OSError as error:held.append({'path':str(parent.relative_to(root)),'reason':type(error).__name__});return
         for p in entries:
             if p.name.startswith('.') or p.name in OPAQUE or p.name.endswith('_X'):continue
+            if administration and (p.name.casefold() in opaque or p.name.casefold().endswith('_x')):continue
             try:s=p.lstat()
             except OSError as error:held.append({'path':str(p.relative_to(root)),'reason':type(error).__name__});continue
+            if administration and stat.S_ISLNK(s.st_mode):
+                held.append({'path':p.relative_to(root).as_posix(),'reason':'linked entry not followed'});continue
             if not stat.S_ISDIR(s.st_mode):continue
             visited+=1
             if visited>limit:raise ValueError('discovery bound exceeded; no complete coverage claim')
-            rel=p.relative_to(root).as_posix();ro=readonly or p.name.endswith('_U')
-            try:is_project=recognized(p)
+            rel=p.relative_to(root).as_posix();ro=readonly or p.name.endswith('_U') or (administration and p.name.casefold().endswith('_u'))
+            try:
+                is_project=recognized(p)
+                if administration and os.path.lexists(p/'_Axis'):
+                    # A partial or linked parent cannot silently become a transparent directory.
+                    if (not is_project or any(os.path.lexists(p/d) and not stat.S_ISDIR((p/d).lstat().st_mode)
+                                              for d in ('_Config','_Instructions'))
+                            or any(os.path.lexists(p/b) and not anchored(p,b) for b in BRIEFS)):
+                        held.append({'path':rel,'reason':'incomplete or linked project anchors'});continue
             except OSError as error:held.append({'path':rel,'reason':type(error).__name__});continue
             if is_project:
                 try:destination=retirement(p)

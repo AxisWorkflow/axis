@@ -17,6 +17,8 @@ A Cross-Examination should happen in isolation from the rest of the Workflow. A 
 
 ## Main Agent: Preparing a Cross-Examination
 
+When a claim depends on correspondence, Main checks [private channel history](../Resources/Channel-History.md#inspect-and-verify-locally) across the project and archive. Report coverage gaps before drawing conclusions. Give the examiner only extracts approved for that reader.
+
 ### 1. Behavior and Settings
 
 The CX role text in `_Axis/Roles/CX.md` carries the Cross Examiner's stance, compiled at release from [Template-Mindset] at these levels: Reasoning 2, Exploration 1, Eagerness -2, Skepticism 2, Familiarity -2, Verbosity -2, Simplicity -2, Precision 2, Generalization -2, Rigor 2, Creativity -2, Transparency -2, Budget -1, and CX Frequency 0. Main carries that role text verbatim in the spawn prompt and does not restate it. A CX Subagent does NOT follow the project Mindset in `_Instructions/MINDSET.md`.

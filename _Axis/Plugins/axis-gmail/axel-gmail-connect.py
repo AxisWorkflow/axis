@@ -151,7 +151,7 @@ class Connect:
         need(not first.startswith(("Assistant:", "Axel:")), "assistant-cannot-set-up-its-own-mail")
         need(first.startswith("Main:"), "main-session-required")
 
-    def project(self):
+    def project(self, *, inspect=False):
         accounts = load(CORE / "assistant-accounts.py", "assistant_accounts_connect")
         owners = load(CORE / "axel-project-owner.py", "axel_project_owner_connect")
         store = accounts.core.Store(self.root)
@@ -174,6 +174,8 @@ class Connect:
         need(len(surfaces) == 1 and api.routing.ALIAS.fullmatch(surfaces[0]), "assistant-surface-required")
         facts = dict(project=pid, root=str(self.root), account=account, peer=values["email"],
                      main=self.args.session, assistant=assistant, surface=surfaces[0])
+        if inspect:
+            return facts
         kept = self.state["done"].get("project")
         if kept is not None and kept != facts and set(kept) == set(facts) \
                 and all(kept[k] == facts[k] for k in facts if k != "main"):
@@ -229,6 +231,8 @@ class Connect:
         need(check == manifest, "runtime-copy-changed")
         # Continue in the installed copy, so the gateway never runs code a project can change.
         program = installed / "Plugins/axis-gmail" / Path(__file__).name
+        if getattr(self.args, "action", None) == "stage-runtime":
+            return dict(status="staged", version=version, monitor=False, mailbox_access=False)
         argv = [sys.executable, "-I", "-B", str(program), *(a for a in self.argv if a != "--install-runtime")]
         if self.runtime_runner is not None:
             raise Continued(self.runtime_runner(argv))
@@ -310,8 +314,18 @@ class Connect:
     def mailbox(self):
         code, result = self.enroll("--verify")
         if code != 0 or result.get("status") not in ("mailbox-verified", "existing-verified"):
-            raise Wait("owner-sign-in", "The assistant's mailbox is not signed in yet in the browser window I opened. "
-                       "Please finish signing in to " + self.state["done"]["project"]["account"] + " there.")
+            reason = result.get("reason")
+            if reason == "gmail-web-signed-out":
+                raise Wait("owner-sign-in", "Please sign in to Axel’s dedicated mailbox in its isolated browser.")
+            if reason in ("gmail-web-unavailable", "gmail-web-timeout"):
+                raise Wait("browser-unavailable", "Check the isolated gateway and browser. Sign-in is unverified.")
+            if reason == "gmail-web-tab-unavailable":
+                raise Wait("mailbox-tab", "Open Gmail in the existing isolated browser for this mailbox.")
+            if reason == "gmail-web-editor-open":
+                raise Wait("open-editor", "Please check the open draft in the isolated browser. Axis left it untouched.")
+            if reason in ("gmail-web-second-account", "gmail-primary-mailbox-mismatch"):
+                raise Wait("mailbox-mismatch", "Check the dedicated account and browser profile before continuing.")
+            raise Wait("mailbox-unverified", "Check the local registration and the Gmail page in the isolated browser.")
         session = self.service / "gmail-session.json"
         pin = result.get("session_sha256") or hashlib.sha256(connectors.io.private_bytes(session, 16384)).hexdigest()
         return self.done("mailbox", account=result["account"], session_ref=str(session), session_sha256=pin)
@@ -378,11 +392,22 @@ class Connect:
         for gid in reversed(ids):
             try:
                 event = connector.receive({"message": gid})
-            except connectors.ProviderError:
+            except connectors.ProviderError as exc:
+                if str(exc) in {"gmail-web-timeout", "gmail-web-unavailable", "gmail-web-signed-out",
+                                "gmail-web-page-unexpected", "gmail-primary-mailbox-mismatch"}:
+                    raise
                 continue
             if match(event):
                 return gid
         return None
+
+    def show_challenge(self, shown):
+        remaining = int(shown["expires_epoch"] - self.now())
+        need(remaining > 0, "pilot-expired-or-changed")
+        raise Wait("owner-challenge", "Send one new email from " + shown["send_from"] + " to "
+                   + shown["send_to"] + ". Use only the line below as the body. Omit your signature. "
+                   + "Time left in seconds is " + str(remaining) + ".\n" + shown["email_body"],
+                   email_body=shown["email_body"], expires_epoch=shown["expires_epoch"])
 
     def challenge(self):
         """The owner's authenticated challenge, then the one fixed reply in its thread; never sent twice."""
@@ -392,6 +417,8 @@ class Connect:
             if not self.state.get("prepared"):
                 self.state["prepared"] = pilot.pilot(host, self.route, op, "prepare", services=self.services, now=self.now)
                 self.save_state()
+                # No matching message could be in the mailbox before we show a fresh challenge.
+                self.show_challenge(self.state["prepared"])
             shown = self.state["prepared"]
             trial = None
             if self.state.get("replying"):
@@ -401,14 +428,12 @@ class Connect:
                     if str(exc) != "pilot-no-send-to-reconcile":
                         raise
                     self.state.pop("replying")
+                    self.save_state()
             if trial is None:
+                need(self.now() < shown["expires_epoch"], "pilot-expired-or-changed")
                 gid = self.find(lambda e: e.get("audience") == "private" and e["body"].strip() == shown["email_body"])
                 if gid is None:
-                    need(self.now() < shown["expires_epoch"], "challenge-expired-start-again")
-                    raise Wait("owner-challenge", "Please send one email from " + shown["send_from"] + " to "
-                               + shown["send_to"] + " with exactly this text and nothing else (no signature): "
-                               + shown["email_body"] + " . Send it within 30 minutes. Its last 16 characters are the route fingerprint "
-                               + shown["fingerprint"] + ".", email_body=shown["email_body"])
+                    self.show_challenge(shown)
                 self.state["replying"] = True  # from here on a run only looks the reply up
                 self.save_state()
                 trial = pilot.pilot(host, self.route, op, "reply", message=gid, services=self.services, now=self.now)
@@ -571,13 +596,34 @@ def main(argv=None, **injected):
     parser.add_argument("--state-dir")
     parser.add_argument("--config")
     parser.add_argument("--browser-profile")
-    parser.add_argument("action", choices=("next", "status", "approve-service", "new-challenge"))
+    parser.add_argument("--confirmed-idle", action="store_true", help="Owner approved the preview and the operator is idle")
+    parser.add_argument("action", choices=("next", "status", "approve-service", "new-challenge",
+                                           "stage-runtime", "check-connection", "repair-preview", "repair-apply"))
     parser.add_argument("value", nargs="?")
     args = parser.parse_args(argv)
     args.runtime = args.runtime or "~/.axis/axel-runtime"
     try:
         run = Connect(args, sys.argv[1:] if argv is None else argv, **injected)
-        if args.action == "status":
+        if args.action in {"stage-runtime", "check-connection", "repair-preview", "repair-apply"}:
+            from types import SimpleNamespace
+            run.who()
+            run.main_lease()
+            helper = run.plugin("axel-gmail-recover")
+            context = SimpleNamespace(api=api, connectors=connectors, DRIVER=DRIVER, SCHEMA=SCHEMA, HERE=HERE,
+                                      OPERATIONS=OPERATIONS, write_private=write_private)
+            key = "_Axis/Secrets/session-keys/" + args.session + ".key"
+            if args.action == "check-connection":
+                result = helper.inspect_local(context, run, key)
+                for field in ("placement", "binding", "repairable"):
+                    result.pop(field, None)
+            elif args.action == "stage-runtime":
+                args.install_runtime = True
+                helper.check_private_main(context, run, key)
+                result = run.runtime()
+                need(result, "stage-from-approved-project-copy")
+            else:
+                result = helper.repair(context, run, key)
+        elif args.action == "status":
             run.who()
             run.load_state() if run.service.is_dir() else None
             result = {"status": "recorded", "route": args.route, "done": [s for s in STEPS if s in run.state["done"]]}
@@ -590,9 +636,11 @@ def main(argv=None, **injected):
             else:
                 # A new challenge after the last one expired; a sent reply is never sent again.
                 need(not run.state.get("sent"), "challenge-already-answered-by-reply")
+                need(not run.state.get("replying"), "reconcile-reply-first")
+                run.pilot().expired_unused(api.Host(run.service), run.route, run.operation(),
+                                           run.state.get("prepared"), run.now)
                 run.state["attempt"] = run.state.get("attempt", 1) + 1
                 run.state.pop("prepared", None)
-                run.state.pop("replying", None)
             run.save_state()
             result = {"status": "recorded", "route": args.route}
         else:

@@ -3,11 +3,11 @@
 
 ## What it does
 
-While the route is served, the connector reads every message that reaches the dedicated Gmail or Workspace mailbox and hands it to the Axis core with its sender, the provider's verdicts, the words and the time. This connector sends only what the core hands it, to the one recipient the core names. The core decides what a message means: mail is the Project Owner's instruction only when its single From is the address recorded in the Project Owner file and Gmail's own SPF, DKIM and DMARC results pass for it; every other message is data, read and recorded like the owner's. Mail works with Gmail only; this is a stated limit. A user may write a different connector Plugin for another mail service.
+Collect mail from one dedicated Gmail or Workspace inbox. Only the verified Project Owner can give instructions. Reading grants no reply permission. The gateway authorizes each send to one recipient. Other services need their own Plugin.
 
 ## While the route is held
 
-While this Plugin is off, not approved or changed, the monitor stops before it reads the mailbox: Axis keeps no new mail and does not move its saved position, and the mail stays in Gmail. Message IDs already queued stay pending. When the Plugin is usable again, the next poll reads on from the saved position and retries the queued IDs; `gmail-reconcile ROUTE --days N` re-reads a window of up to seven days.
+While the Plugin is off, unapproved or changed, the monitor stops before reading Gmail or moving its saved position. The next authorized poll resumes saved work.
 
 ## Needs
 
@@ -35,7 +35,9 @@ Each run does the next steps it can and stops where someone must act: it prints 
 6. It writes the evidence (source `program-observed`) and the route approval (`axis.axel-owner-review/v1`). The approval lasts as long as the Setting Route approval expiry says: by default it does not expire.
 7. It previews one change to the isolated OpenClaw profile: the monitor entry `plugins.entries.axis-axel-gateway.config`. Install the [bundled OpenClaw extension](../../Resources/axel-openclaw/openclaw.plugin.json) in that profile first, under `^openclaw`. On the owner's yes Main runs `approve-service CODE` with the code the preview shows. The next run makes the change, validates the profile and starts the monitor.
 
-`status` lists the finished steps. A run never opens a second sign-in and never sends a second reply: an uncertain reply is looked up on the next run. When the challenge was not sent in time, `new-challenge` starts a fresh one. When the binding, the programs, the settings or the account change, the route approval no longer fits: the next run moves the old approval aside and asks for a new round trip.
+For an idle private route see [Gmail receiver maintenance](../../Resources/axel-host.md#gmail-receiver-maintenance). Run `check-connection` locally. Use `stage-runtime` for a separate copy. Require approval of `repair-preview` before `repair-apply`.
+
+`status` lists the finished steps. A run never opens a second sign-in and never sends a second reply: an uncertain reply is looked up on the next run. Show the challenge before search. Resume with `next` after a search timeout. Require an expired, unused trial and the owner’s word for `new-challenge`. When the binding, the programs, the settings or the account change, the route approval no longer fits: the next run moves the old approval aside and asks for a new round trip.
 
 The program refuses to run for an Assistant session (`assistant-cannot-set-up-its-own-mail`), with its service folder inside a project, and refuses the owner's route approval when the route's projects name more than one Project Owner (`owner-review-needs-one-owner`). A gateway that serves several people keeps the operator set-up below, and its route approval must come from someone other than the operator who enrolled it. Where Main cannot run programs it tells the owner: "The assistant's mailbox needs Axis to run its gateway program, and this host does not allow it. Your desk and local assistant keep working. Open this project once in an Axis host that can run programs on this computer, and I will finish there."
 
@@ -51,7 +53,7 @@ python3 -B "$AXEL_PLUGIN/axel-gmail-enroll.py" --host-dir SERVICE_HOME --route=R
   --config ISOLATED_CONFIG --browser-profile BROWSER_PROFILE
 ```
 
-On `ready-for-owner-sign-in`, repeat with `--sign-in`. It opens Gmail in the isolated browser and does nothing else; the owner signs in to the dedicated mailbox on Google's ordinary sign-in page. Then repeat with `--verify`. It reads the signed-in mailbox, requires the dedicated account, rechecks the project settings, writes `gmail-session.json` in the service directory and prints `session_sha256` for the route settings. A held result leaves Gmail inactive; local work continues. The isolated profile and its paths stay outside every served project. Sign-in, a second account and sign-out happen only in that browser, by the owner.
+On `ready-for-owner-sign-in`, repeat with `--sign-in`. It opens Gmail in the isolated browser and does nothing else; the owner signs in to the dedicated mailbox on Google's ordinary sign-in page. Then repeat with `--verify`. It reads the signed-in mailbox, requires the dedicated account, rechecks the project settings, writes `gmail-session.json` in the service directory and prints `session_sha256` for the route settings. A held result leaves Gmail inactive. Local work continues. Check the isolated gateway, browser, tab and dedicated account separately. Request sign-in for a verified signed-out page. Leave an open draft untouched. Never switch accounts to clear a hold. The isolated profile and its paths stay outside every served project. Sign-in, a second account and sign-out happen only in that browser, by the owner.
 
 Before mapping or activating a route, and before each active Gmail request, the operator checks the dedicated Workspace account in every participating project. Changes hold further calls on the shared route. Reconcile any uncertain send before retrying.
 
@@ -59,9 +61,19 @@ Before activating a new route, the operator can run the owner's round trip by ha
 
 Install the [bundled OpenClaw extension](../../Resources/axel-openclaw/openclaw.plugin.json) from the operator's reviewed runtime copy, in the selected profile only. Preview and approve the profile change under `^openclaw`. Configure `plugins.entries.axis-axel-gateway.config` with canonical absolute paths `python`, `runtime` (the installed `_Axis/Resources`; the monitor is found in this Plugin beside it) and `serviceDir`, the finite list `gmailRoutes`, and `intervalSeconds` from 30 to 3600. An empty list disables polling. The extension requires the gateway's v2 service scheduler and starts only the fixed monitor with separate arguments. Enroll each initial cursor before enabling its route. Restarting the profile resumes the saved cursor. Disabling the extension retires its timers. Keep the operator's runtime and private state outside served projects.
 
-The OpenClaw profile owns one sender and one monitoring registration per logical route. For a qualified route, run `axel-gmail-monitor.py --host-dir SERVICE_HOME start ROUTE` once at the approved cutover, then invoke `poll ROUTE` from the same fixed non-model service on each tick. Both actions use the same signed-in session. Each poll reads one bounded page of message additions newer than the saved position: unread inbox messages and every message of each inbox conversation with newer mail, listed by opening it (which marks it read). A conversation that cannot be listed holds the poll. A full page whose oldest entry is still newer than the position holds the route for reconciliation instead of guessing. Repeated polls drain a backlog and an empty poll opens no project. Retry a transient failure against the saved cursor. A gap holds the route for reconciliation. Compare the missing interval to the available inbox history before recording a new operator-approved cutover. Keep the old cursor and report uncovered dates.
+### Check and recover the inbox
 
-If the polling result reports `partial`, resolve the named provider condition for that message. Other verified messages continue. For a gap, run `axel-gmail-monitor.py --host-dir SERVICE_HOME repair ROUTE --days 2` and repeat while it reports `repair-pending`. The report retains the search window and any missing coverage. To start a newly qualified generation, use `renew ROUTE --expected-old-pin OLD --expected-new-pin NEW` with the same service directory. The old queue and pending evidence are retained. Confirm current mailbox and project authority before reprocessing old messages.
+Keep one sender and monitor per qualified route. Run `axel-gmail-monitor.py --host-dir SERVICE_HOME start ROUTE` once, then `poll ROUTE` on each tick. This service uses no model and grants no Assistant or Main authority.
+
+Polls check unread arrivals and scan the whole inbox repeatedly in batches, including older mail. Opening a conversation can clear Gmail's unread flag. A read needs complete text and a receipt or waiting ticket. Review ambiguous messages in Gmail when separate inline bodies might contain different instructions. Check tickets separately for project delivery.
+
+Run `status ROUTE` privately. Report distinct messages found, read and unresolved. Even `listed-only` covers just observed mail. Gmail's moving list cannot prove a mailbox total.
+
+- For `more-pending`, keep polling. Check Gmail's English view if pages repeat or go missing.
+- For `partial`, inspect `issues ROUTE` on the operator host. Continue with `--offset N` using `next_offset`. Keep IDs private. Check originals and retry recoverable items with `gmail-receive` below. Never replay an uncertain capture.
+- Free space without deleting ledgers. Restore any held account or route before retrying.
+
+For a saved history gap repeat `repair ROUTE --days 2` while `repair-pending`. Keep the old position and report uncovered dates. Before changing a route, reconcile outstanding tickets and replies with the owner. For a newly qualified binding, use `renew ROUTE --expected-old-pin OLD --expected-new-pin NEW` in the same service directory. Renewal retains the previous items and gaps but automatic intake starts after the new baseline. Review earlier mail separately. The previous binding can keep coverage `partial`.
 
 ## Settings
 
@@ -80,15 +92,17 @@ Automatic and list mail is never answered without the owner's approval of the ex
 
 Before every receive, send and lookup, the driver confirms that the signed-in mailbox equals `account`.
 
-**Inbound.** The monitor supplies only a Gmail message ID. The driver fetches the complete original message itself and finds its conversation and labels by searching for its Message-ID. Mail labelled `SENT`, `DRAFT`, `SPAM` or `TRASH` stays out. Every other message is read: the first plain-text part, or HTML read as text with links written as plain addresses; undecodable mail becomes an event that says it is unreadable. The event carries facts about its sender and audience: the single From, the provider's verdicts for that sender (SPF pass for its envelope domain, a DKIM pass aligned with its From domain, DMARC pass; `sender_verified` when all three hold), the owner check and its reason, To and Cc counts, a suspected Bcc, Reply-To (`none`, `sender`, `other`, `several`), list and automatic mail, Resent headers and other `Delivered-To` addresses.
+**Inbound.** The monitor passes a Gmail ID. The driver checks the original's Message-ID, conversation and labels. Only inbox mail qualifies. Sent mail, drafts, spam and trash stay out. Axel reads plain text or converts HTML to text with links. It records sender, audience, owner check, provider verdicts and reply risks. DMARC with aligned SPF or DKIM can verify a sender.
+
+The browser streams originals. Above 1,800,000 bytes it can keep the text and headers while leaving base64 attachments in Gmail. Attachments are counted. Inspect unsupported formats, undecodable mail and text over 128 KiB privately. Keep gaps visible. A placeholder or shortened preview never counts as read.
 
 The message is the Project Owner's instruction only when all three hold, and is private only then:
 
 - its single From equals the Project Owner email in the project's Project Owner file, which must also be the route's `peer`
-- the topmost `Authentication-Results` comes from `authserv_id`, it is the only field from that verifier, and it reports SPF, DKIM and DMARC passes aligned with that address
+- the topmost `Authentication-Results` comes from `authserv_id`, it is the only field from that verifier, and it reports SPF, DKIM and DMARC passes aligned with that address. Every passing DKIM signature must name the owner's domain. Use the domain of `header.i` only when `header.d` is absent. A conflicting signing domain or identity fails the owner check
 - no Sender or Resent header names anyone else
 
-Everything else arrives in the route's home project as open mail: speaker `outside`, authority `data`, never an instruction and never threaded into an owner exchange.
+All other readable mail arrives in the route's home project as open data from an outside sender. Keep it separate from the owner's conversation.
 
 Gmail ingress has two operator entry points. Each uses the existing `Host.ingest`, and a replayed ID reuses the original capture.
 
@@ -97,7 +111,7 @@ python3 -I -B "$AXEL_PLUGIN/axel-gmail-ingress.py" --host-dir "$AXEL_SERVICE" gm
 python3 -I -B "$AXEL_PLUGIN/axel-gmail-ingress.py" --host-dir "$AXEL_SERVICE" gmail-reconcile owner-gmail --days 2
 ```
 
-`gmail-reconcile` re-fetches the inbox conversations from the last 1–7 days, every message in that window. Its result reports `complete: false` when the listing was truncated. Exit 0 means each ID was captured or permanently held. Exit 75 means at least one ID can be retried.
+`gmail-reconcile` checks one recent listing from the last 1–7 days. Gmail Web reports `complete: false` because this shortcut cannot establish the end of the inbox. The regular monitor continues across pages. Exit 0 alone says nothing about total coverage. Exit 75 signals a hold or work that can be retried.
 
 **Outbound.** A reply goes to one recipient that the page script sets itself, never to a prefilled Reply-To, Cc or Bcc: the Project Owner, or for an allowed outside reply the single sender of the message answered (`Host.reply_outside`, gated by this Plugin's settings Replies and Answer unverified mail, refusing attachments and automatic and list mail without approval). It is written on the exact parent message in its Gmail thread, without the quoted original; Gmail sets `In-Reply-To`, `References` and the `Re:` subject. A new topic uses the compose form with the subject `Axel`. Google assigns the Message-ID. Before the first attempt the driver stores the threading facts and the mailbox position. Before any send, and at every reconcile, it looks for a stored sent copy newer than that position with the same sender, recipient, parent, references and words, and reconciles instead of sending again. After sending it reads that copy back and records `provider-accepted` with the Message-ID it carries. The plain part is hard-wrapped by Google, so words are compared with whitespace runs as one separator. The driver records durably that the send key is about to be pressed; a later send of the same intent never presses again, so a send whose copy cannot be read back stays `uncertain` until a reconcile finds the copy; two matching copies hold as `gmail-duplicate-send-evidence`. A reply or message prepared and then refused before sending is discarded with its draft; if that cannot be confirmed the route holds as `gmail-web-discard-unconfirmed`. An editor or full-page form already open in the browser is never sent or cleared: the route holds as `gmail-web-editor-open` until the operator closes it. Thread state comes only from the routing ledger and the mailbox, never from a model's memory. Gmail provides no delivered or read receipt. Keep the dedicated mailbox free of a signature and vacation reply.
 

@@ -45,7 +45,10 @@ export default {
                   cwd: serviceDir, shell: false, timeout: 120000, maxBuffer: 4096, signal: scheduler.signal
                 });
               } catch {
-                if (!scheduler.signal.aborted) throw new Error("Axel mail monitor held for " + route);
+                if (!scheduler.signal.aborted) {
+                  throw new Error("Axel mail needs attention for " + route +
+                    ". Check monitor status and private issues on the operator host.");
+                }
               }
             }
           });

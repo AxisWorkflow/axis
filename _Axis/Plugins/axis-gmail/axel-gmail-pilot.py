@@ -78,6 +78,19 @@ def storage(host):
     return db
 
 
+def expired_unused(host, route, operation, shown, now):
+    """A replacement requires a matching, expired preparation with no possible send."""
+    require(isinstance(shown, dict) and shown.get("status") == "prepared", "pilot-preview-required")
+    path = host.directory / "gmail-pilot.sqlite"
+    require(path.is_file() and not path.is_symlink(), "pilot-storage")
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=5)) as db:
+        trial = db.execute("""SELECT challenge,expires,state,parent,reply,challenge_id FROM trials
+                              WHERE route=? AND operation=?""", (route, operation)).fetchone()
+    require(trial and trial[2:] == ("prepared", None, None, None), "reconcile-reply-first")
+    require(trial[0] == shown.get("email_body") and trial[1] == shown.get("expires_epoch")
+            and now() >= trial[1], "challenge-active-or-changed")
+
+
 def pilot(host, route, operation, action, *, message=None, services=None, now=time.time):
     require(isinstance(operation, str) and api.routing.ALIAS.fullmatch(operation), "pilot-operation")
     row, settings, identity = target(host, route)

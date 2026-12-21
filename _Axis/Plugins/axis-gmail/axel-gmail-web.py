@@ -154,15 +154,25 @@ SCRIPTS = {
     const h = "#search/" + encodeURIComponent(q).replace(/%20/g, "+") + (A.page > 1 ? "/p" + A.page : "");
     await leave(h);
     const old = main();
+    const previous = old ? [...old.querySelectorAll("tr.zA")] : [];
     location.hash = h;
     let last = null, same = 0, rows = null;
     for (let i = 0; i < 120; i++) {
       await wait(150);
       if (!onPage()) return {s: "page-unexpected"};
       const m = main();
-      if (!at(h) || !m || m === old) { last = null; same = 0; continue; }
+      if (!at(h) || !m) { last = null; same = 0; continue; }
       let seen = null;
       const found = [...m.querySelectorAll("tr.zA")];
+      if (m === old) {
+        // A reused container alone proves nothing. Require a new list for this query.
+        const fields = visible('input[name="q"]');
+        const recent = q === "in:anywhere" || /^in:inbox newer_than:[1-7]d$/.test(q);
+        if (!recent || A.page !== 1 || fields.length !== 1 || fields[0].value !== q ||
+            !found.length || found.some(row => previous.includes(row))) {
+          last = null; same = 0; continue;
+        }
+      }
       if (found.length) {
         seen = [];
         for (const r of found) {
@@ -179,6 +189,15 @@ SCRIPTS = {
     if (rows === null) return {s: "timeout"};
     lists.push(rows);
   }
+  if (A.inbox) {
+    // Gmail can show 10, 25, 50 or 100 rows. Never infer exhaustion from a short page.
+    const buttons = visible('[aria-label="Older"],[data-tooltip="Older"]');
+    const button = buttons.length === 1 ? buttons[0] : null;
+    const older = lists[0].length === 0 ? false : !button ? null :
+      !(button.disabled === true || button.getAttribute("aria-disabled") === "true" ||
+        button.getAttribute("disabled") !== null);
+    return {s: "ok", account: w.account, rows: lists, older};
+  }
   return {s: "ok", account: w.account, rows: lists};
 }""",
     "raw": r"""async (A) => {
@@ -188,11 +207,74 @@ SCRIPTS = {
   try { r = await fetch("/mail/u/0/?view=att&th=" + A.id + "&attid=0&disp=comp&safe=1&zw", {credentials: "include", cache: "no-store"}); }
   catch (e) { return {s: "unavailable"}; }
   if (r.status !== 200 || !(r.headers.get("content-type") || "").startsWith("application/force-download")) return {s: "not-found"};
-  const b = new Uint8Array(await r.arrayBuffer());
-  if (b.length === 0) return {s: "not-found"};
-  if (b.length > A.limit) return {s: "too-large"};
-  let text = "";
-  for (let i = 0; i < b.length; i += 32768) text += String.fromCharCode.apply(null, b.subarray(i, i + 32768));
+  if (!r.body || !r.body.getReader) return {s: "structure-changed"};
+  // Keep the normal path byte-exact. For oversized inbound multipart/mixed originals only,
+  // retain all headers, boundaries and text, eliding just explicitly attached base64 data.
+  // Never apply this to sent-copy evidence. Unsupported forms stay visible for review.
+  const reader = r.body.getReader();
+  let text = "", carry = "", compact = false, phase = "header", boundary = "", fields = "";
+  function line(s) {
+    if (phase === "header" || phase === "part") {
+      if (s === "\r\n") {
+        const h = fields.replace(/\r\n[ \t]+/g, " ").split("\r\n");
+        fields = "";
+        if (phase === "header") {
+          const ct = h.filter(x => /^content-type:/i.test(x));
+          const m = ct.length === 1 && ct[0].match(
+            /^content-type:\s*multipart\/mixed\s*;\s*boundary=(?:"([a-z0-9'()+_,.\/:=?-]{1,70})"|([a-z0-9_.-]{1,70}))\s*$/i);
+          if (!m) return false;
+          boundary = "--" + (m[1] || m[2]);
+          phase = "body";
+        } else {
+          const d = h.filter(x => /^content-disposition:/i.test(x));
+          const e = h.filter(x => /^content-transfer-encoding:/i.test(x));
+          phase = d.length === 1 && /^content-disposition:\s*attachment\s*(;|$)/i.test(d[0]) &&
+                  e.length === 1 && /^content-transfer-encoding:\s*base64\s*$/i.test(e[0]) ? "skip" : "body";
+        }
+      } else {
+        fields += s;
+        if (fields.length > 65536) return false;
+      }
+    } else if (s === boundary + "\r\n" && phase !== "end") phase = "part";
+    else if (s === boundary + "--\r\n") phase = "end";
+    else if (phase === "skip") return /^[a-zA-Z0-9+/]*={0,2}\r\n$/.test(s);
+    text += s;
+    return text.length <= A.limit;
+  }
+  function filter(chunk) {
+    let i = 0;
+    while (i < chunk.length) {
+      const j = chunk.indexOf("\n", i);
+      if (j < 0) { carry += chunk.slice(i); return carry.length <= 65536; }
+      if (!line(carry + chunk.slice(i, j + 1))) return false;
+      carry = ""; i = j + 1;
+    }
+    return true;
+  }
+  try {
+    for (;;) {
+      const {value, done} = await reader.read();
+      if (done) break;
+      for (let i = 0; i < value.length; i += 32768) {
+        const chunk = String.fromCharCode.apply(null, value.subarray(i, i + 32768));
+        if (!compact && text.length + chunk.length > A.limit) {
+          if (!A.inbound) return {s: "too-large"};
+          const first = text;
+          text = ""; compact = true;
+          if (!filter(first)) return {s: "too-large"};
+        }
+        if (!compact) text += chunk;
+        else if (!filter(chunk)) return {s: "too-large"};
+      }
+    }
+    if (compact && phase !== "end" && carry === boundary + "--") {
+      if (!line(carry + "\r\n")) return {s: "too-large"};
+      carry = "";
+    }
+    if (compact && (phase !== "end" || carry.length)) return {s: "too-large"};
+  } catch (e) { return {s: "unavailable"}; }
+  finally { try { await reader.cancel(); } catch (e) {} }
+  if (!text.length) return {s: "not-found"};
   return {s: "ok", account: w.account, b64: btoa(text)};
 }""",
     "thread": r"""async (A) => {
@@ -438,7 +520,10 @@ class Browser:
         if result["s"] != "ok":
             raise ProviderError({"not-found": "gmail-message-unavailable", "too-large": "gmail-message-too-large"}
                                 .get(result["s"], "gmail-web-" + result["s"]))
-        require(set(result) == RESULT_KEYS[name] and isinstance(result["account"], str)
+        keys = RESULT_KEYS[name]
+        if name == "search" and args.get("inbox"):
+            keys = keys | {"older"}
+        require(set(result) == keys and isinstance(result["account"], str)
                 and result["account"].casefold() == self.d["account"].casefold(), "gmail-primary-mailbox-mismatch")
         return result
 
@@ -494,6 +579,9 @@ class Services(io.Services):
 
     transport_io = "provider"
 
+    # Unlike an ordered history API, Gmail Web exposes a moving list of conversations.
+    inbox_pages = True
+
     def __init__(self, runner=None, system=None):
         self.runner = runner
         self.system = system
@@ -521,7 +609,7 @@ class Services(io.Services):
     def gmail(self, settings, method, path, query=None, payload=None, before_effect=None):
         require(isinstance(path, str) and ".." not in path and "?" not in path and "#" not in path
                 and (method == "POST") == (payload is not None), "gmail-request-scope")
-        require(method == "GET" and (path in ("profile", "messages", "history")
+        require(method == "GET" and (path in ("profile", "messages", "history", "inbox", "unread")
                                      or re.fullmatch(r"(?:messages|threads)/[0-9a-f]{10,32}", path))
                 or method == "POST" and path == "messages/send" and callable(before_effect), "gmail-request-scope")
         query = dict(query or {})
@@ -533,6 +621,17 @@ class Services(io.Services):
                 before_effect()  # The caller's last check before the page is touched.
             if path == "profile":
                 return self.profile(browser)
+            if path == "unread":
+                _, count, entries = self.feed(browser, locators=True)
+                return {"unread": count, "ids": entries}
+            if path == "inbox":
+                page = query.get("page")
+                require(type(page) is int and 1 <= page <= 2**53 - 1, "gmail-search-format")
+                result = browser.evaluate("search", {"qs": ["in:inbox"], "page": page, "inbox": True})
+                rows, older = result["rows"], result["older"]
+                require(isinstance(rows, list) and len(rows) == 1 and
+                        (type(older) is bool or older is None), "gmail-search-format")
+                return {"rows": rows_of(rows[0]), "older": older}
             if path == "messages":
                 return self.listing(browser, query)
             if path == "history":
@@ -540,11 +639,12 @@ class Services(io.Services):
             kind, gid = path.split("/")
             if kind == "threads":
                 return self.thread(browser, gid, reload=query.get("reload") == "1")
-            return self.message(browser, gid, query.get("format", "raw"), query.get("metadataHeaders", []))
+            return self.message(browser, gid, query.get("format", "raw"), query.get("metadataHeaders", []),
+                                inbound=query.get("inbound") is True)
 
     # Reading -----------------------------------------------------------------------------------
 
-    def feed(self, browser):
+    def feed(self, browser, *, locators=False):
         r = browser.evaluate("profile", {})
         entries = r["entries"]
         require(isinstance(entries, list) and len(entries) <= 100 and isinstance(r["unread"], str)
@@ -552,7 +652,7 @@ class Services(io.Services):
                     isinstance(e, list) and len(e) == 2 and isinstance(e[0], str) and re.fullmatch(r"[0-9]{1,20}", e[0])
                     and isinstance(e[1], str) and GID.fullmatch(e[1]) and int(e[0]) == int(e[1], 16) for e in entries),
                 "gmail-web-structure-changed")
-        return r["account"], int(r["unread"]), [int(e[1], 16) for e in entries]
+        return r["account"], int(r["unread"]), [e[1] if locators else int(e[1], 16) for e in entries]
 
     def search(self, browser, q, page=1):
         return self.searches(browser, [q], page)[0]
@@ -585,8 +685,8 @@ class Services(io.Services):
             result["nextPageToken"] = "p" + str(page + 1)
         return result
 
-    def raw(self, browser, gid):
-        r = browser.evaluate("raw", {"id": gid, "limit": RAW_LIMIT}, limit=2_600_000)
+    def raw(self, browser, gid, *, inbound=False):
+        r = browser.evaluate("raw", {"id": gid, "limit": RAW_LIMIT, "inbound": inbound}, limit=2_600_000)
         b64 = r["b64"]
         require(isinstance(b64, str) and len(b64) <= 2_400_000, "gmail-message-too-large")
         try:
@@ -596,10 +696,10 @@ class Services(io.Services):
         require(0 < len(data) <= RAW_LIMIT, "gmail-message-too-large")
         return data
 
-    def message(self, browser, gid, form, names):
-        """One complete original message, its conversation and labels from per-label searches."""
+    def message(self, browser, gid, form, names, *, inbound=False):
+        """Original headers, text and attachment facts, plus conversation and per-label searches."""
         require(form in ("raw", "metadata") and isinstance(names, list), "gmail-request-scope")
-        data = self.raw(browser, gid)
+        data = self.raw(browser, gid, inbound=inbound and form == "raw")
         msg, mid = header_ids(data)
         terms = [] if form == "metadata" else [term for _, term in LABELS]
         found = self.searches(browser, ["rfc822msgid:" + mid + " " + term for term in ["in:anywhere"] + terms])

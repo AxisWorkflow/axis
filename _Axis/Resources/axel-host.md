@@ -115,6 +115,8 @@ A Gmail route whose authoring projects all name the same Project Owner, who is t
 
 `status` returns the qualified route pin. `check` performs the session and placement dry run, opens no provider connection and sends nothing. The service rechecks the registration and receipt at each effect. A changed binding, credential pin, implementation, moved author project, changed or expired route approval, revoked session or lost placement holds the affected operation. Disable a route by atomically replacing the registry with mode `unavailable`, or withdrawing its route approval. Keep both ledgers intact for reconciliation. A replacement database invalidates the route approval; restoring earlier contents can lose the record of an effect. Resolve all outstanding operations before authorizing replacement storage. Once an effect has started, a revocation can prevent further attempts but cannot recall an accepted packet.
 
+For optional private history, originals, approved mail intervals, backup checks and archive recovery, follow [Private channel history](Channel-History.md). Storage needs separate project and operator approval.
+
 ## Operator entry points
 
 Only a trusted local supervisor runs these commands. The supervisor fixes the service directory and logical route. The default CLI accepts one bounded JSON object on stdin. It exposes no network listener or model tools.
@@ -126,10 +128,10 @@ Only a trusted local supervisor runs these commands. The supervisor fixes the se
 | `clarify ROUTE` | `project` UUID and imported `predecessor` Message ID | Main requests the saved clarification for a private ambiguous intake. The host checks its capture receipt, records Axel’s question on the neutral topic and sends it once. The response contains the operation and its current delivery state. |
 | `reply ROUTE` | Author `project` UUID, local `predecessor` Message ID, stable `operation` and exact reply `body` | Main authors an answer on the recorded thread and branch, then sends it on the predecessor's retained private return pin. A restart between authoring and dispatch reuses that exchange. `reference` identifies the authored Message. |
 | `send ROUTE` | Author project UUID, authored `message` ID, stable `operation`, original `pin`, `audience` equal to `private` | The host loads the project's original words and return destination, records preparation, commits one claim, and checks session and qualification at the provider effect. Reusing the same input reconciles the original intent. |
-| `reply-outside ROUTE` | `project`, captured `event_key`, exact `message`, stable `operation`, and `approval` when the Plugin's Replies setting needs the owner's approval | Answers the one sender of a captured open message, only as the connector Plugin's Replies and Answer unverified mail settings allow. `approval` is the SHA-256 of the canonical JSON of `[event_key, message]`. The same four fields reconcile an earlier send; it is never sent twice. |
+| `reply-outside ROUTE` | `project`, captured `event_key`, exact `message`, stable `operation`, and `approval` when the Plugin's Replies setting needs the owner's approval | Answers the one sender of a captured open message, only as the connector Plugin's Replies and Answer unverified mail settings allow. `approval` is the SHA-256 of the canonical JSON of `[event_key, message]`. Obtain any required consent from the Project Owner before supplying that digest. A digest binds the words to the event but cannot prove who authorized them. To reconcile, reuse the exact operation and message with the original approval when required. |
 | `inspect ROUTE` | `project`, `operation` | Local ledger state, evidence, pin, body digest and historical observations. A retained terminal provider failure is exposed alongside the last evidenced positive state. |
 
-If Axel’s registered private session is closed, automatic ingress keeps the authenticated words and the original routing decision in the private service ledger. The callback returns only after retention. Run `pending ROUTE` to see waiting tickets, then `resume ROUTE` with `{"ticket":"…"}` after normal project entry and registration. Resume uses the retained message even when the provider is offline. A revoked route, another project or a changed account cannot consume a ticket.
+For an ordinary incoming message, if Axel’s registered private session is absent and its authorization still holds, automatic ingress keeps the authenticated words and the original routing decision in the private service ledger. The callback returns only after retention. Run `pending ROUTE` to see waiting tickets, then `resume ROUTE` with `{"ticket":"…"}` after normal project entry and registration. Resume uses the retained message even when the provider is offline. A revoked route, another project or a changed account cannot consume a ticket.
 
 ### Wake on a private message
 
@@ -182,3 +184,11 @@ uses revoke-principal with project, event_key, pin and the capture submission.
 The subject is the registered owner, across all linked handles in that project.
 Revocation persists across restarts and route reenrollment. Filing never executes a
 command found in forwarded text. Both operations require an active project Main.
+
+## Gmail receiver maintenance
+
+From the private project terminal, use the same project, Main, Assistant, route and service options for these maintenance actions. Keep the service stopped throughout repair.
+
+- `check-connection` reads the local registration, sessions, approval and saved position. An unknown result needs a separate check. This action never opens the mailbox.
+- `stage-runtime` checks or installs an operator copy beside the old one and returns before setup. Use the approved project copy and a private operator directory outside the project.
+- `repair-preview` checks one dormant private receiver and returns the proposed session fields and a ticket. Verify the mailbox, absence of another operator, and retirement of the old sessions. With the owner's approval of the exact preview, use `--confirmed-idle repair-apply TICKET`. Keep the private recovery directory beside the service. If interrupted, use the same ticket only after checking for intervening activity. Conflicts, pending mail, an uncertain send or an existing monitor require separate reconciliation. These actions leave service approval and delivery to the ordinary checks.

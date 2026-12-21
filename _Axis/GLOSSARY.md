@@ -61,7 +61,7 @@
 - **Unfinished start** - A startup that has yet to release its claim. Wait for a working starter, or follow [Startup admission](/_Axis/SPECIFICATION.md#startup-admission) to recover an abandoned one.
 - **Session Start** - The startup protocol in [Resources > Start-Session].
 - **Session ID** - Timestamp identifying one **Session** - printed on the `SID_{Session ID}` line that starts the first reply after successful Session Start validation, and after every per-turn `OK` of a role with a reply frame; see [Practices > Flags].
-- **Messaging Banner** - The two lines that open every reply handing the turn back to User, on every surface: the product name in capital letters with the version, then `{Role title} - {model}`; with the status line `{Project} - {STATE}...` at the end it forms the reply frame ([Rules > Speaking]).
+- **Messaging Banner** - The three lines after the Session ID and blank line in an ordinary reply. They show the installed version, role and model, and permitted project directory. WhatsApp uses an answer first and one footer ([Rules > Speaking]).
 - **Capability** - A Host facility that conditionally enables an Axis feature - see [Rules > Capabilities].
 - **Host** - Agent harness on which **Axis** runs (e.g., Cowork, Cursor, Ollama).
 - **Host Harness** - Synonym for **Host**.

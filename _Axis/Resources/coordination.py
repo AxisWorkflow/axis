@@ -528,6 +528,74 @@ def _bound_plan(record, *, verify=True, local=None):
     return result
 
 
+
+HANDOFF_PROTOCOL = 'axis.team-handoff/v1'
+HANDOFF_CLOSE = {'succeed', 'complete', 'cancel', 'fail', 'expire'}
+
+
+def _handoff_report(value, validation):
+    """Only deliberately shared, bounded fields. Never extract prose from a result, route or validator."""
+    text = {'decision', 'reasons', 'checked', 'next'}
+    lists = {'excluded', 'unverified', 'assumptions', 'dissent', 'unresolved'}
+    keys = text | lists | {'extent', 'audience'}
+    optional = {'sources', 'supersedes'} if validation else set()
+    need(isinstance(value, dict) and keys <= set(value) <= keys | optional, 'handoff-fields')
+    need(value['audience'] == 'team', 'handoff-audience')
+    need(value['extent'] in ('complete', 'partial'), 'handoff-extent')
+    need(len(canonical(value)) <= 8192, 'handoff-size')
+    for key in lists:
+        need(isinstance(value[key], list) and len(value[key]) <= 16, 'handoff-list')
+    for line in [value[k] for k in text] + [s for k in lists for s in value[k]]:
+        need(isinstance(line, str) and line.strip() and line.isprintable() and len(line) <= 1024, 'handoff-text')
+        # Refuse obvious paste errors. The accepting owner remains responsible for clearance and meaning.
+        need(not re.search(r'(?i)(?:\bsecrets[/\\]|(?:^|\s)(?:[a-z]:[\\/]|/|~/|file:)|'
+                           r'-----BEGIN .*PRIVATE KEY|\bbearer\s+|\b(?:password|api[_ -]?key|token)\s*[:=])', line),
+             'handoff-private')
+    sources = value.get('sources', [])
+    need(isinstance(sources, list) and len(sources) <= 16 and all(type(i) is int and 0 <= i < 16 for i in sources)
+         and len(set(sources)) == len(sources), 'handoff-sources')
+    if 'supersedes' in value: identity(value['supersedes'])
+    return value
+
+
+def _handoff_basis(history, job=None):
+    """Freeze the evidence available at close. Ignore accounting, receipts and other closing controls."""
+    return digest([digest(m) for m in history if (not job or m.get('job') == job) and
+                   (m.get('event', {}).get('action') in {'dispatch', 'result', 'validate'} or
+                    ('event' not in m and m['kind'] in PROPOSALS - {'receipt'}))])
+
+
+def _handoff_check(event, result=None):
+    """Old controls have no pin. In particular, a free-form field in old data is never promoted to a report."""
+    if 'handoff' not in event: return
+    pin = event['handoff']
+    need(isinstance(pin, dict) and set(pin) == {'protocol', 'sha256'} and pin['protocol'] == HANDOFF_PROTOCOL
+         and isinstance(pin['sha256'], str) and re.fullmatch(r'[0-9a-f]{64}', pin['sha256']), 'handoff-pin')
+    data = event['data']
+    if 'handoff' in data:
+        report = _handoff_report(data['handoff'], result is not None)
+        if 'supersedes' in report: need(data.get('accepted') is True, 'handoff-supersedes')
+        if result is not None:
+            need(all(i < len(result.get('attachments', [])) for i in report.get('sources', [])), 'handoff-sources')
+    if result is not None: need(pin['sha256'] == digest(result), 'handoff-result-changed')
+
+
+def _handoff_result(message, item):
+    """Only a return attributable to the dispatched writer, including one recorded by Main."""
+    data = message.get('data', {})
+    if message.get('epoch') != item['epoch']: return False
+    if data.get('manual_capture') is True:
+        try: _accepted(message)
+        except CoordinationError: return False
+        return data.get('reported_session') == item['session']
+    return message['issuer']['session'] == item['session']
+
+
+def _handoff_reference(message):
+    """Exact local Message reference, independent of layout and line-ending conversion."""
+    return {'message': message['id'], 'sha256': digest(message)}
+
+
 def _initial(record):
     _controlled(record)
     need(record['family'] in {'Teams', 'Jobs'}, 'projection-family')
@@ -681,6 +749,7 @@ def _job_transition(state, event, record, proposals):
             need(data.get('accepted') in {True, False} and type(data.get('accepted')) is bool, 'validation-decision')
             need(isinstance(data.get('evidence'), str) and data['evidence'].strip(), 'validation-evidence')
             need(now < timestamp(state['authority']['expires']), 'authority-expired')
+            _handoff_check(event, proposals[item['result']])
             item['status'] = 'validated' if data['accepted'] else 'rejected'
             item['validation'] = event['id']; state['validations'].append(event['id'])
         elif action == 'attempt_failed':
@@ -863,6 +932,7 @@ def project_records(founding, messages, teams=None, lineage=None):
                 # accept retained output and close it. No dispatch or new work here.
                 if event['action'] not in {'result', 'validate', 'succeed', 'complete'}:
                     need(timestamp(event['at']) < timestamp(state['limits']['deadline']), 'deadline')
+            if event['action'] in HANDOFF_CLOSE: _handoff_check(event)
             changed = copy.deepcopy(state)
             if founding['family'] == 'Jobs': _job_transition(changed, event, founding, proposals)
             else: _team_transition(changed, event, founding)
@@ -3055,11 +3125,18 @@ class Store:
         return 'artifact:' + ref['artifact']['slot'] + '/' + ref['artifact']['revision']
 
     @staticmethod
+    def _authored_position(message):
+        # Only direct member publication passes _check_position. Late evidence and control metadata cannot revise it.
+        if 'event' not in message and message['issuer']['role'] == 'worker' and message.get('delivery'):
+            return message.get('data', {}).get('position') or {}
+        return {}
+
+    @staticmethod
     def _superseded(history):
         """Map each Message its author changed or withdrew to the notice that did so."""
         result = {}
         for m in history:
-            prior = (m.get('data', {}).get('position') or {}).get('prior') if 'event' not in m else None
+            prior = Store._authored_position(m).get('prior')
             if isinstance(prior, dict) and 'message' in prior: result[prior['message']] = m['id']
         return result
 
@@ -3090,7 +3167,7 @@ class Store:
         """Current state of every position chain, with each affected peer's delivery, read and response."""
         chains = {}; node = {}
         for m in history:
-            p = (m.get('data', {}).get('position') or {}) if 'event' not in m else {}
+            p = self._authored_position(m)
             if not p: continue
             slot = m.get('delivery', {}).get('sender_slot')
             if p['change'] == 'raised':
@@ -3110,16 +3187,254 @@ class Store:
                               for slot in chain['affected']}
         return sorted(chains.values(), key=lambda c: c['latest'])
 
-    def team_checkpoint(self, team, job=None, attempt=None, epoch=None):
+    def _handoff_sources(self, charter, founding, item, result, sources, history, *, recheck=False):
+        """An accepting owner can cite only exact Result attachments in scope or published to this Team."""
+        entries = []
+        for index in sources:
+            ref = result['attachments'][index]
+            path = relative(ref['path'])
+            parts = path.split('/')
+            need(all(not part.startswith('.') and not part.casefold().endswith(('_x', '_u')) and ':' not in part
+                     and part.isprintable() and part.rstrip(' .') == part for part in parts), 'handoff-protected')
+            row = {'attachment': index, 'size': ref['size'], 'sha256': ref['sha256']}
+            if path.startswith('_Axis/Teams/'):
+                need(path.startswith('_Axis/Teams/' + charter['id'] + '/members/') and len(parts) >= 8
+                     and parts[5] == 'artifacts', 'handoff-scope')
+                manifest = '/'.join(parts[:7]) + '/_artifact.json'
+                publications = [m for m in history if m.get('artifact_publication', {}).get('path') == manifest
+                                and ref in m.get('attachments', [])]
+                need(len(publications) == 1, 'handoff-publication')
+                row['publication'] = publications[0]['id']
+                # The checkpoint checks the full publication, including its member list and every file, on read.
+                if not recheck:
+                    view = self.project('Teams', charter['id'])
+                    self.artifact_check(charter['id'], parts[4], parts[6], _view=view)
+            else:
+                scopes = [charter['scope'], founding['scope'], item.get('scope', founding['scope'])]
+                member = next(m for m in charter['members'] if m['slot'] == item['slot'])
+                if member.get('scope'): scopes.append(member['scope'])
+                need(all(any(path == base or path.startswith(base + '/') for base in scope) for scope in scopes),
+                     'handoff-scope')
+                try:
+                    need(not _dataless(self.path(path).lstat()), 'history-unavailable')
+                    self.validate_attachments([ref])
+                except (CoordinationError, OSError, _START.Fault) as exc:
+                    if not recheck: raise
+                    row['state'] = 'changed' if getattr(exc, 'code', '') in ('attachment-mismatch', 'attachment-changed') else 'unavailable'
+            row.setdefault('state', 'bytes-match')
+            entries.append(row)
+        return entries
+
+    def _pin_handoff(self, event, founding, state, messages, team):
+        """One immutable write with validation/close, including on the default and text-only paths."""
+        history = [m for m in messages if m.get('team') == team]
+        data = event['data']
+        if event['action'] == 'validate':
+            item = state['attempts'].get(data.get('attempt'))
+            # Leave invalid attempts to the ordinary transition checks and their original refusal codes.
+            if not item or item.get('status') != 'result' or item['result'] != data.get('message'): return
+            result = next(m for m in history if m['id'] == item['result'])
+            sha = digest(result)
+            if 'handoff' in data:
+                report = _handoff_report(data['handoff'], True)
+                charter = self.read('Teams', team)
+                self.validate_authority(charter['authority'])
+                if 'supersedes' in report:
+                    prior = report['supersedes']
+                    target = next((m for m in history if m['id'] == prior), {})
+                    old = target.get('event', {})
+                    need(data.get('accepted') is True and old.get('action') == 'validate' and old['data'].get('accepted') is True,
+                         'handoff-supersedes')
+                    previous = self.project('Jobs', target['job'])
+                    author = previous.get('attempts', {}).get(old['data']['attempt'], {})
+                    need(not previous['held'] and author.get('validation') == prior and author['session'] == item['session']
+                         and author['slot'] == item['slot'], 'handoff-author')
+                    need(not any('handoff' in m.get('event', {}) and
+                                 m['event']['data'].get('handoff', {}).get('supersedes') == prior for m in history),
+                         'handoff-fork')
+                sources = report.get('sources', [])
+                need(all(i < len(result.get('attachments', [])) for i in sources), 'handoff-sources')
+                self._handoff_sources(charter, founding, item, result, sources, history)
+        else:
+            sha = _handoff_basis(history, founding['id'] if founding['family'] == 'Jobs' else None)
+        event['handoff'] = {'protocol': HANDOFF_PROTOCOL, 'sha256': sha}
+
+    def _handoff_index(self, charter, view, history, jobs, positions, questions, publications, recheck):
+        """Derive one chair's index from accepted chains. A proposal, a receipt and a validator's decision differ."""
+        records = {m['id']: m for m in history}
+        returns, replies, controls, closes = {}, {}, {}, []
+        for message in history:
+            if 'event' in message: continue
+            data = message.get('data', {})
+            original = records.get(data['reply_to']) if isinstance(data.get('reply_to'), str) else None
+            if (original and message['kind'] != 'receipt' and self._is_return(message, original)
+                    and self._delivered_to(original, message['issuer']['session'])):
+                replies.setdefault(original['id'], []).append(message['id'])
+            attempt = data.get('attempt')
+            if message['kind'] == 'result' and isinstance(attempt, str):
+                returns.setdefault((message.get('job'), attempt), []).append(message)
+        for job, state in [(None, view)] + list(jobs.items()):
+            for ident in state['history']:
+                message = records[ident]
+                event = message['event']
+                if event['action'] in ('result', 'validate'):
+                    controls[job, event['data']['attempt'], event['action']] = message
+                elif event['action'] in HANDOFF_CLOSE:
+                    closes.append(message)
+
+        def decision(message):
+            event = message['event']
+            pin = event.get('handoff')
+            row = dict(_handoff_reference(message), action=event['action'], at=event['at'],
+                       owner=message['issuer']['session'], epoch=event['epoch'])
+            if pin:
+                row['basis_sha256'] = pin['sha256']
+                if 'handoff' in event['data']: row['report'] = event['data']['handoff']
+            # Preserve exact dissent and reasons by reference even where the accepting owner cleared no excerpt.
+            row['fields'] = {key: digest(event['data'][key]) for key in ('evidence', 'summary', 'validation', 'dissent')
+                             if key in event['data']}
+            return row
+
+        rows, accepted, represented, changed = [], {}, set(), set()
+        now = self.now()
+        authority_expired = now >= timestamp(charter['authority']['expires'])
+        newer = set()
+        for revisions in publications.values():
+            replaced = {pub['supersedes'] for pub in revisions}
+            newer.update(pub['message'] for pub in revisions if pub['revision'] in replaced)
+        by_path = {m['artifact_publication']['path']: m['id'] for m in history if m.get('artifact_publication')}
+        superseded = self._superseded(history)
+        for job, state in jobs.items():
+            for name, item in state.get('attempts', {}).items():
+                key = (job, name)
+                slot = item['slot']
+                if item.get('team_epoch') == view['epoch']: represented.add((slot, item['session']))
+                row = {'job': job, 'attempt': name, 'slot': slot, 'session': item['session'],
+                       'role': 'TeamLeader' if slot == 'leader' else 'TeamMember', 'team_epoch': item.get('team_epoch'),
+                       'dispatch': item['event'], 'status': item['status'], 'return': 'missing', 'coverage': 'unknown',
+                       'review': []}
+                rows.append(row)
+                issues = row['review']
+                if state['held'] or view['held']: issues.append('projection-held')
+                if authority_expired or now >= timestamp(state['authority']['expires']): issues.append('authority-expired')
+                if item.get('team_epoch') != view['epoch']: issues.append('prior-epoch')
+                retained = controls.get((*key, 'result'))
+                result = records[retained['event']['data']['message']] if retained else None
+                pending = [m for m in returns.get(key, []) if (not result or m['id'] != result['id']) and _handoff_result(m, item)]
+                disputed = [m for m in returns.get(key, []) if m['issuer']['session'] == item['session']
+                            and m.get('data', {}).get('manual_capture') is True and not _handoff_result(m, item)]
+                if disputed:
+                    row['disputed'] = [_handoff_reference(m) for m in disputed]
+                    row['return'] = 'disputed'
+                    issues.append('unaccepted-return')
+                if pending:
+                    row['pending'] = [_handoff_reference(m) for m in pending]
+                    row['return'] = 'pending'
+                    issues.append('unaccepted-return')
+                if not result:
+                    if not pending and not disputed: issues.append('missing-return')
+                    continue
+                row.update(result=_handoff_reference(result),
+                           recorded_by='Main' if result['data'].get('manual_capture') is True else 'member',
+                           text_only=not result.get('attachments'), retention=retained['id'])
+                row['return'] = 'retained'
+                validation = controls.get((*key, 'validate'))
+                if not validation:
+                    issues.append('unvalidated')
+                    continue
+                row['validation'] = decision(validation)
+                if not validation['event']['data']['accepted']:
+                    row['return'] = 'rejected'
+                    issues.append('rejected')
+                    continue
+                if state['held'] or view['held']: continue
+                row['return'] = 'validated'
+                accepted[validation['id']] = row
+                report = row['validation'].get('report')
+                if result['id'] in superseded:
+                    row['correction'] = superseded[result['id']]
+                    issues.append('changed-position')
+                if not report:
+                    issues.append('no-shared-report')
+                    continue
+                row['coverage'] = report['extent']
+                if report['extent'] == 'partial': issues.append('partial')
+                if report['unverified']: issues.append('unverified')
+                if report['unresolved']: issues.append('unresolved')
+                sources = report.get('sources', [])
+                if not sources:
+                    issues.append('reported-only')
+                else:
+                    row['sources'] = []
+                    for i in sources:
+                        ref = result['attachments'][i]
+                        source = dict(attachment=i, size=ref['size'], sha256=ref['sha256'], state='not-rechecked')
+                        publication = by_path.get('/'.join(ref['path'].split('/')[:7]) + '/_artifact.json')
+                        if publication:
+                            source['publication'] = publication
+                            if publication in newer: issues.append('superseded-publication')
+                        row['sources'].append(source)
+                    if recheck == validation['id']:
+                        need(item['team_epoch'] == view['epoch'], 'stale-epoch')
+                        founding = self.read('Jobs', job)
+                        self.validate_authority(charter['authority'])
+                        self.validate_authority(founding['authority'])
+                        row['sources'] = self._handoff_sources(charter, founding, item, result, sources, history, recheck=True)
+                        if any(s['state'] != 'bytes-match' for s in row['sources']): issues.append('source-unavailable-or-changed')
+                    else:
+                        issues.append('sources-not-rechecked')
+                if 'supersedes' in report:
+                    changed.add((report['supersedes'], validation['id']))
+        if recheck is not None:
+            need(recheck in accepted and accepted[recheck].get('sources'), 'handoff-no-sources')
+        for prior, current in sorted(changed):
+            before, after = accepted.get(prior), accepted[current]
+            need(before is not None and 'superseded_by' not in before and before['slot'] == after['slot']
+                 and before['session'] == after['session'] and prior < current, 'handoff-supersedes')
+            before['superseded_by'] = current
+            before['review'].append('superseded')
+        for row in rows:
+            row['evidence'] = 'unverified' if row['review'] else 'source-bytes-match'
+        missing = [{'slot': slot, 'session': member.get('session'), 'return': 'missing'}
+                   for slot, member in sorted(view['members'].items()) if (slot, member.get('session')) not in represented]
+        decisions = []
+        for message in closes:
+            job = message.get('job')
+            entry = dict(decision(message), job=job, review=[])
+            decisions.append(entry)
+            relevant = [r for r in rows if (not job or r['job'] == job) and 'superseded_by' not in r]
+            if not relevant or any(r['review'] for r in relevant) or (not job and missing):
+                entry['review'].append('incomplete-evidence')
+            if entry.get('basis_sha256') != _handoff_basis(history, job):
+                entry['review'].append('evidence-changed' if 'basis_sha256' in entry else 'legacy-unpinned')
+            report = entry.get('report')
+            if not report or report['extent'] == 'partial' or report['unverified'] or report['unresolved']:
+                entry['review'].append('unverified-decision')
+            if any(q['state'] != 'answered' for q in questions): entry['review'].append('unresolved-questions')
+            if any(p['state'] != 'withdrawn' for p in positions): entry['review'].append('open-disagreements')
+            if view['held'] or (job and jobs[job]['held']): entry['review'].append('projection-held')
+            entry['evidence'] = 'unverified' if entry['review'] else 'source-bytes-match'
+        return {'protocol': HANDOFF_PROTOCOL, 'history_only': True, 'acceptance_class': view['acceptance_class'],
+                'authority_expired': authority_expired, 'contributions': rows, 'unassigned': missing,
+                'decisions': sorted(decisions, key=lambda d: d['message']), 'replies': replies}
+
+    def team_checkpoint(self, team, job=None, attempt=None, epoch=None, *, recheck=None):
         """Phase-boundary state derived only from canonical Team records, for a fresh chair or Main."""
         with self.cached_reads():
+            if recheck is not None:
+                self.require_main()
+                identity(recheck)
             if job is not None: _, view, _, _, _ = self._direct_context(team, job, attempt, epoch)
             else:
                 if self._delegated_control is not None: self._control_guard()
                 else: self.require_main()
                 view = self.project('Teams', team)
             charter = self.read('Teams', team)
-            history = [m for m in self.records('Messages', team=team) if m.get('team') == team]
+            if recheck is not None:
+                need(not view['held'], 'team-held')
+                self.validate_authority(charter['authority'])
+            messages = self.records('Messages', team=team)
+            history = [m for m in messages if m.get('team') == team]
             talk = [m for m in history if 'event' not in m]
             sessions = {s: v.get('session') for s, v in view['members'].items()}
             publications = {}
@@ -3175,9 +3490,12 @@ class Store:
                     state = 'stale-binding'
                 questions.append({'id': m['id'], 'from': m.get('delivery', {}).get('sender_slot'), 'state': state, 'peers': peers})
             positions = self._positions(view, talk)
-            attempts = {}
+            attempts, jobs = {}, {}
             for job_id in sorted({m['job'] for m in history if m.get('job')}):
-                for name, item in self.project('Jobs', job_id)['attempts'].items():
+                founding = self.read('Jobs', job_id)
+                need(founding.get('team') == team, 'handoff-job-scope')
+                jobs[job_id] = self._project(founding, messages, [charter])
+                for name, item in jobs[job_id].get('attempts', {}).items():
                     attempts[job_id + '/' + name] = {'slot': item.get('slot'), 'status': item.get('status')}
             actions = [{'kind': 'answer-question', 'message': q['id'], 'to': sorted(q['peers'])} for q in questions if q['state'] == 'open']
             actions += [{'kind': 'review', 'reviewer': r['reviewer'], 'author': r['author'], 'revision': r['latest']}
@@ -3186,12 +3504,73 @@ class Store:
                         for r in reviews if r.get('response') in {'delivered', 'read'}]
             actions += [{'kind': 'respond-to-position', 'notice': c['latest'], 'peers': sorted(s for s, v in c['peers'].items() if v in {'delivered', 'read'})}
                         for c in positions if any(v in {'delivered', 'read'} for v in c['peers'].values())]
-            actions += [{'kind': 'validate-result', 'attempt': key} for key, a in attempts.items() if a['status'] in {'result', 'received'}]
+            actions += [{'kind': 'validate-result' if a['status'] == 'result' else 'locate-return', 'attempt': key}
+                        for key, a in attempts.items() if a['status'] in {'result', 'received'}]
             snapshot = {'protocol': 'axis.team-checkpoint/v1', 'team': team, 'team_epoch': view['epoch'], 'state': view['state'],
                         'plan_sha256': view.get('collaboration_plan_sha256'), 'last_record': history[-1]['id'] if history else None,
                         'publications': publications, 'reviews': reviews, 'questions': questions, 'positions': positions,
                         'open_disagreements': [c['root'] for c in positions if c['state'] != 'withdrawn'],
                         'attempts': attempts, 'next_actions': actions}
+            snapshot['handoffs'] = self._handoff_index(charter, view, history, jobs, positions, questions, publications, recheck)
+            # Keep obligations visible after authority ends. Main may still validate a received
+            # result after the execution deadline, while the Job and its authority remain open.
+            now = self.now()
+            history_only = view['held'] or view['state'] in TERMINAL or snapshot['handoffs']['authority_expired']
+            grants = {}
+            def authorized(grant):
+                key = (grant['ref'], grant['digest'], grant['expires'])
+                if key not in grants:
+                    try:
+                        self.validate_authority(grant)
+                        grants[key] = True
+                    except (CoordinationError, OSError, _START.Fault):
+                        grants[key] = False
+                return grants[key]
+            def actionable(action, actor=None):
+                if history_only: return False
+                member = 'attempt' not in action
+                if member:
+                    mid = (action.get('message') or action.get('review') or action.get('notice')
+                           or publications[action['author']][-1]['message'])
+                    message = by_message[mid]
+                    state = jobs.get(message.get('job'))
+                else:
+                    job_id, name = action['attempt'].split('/', 1)
+                    state = jobs[job_id]
+                    item = state['attempts'][name]
+                    if item.get('team_epoch') != view['epoch']: return False
+                if not state or state['held'] or state['state'] in TERMINAL or now >= timestamp(state['authority']['expires']):
+                    return False
+                if not authorized(charter['authority']) or not authorized(state['authority']): return False
+                if not member: return True
+                bound = question_recipients.get(actor)
+                if not bound: return False
+                if 'to' in action or 'peers' in action:
+                    if not any(r['slot'] == actor and r['session'] == bound
+                               for r in message.get('delivery', {}).get('recipients', [])): return False
+                if actor in sessions and not any(
+                        item.get('slot') == actor and item.get('session') == bound
+                        and item.get('epoch') == state['epoch'] and item.get('team_epoch') == view['epoch']
+                        and item.get('status') in {'dispatch-intent', 'received', 'result', 'validated'}
+                        for item in state['attempts'].values()): return False
+                return (view['state'] in {'ready', 'running'} and state['state'] in {'admitted', 'running'}
+                        and now < min(timestamp(view['limits']['deadline']), timestamp(state['limits']['deadline']))
+                        and message.get('epoch') == state['epoch']
+                        and message.get('delivery', {}).get('team_epoch') == view['epoch'])
+            by_message = {m['id']: m for m in talk}
+            snapshot['next_actions'], unfinished = [], []
+            for action in actions:
+                group = 'to' if 'to' in action else 'peers' if 'peers' in action else None
+                if group:
+                    ready, pending = [], []
+                    for slot in action[group]:
+                        (ready if actionable(action, slot) else pending).append(slot)
+                    if ready: snapshot['next_actions'].append({**action, group: ready})
+                    if pending: unfinished.append({**action, group: pending})
+                else:
+                    actor = action.get('reviewer') or action.get('author')
+                    (snapshot['next_actions'] if actionable(action, actor) else unfinished).append(action)
+            if history_only or unfinished: snapshot['handoffs']['unfinished'] = unfinished
             self.guard()
             snapshot['sha256'] = digest(canonical(snapshot))
             return snapshot
@@ -3227,8 +3606,14 @@ class Store:
         need(all(not p.endswith(('_U', '_X')) and p.casefold() not in {'.git', '.codex', '.claude', '.gemini', '.openclaw'} for p in name.split('/')), 'protected-path')
         return self._workspace_root(team, slot) + '/' + area + '/' + name
 
-    def _file_bytes(self, name, missing=False):
-        path = self.path(name, missing=missing)
+    def _file_bytes(self, name, missing=False, *, archive=None):
+        if archive is None:
+            path = self.path(name, missing=missing)
+        else:
+            path = archive / relative(name)
+            _plain_folder(path.parent)
+            info = path.lstat()
+            need(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and not _dataless(info), 'history-unavailable', name)
         if missing and not path.exists(): return None
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         try:
@@ -3239,7 +3624,10 @@ class Store:
             need((before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns) ==
                  (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns), 'workspace-changed')
         finally: os.close(fd)
-        self.path(name)
+        if archive is None: self.path(name)
+        else:
+            _plain_folder(path.parent)
+            need(os.path.samestat(path.lstat(), after), 'workspace-changed', name)
         return raw
 
     def _write_bytes(self, name, raw, expected_sha256, *, create_parents=False):
@@ -3331,7 +3719,13 @@ class Store:
             need(not _view['held'], 'team-held')
         need(slot in _view['members'], 'member-slot'); workspace_token(revision)
         base = self._workspace_root(team, slot) + '/artifacts/' + revision
-        raw = self._file_bytes(base + '/_artifact.json')
+        # After settlement the whole Team workspace may be at its exact archive path. Never mix roots,
+        # follow a link or treat a partial live folder as an invitation to read another copy.
+        archive = None
+        if _view['state'] in TERMINAL and not os.path.lexists(self.root / '_Axis/Teams' / team):
+            self.path('_Axis/Teams', kind='directory')
+            archive = self.require_history()
+        raw = self._file_bytes(base + '/_artifact.json', archive=archive)
         try: manifest = json.loads(raw, object_pairs_hook=_unique_pairs)
         except (ValueError, UnicodeError): raise CoordinationError('artifact-manifest') from None
         need(manifest.get('schema') == 1 and manifest.get('team') == team and manifest.get('slot') == slot and manifest.get('revision') == revision, 'artifact-manifest')
@@ -3346,15 +3740,17 @@ class Store:
         for entry in entries:
             name = entry.get('path')
             need(isinstance(name, str) and name.startswith(base + '/') and name not in names, 'artifact-path')
-            data = self._file_bytes(name)
+            data = self._file_bytes(name, archive=archive)
             need(entry == {'path': name, 'size': len(data), 'sha256': digest(data)}, 'artifact-changed')
             names.add(name)
         actual = set()
-        for directory, dirs, files in os.walk(self.path(base, kind='directory'), followlinks=False):
+        folder = (archive / base) if archive else self.path(base, kind='directory')
+        for directory, dirs, files in os.walk(folder, followlinks=False):
             for name in dirs:
-                self.path(str((Path(directory)/name).relative_to(self.root)), kind='directory')
+                if archive: _plain_folder(Path(directory) / name)
+                else: self.path(str((Path(directory)/name).relative_to(self.root)), kind='directory')
             for name in files:
-                found = Path(directory)/name; relative = str(found.relative_to(self.root))
+                found = Path(directory)/name; relative = found.relative_to(archive or self.root).as_posix()
                 # Operating-system metadata a file browser leaves in a published folder is never part of the artifact.
                 if relative not in names and stray_kind(found) == 'system file': ignore(self.root, found); continue
                 actual.add(relative)
@@ -3431,6 +3827,7 @@ class Store:
             need(self.storage_profile() == 'atomic', 'main-mediated-capture')
             need(kind in PROPOSALS and job is not None, 'worker-message-scope')
             need(authority is None, 'worker-message-authority')
+            if kind == 'result': need('manual_capture' not in payload['data'], 'result-reserved-field')
             founding = self.read('Jobs', job); state = self.project('Jobs', job)
             if founding.get('proposal_only'):
                 sponsor = Store(self.root, founding['acceptance_owner'], clock=self.clock)
@@ -3448,6 +3845,7 @@ class Store:
                     or attempt.get('team_epoch') != team_state['epoch']
                     or self.now() >= min(timestamp(founding['limits']['deadline']), timestamp(team_state['limits']['deadline'])))
                 if not late_result: return self._direct_message(payload)
+                need('position' not in payload['data'], 'position-requires-participation')
             attempt = state['attempts'].get(payload['data'].get('attempt'), {})
             need(attempt.get('session') == self.session and attempt.get('epoch') == epoch, 'worker-message-scope')
             need(recipient in {founding['acceptance_owner'], 'main', 'leader'} or (founding.get('proposal_only') and recipient == 'owner')
@@ -3799,6 +4197,8 @@ class Store:
                 payload_data['team_head'] = team['head']
             event = {'family': family, 'target': ident, 'action': action, 'predecessor': state['head'], 'epoch': state['epoch'], 'at': stamp(now), 'data': payload_data}
             payload = {'subject': family[:-1] + ' ' + action + ': ' + ident, 'kind': {'dispatch': 'assignment', 'validate': 'validation', 'receipt': 'receipt', 'result': 'decision'}.get(action, 'control'), 'recipient': ident, 'body': payload_data.get('summary', action), 'team': ident if family == 'Teams' else founding.get('team'), 'job': ident if family == 'Jobs' else None, 'correlation': founding.get('operation_key', ident), 'epoch': state['epoch'], 'data': {}, 'authority': founding['authority'], 'expires': founding['authority']['expires'], 'event': event}
+            if owner_team and (action == 'validate' or action in HANDOFF_CLOSE):
+                self._pin_handoff(event, founding, state, messages, owner_team)
             # Validate the complete transition before obtaining a globally unique immutable ID.
             candidate = dict(payload, schema=SCHEMA, family='Messages', id='9999.12.31.23.59.59.999Z', created='9999.12.31.23.59.59.999Z', project=self.project_id(), issuer={'session': self.session, 'role': self._proposal_role()['proposal_issuer'] if self._proposal_control else 'main'})
             if self._proposal_control: candidate.update(proposal_only=True, proposal_control=self._proposal_snapshot())

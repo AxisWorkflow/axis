@@ -839,6 +839,15 @@ def clear_start(root, session, *, stopped_only=False):
         if fd is not None:os.close(fd)
 
 class SurfaceReader(ProjectFiles):
+    def private_channel(self, lines, role):
+        """Resolve current read scope for display and status, without a project or mailbox read."""
+        names=[line[9:] for line in lines if line.startswith('surface: ')]
+        launched=os.environ.get('AXIS_SURFACE','').strip()
+        if len(names)!=1 or (launched and launched!=names[0]) or any(
+                line.startswith('axel-group-pin:') for line in lines):return False
+        hit=self.surfaces().get(names[0])
+        return bool(hit and hit[0]['name']==role and hit[0]['serves']=='User' and hit[1] is None)
+
     def surfaces(self):
         """The User's surface table: {surface: (role row, read scope)}; a missing table has no rows. An explicit
         `surface-schema: 2` table goes to strict_surfaces(); a malformed or unsupported marker refuses, never schema 1."""
@@ -1447,6 +1456,32 @@ class Startup(MainActivity):
                 roots.append((self.path(inside+'/'+relative,kind='directory'),inside+'/'+relative,True))
             elif outside is not None and not (outside/relative).is_symlink() and (outside/relative).is_dir():
                 roots.append((outside/relative,relative,False))
+        # Channels are sharded by the creation ID. Only probe its month and name.
+        # Do not enumerate years of correspondence or open any message at startup.
+        for base in (self.root, self.root/inside if inside else outside):
+            if base is None:continue
+            axis=base/'_Axis'
+            if not os.path.lexists(axis):continue
+            need(not axis.is_symlink() and axis.is_dir(),'unsafe_path','_Axis')
+            channels=axis/'Channels'
+            if os.path.lexists(channels):
+                need(not channels.is_symlink() and channels.is_dir(),'unsafe_path','_Axis/Channels')
+                for kind in ('WhatsApp','Gmail'):
+                    folder=channels/kind
+                    if not os.path.lexists(folder):continue
+                    need(not folder.is_symlink() and folder.is_dir(),'unsafe_path','_Axis/Channels')
+                    for chat in folder.iterdir():
+                        if chat.name in ('.gitkeep','.DS_Store'):continue
+                        need(not chat.is_symlink(),'unsafe_path','_Axis/Channels')
+                        if not chat.is_dir():continue
+                        month=chat/candidate[:4]/candidate[5:7]
+                        need(not month.parent.is_symlink() and not month.is_symlink(),'unsafe_path','_Axis/Channels')
+                        if os.path.lexists(month/(candidate+'.md')) or os.path.lexists(month/candidate):occupied=True
+            # A Submission handle is assigned by its sender; avoid existing handles on a new local mint.
+            queue=axis/'Submissions'
+            if os.path.lexists(queue):
+                need(not queue.is_symlink() and not (queue/'_received').is_symlink(),'unsafe_path','_Axis/Submissions')
+                if any(os.path.lexists(p/(candidate+'.md')) for p in (queue,queue/'_received')):occupied=True
         for base,label,strict in roots:
             stack=[base]
             while stack:
@@ -1472,8 +1507,11 @@ class Startup(MainActivity):
         need(self.read(relative+'/OWNER')==body,'timestamp_owner',relative)
         os.unlink(self.path(relative+'/OWNER'));os.rmdir(self.path(relative,kind='directory'))
 
-    def record(self, family, body, initial=None, bootstrap=False, renew_lease=True, memo_subject=None, message_directory=None):
+    def record(self, family, body, initial=None, bootstrap=False, renew_lease=True, memo_subject=None, message_directory=None, channel=None):
         need(type(renew_lease) is bool,'renew_lease')
+        if channel is not None:
+            need(family=='Channels' and not bootstrap and memo_subject is message_directory is None and
+                 re.fullmatch(r'(WhatsApp|Gmail)/[a-f0-9]{64}',channel), 'channel_directory')
         if message_directory is not None:
             need(family=='Messages' and (message_directory=='_Axis/Messages/Individual' or re.fullmatch(r'_Axis/Messages/Teams/\d{4}(?:\.\d{2}){5}\.\d{3}Z',message_directory)), 'message_directory')
             self.path(message_directory,kind='directory')
@@ -1482,6 +1520,10 @@ class Startup(MainActivity):
         for _ in range(1000):
             content=body(candidate)
             raw=content.encode();record_limit=131072 if family in ('Teams','Messages','Jobs','Schedules') else 65536
+            if channel is not None:
+                record_limit=8*1024*1024
+                message_directory='_Axis/Channels/'+channel+'/'+candidate[:4]+'/'+candidate[5:7]
+                self.path(message_directory,kind='directory')
             need(len(raw)<=record_limit,'record_too_large',family)
             if bootstrap:self.owner_check()
             else:self.guard()
@@ -1502,7 +1544,7 @@ class Startup(MainActivity):
             need(self.read(relative+'/OWNER')==owner,'timestamp_owner',relative)
             name=('_Memos/'+candidate+' - '+memo_subject+'.md') if memo_subject is not None else ((message_directory or '_Axis/'+family)+'/'+candidate+'.md');destination=self.path(name,missing=True)
             need(time.monotonic()-started<10,'claim_expired',relative)
-            fd=os.open(destination,os.O_RDWR|os.O_CREAT|os.O_EXCL|getattr(os,'O_NOFOLLOW',0)|getattr(os,'O_BINARY',0),0o644)
+            fd=os.open(destination,os.O_RDWR|os.O_CREAT|os.O_EXCL|getattr(os,'O_NOFOLLOW',0)|getattr(os,'O_BINARY',0),0o600 if channel is not None else 0o644)
             try:write_fd(fd,raw);need(read_fd(fd,name,record_limit)==raw,'record_readback',name)
             finally:os.close(fd)
             need(self.read(name,limit=record_limit)==content,'record_readback',name)
@@ -1861,6 +1903,12 @@ class Session(Startup):
         need(text is not None,'lease_missing',self.marker_name)
         info=self.path(self.marker_name).stat();lines=text.splitlines()
         if self.lease is None:
+            # Only this admission's writer may use its unfinished reservation.
+            pending=getattr(self,'_pending_declaration',None)
+            if pending:
+                prefix,ready=pending
+                need(text==prefix+ready and ready.startswith(SHARED_PREFIXES),'marker_mismatch',self.marker_name)
+                lines=ready.splitlines()
             main=lines[:1]==['Main: session']
             if main:need(len(lines)==4 and lines[1]=='' and lines[2]=='session: '+self.sid and lines[3].startswith('host: ') and lines[3][6:].strip(),'marker_invalid',self.marker_name)
             else:need(bool(lines) and lines[0].startswith(SHARED_PREFIXES),'marker_invalid',self.marker_name)
@@ -2078,7 +2126,56 @@ class Admission(Startup):
             return True
         return False
 
-    def admit(self, role, host, surface=None, cause='declared', legacy_channel=False, initial=None, *, effort=None, model=None):
+    def declared_version(self):
+        path='_Axis/CHANGELOG.md'
+        text=self.read(path,limit=4194304)
+        versions=re.findall(r'^current-version: (\S+)$',text,re.M)
+        need(len(versions)==1 and re.fullmatch(r'[0-9]+\.[0-9]{2}',versions[0]),'boot_version_unverified',path)
+        return versions[0]
+
+    def record_declared_start(self,result,version,prefix,ready):
+        """Attach startup evidence only to the marker just created by this admission."""
+        sid=result['session'];session=Session(self.root,sid,proof=(None,None))
+        session._pending_declaration=(prefix,ready)
+        session.guard()
+        row=role_of_subject(ready.splitlines()[0])
+        need(row and row['name']==result['role'] and row['name']!='Main','marker_mismatch',result['marker'])
+        need(self.declared_version()==version,'boot_version_changed','_Axis/CHANGELOG.md')
+        tracking=session.tracking(False)
+        if tracking is not None:
+            name,old,_=tracking
+            need(not old,'already_initialized',name)
+            line=stamp()+' - '+sid+' - Session start\n'
+            line+=stamp()+' - '+sid+' - STATUS [session] Axis boot version: '+version+'\n'
+            session.guard()
+            fd=os.open(session.path(name,missing=True),os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o644)
+            try:regular(os.fstat(fd),name);write_fd(fd,line.encode())
+            finally:os.close(fd)
+            need(session.read(name)==line,'tracking_readback',name)
+        session.guard()
+        _,started=session.record('Logs',lambda _:f"Session Started\n\nby: {result['title']}\nsession: {sid}\naxis-version: {version}\n")
+        session.guard()
+        need(self.declared_version()==version,'boot_version_changed','_Axis/CHANGELOG.md')
+        # The pending first line cannot confer a lease, even if a process stopped after writing Tracking.
+        marker=session.path(result['marker'])
+        staged=marker.with_name('.opening-'+secrets.token_hex(16))
+        fd=os.open(staged,os.O_RDWR|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o644)
+        try:
+            write_fd(fd,ready.encode())
+            need(read_fd(fd,result['marker'])==ready.encode(),'marker_mismatch',result['marker'])
+            staged_id=identity(os.fstat(fd))
+        finally:os.close(fd)
+        def before_publish():
+            session.guard()
+            need(not self.update_waiting(),'update_pending','_Axis/Updates')
+            need(self.declared_version()==version,'boot_version_changed','_Axis/CHANGELOG.md')
+            need(identity(staged.lstat())==staged_id and session.read(str(staged.relative_to(self.root)))==ready,
+                 'marker_mismatch',result['marker'])
+        replace_shared(staged,marker,before_publish)
+        need(session.read(result['marker'])==ready and identity(marker.lstat())==staged_id,'marker_mismatch',result['marker'])
+        result.update(started_log=started,boot_version=version)
+
+    def admit(self, role, host, surface=None, cause='declared', legacy_channel=False, initial=None, *, effort=None, model=None, record_start=False):
         row=role_named(role)
         need(row is not None and row['name'] in DECLARABLE,'role_not_declarable',str(role))
         refusal = admission_floor(self.root, row['name'], effort, model)
@@ -2122,11 +2219,20 @@ class Admission(Startup):
         need(pinned is None or (scope is not None and sorted(f.strip() for f in pinned.split(','))==sorted(scope)),'declared_scope_mismatch','AXIS_READ_SCOPE')
         out={'role':row['name'],'title':row['title'],'surface':surface,'cause':cause,'read_scope':'project' if scope is None else list(scope),'role_file':'_Axis/Roles/'+row['file']+'.md'}
         if row['created_by']=='none':return dict(out,status='observer',writes=False)
+        if record_start:version=self.declared_version()
         candidate=initial or stamp();parse_stamp(candidate)
         need(parse_stamp(candidate)<=dt.datetime.now(dt.timezone.utc),'timestamp_future')
         where=f'surface: {surface}\n' if surface else ('cause: legacy-channel\n' if cause=='declared' else 'cause: live-main\n')
-        final,name=self.record('Agents',lambda value:f'{row["subject"]}{host}\n\nsession: {value}\n{where}host: {host}\n',candidate,bootstrap=True)
-        return dict(out,status='admitted',session=final,marker=name)
+        def live(value):
+            return f'{row["subject"]}{host}\n\nsession: {value}\n{where}host: {host}\n'
+        prefix='Opening: '+secrets.token_hex(16)+'\n' if record_start else ''
+        final,name=self.record('Agents',lambda value:prefix+live(value),candidate,bootstrap=True)
+        result=dict(out,status='admitted',session=final,marker=name)
+        if record_start:
+            try:self.record_declared_start(result,version,prefix,live(final))
+            except (Fault,OSError,UnicodeError,ValueError,KeyError,TypeError) as error:
+                raise Fault('opening_incomplete',name,session=final) from error
+        return result
 
 class Parser(argparse.ArgumentParser):
     # Exact option names (3.35): `--sess` is an argument error, not `--session`, so a host rule can match names exactly.
@@ -2160,7 +2266,7 @@ def main():
         claim=sub.add_parser('claim');claim.add_argument('--initial',required=True);claim.add_argument('--host',required=True);claim.add_argument('--take-over',action='append',nargs='+',default=[]);claim.add_argument('--declared-role')
         claim.add_argument('--interaction', default='interactive', choices=('interactive','headless','channel','unknown','group'));claim.add_argument('--scheduled', action='store_true');claim.add_argument('--surface')
         clear=sub.add_parser('clear-start');clear.add_argument('--session',required=True)
-        admit=sub.add_parser('admit');admit.add_argument('--role',required=True);admit.add_argument('--host',required=True);admit.add_argument('--surface');admit.add_argument('--cause',choices=('declared','live-main'),default='declared');admit.add_argument('--legacy-channel',action='store_true');admit.add_argument('--initial')
+        admit=sub.add_parser('admit');admit.add_argument('--role',required=True);admit.add_argument('--host',required=True);admit.add_argument('--surface');admit.add_argument('--cause',choices=('declared','live-main'),default='declared');admit.add_argument('--legacy-channel',action='store_true');admit.add_argument('--initial');admit.add_argument('--record-start',action='store_true')
         for command in (claim, admit):
             command.add_argument('--effort', action='append')
             command.add_argument('--model')
@@ -2236,7 +2342,7 @@ def main():
             content=body_input(args.body_file);engine=Session(args.root,args.session,proof=(args.key,args.key_file))
             print(json.dumps(engine.create(args.family,content),sort_keys=True));return 0
         if args.operation=='admit':
-            engine=Admission(args.root);result=engine.admit(args.role,args.host,args.surface,args.cause,args.legacy_channel,args.initial,effort=args.effort,model=args.model)
+            engine=Admission(args.root);result=engine.admit(args.role,args.host,args.surface,args.cause,args.legacy_channel,args.initial,effort=args.effort,model=args.model,record_start=args.record_start)
             return print_admission(result)
         engine=Startup(args.root)
         if args.operation=='claim':

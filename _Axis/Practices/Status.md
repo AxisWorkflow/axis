@@ -7,7 +7,7 @@ For cross-project requests, use [Axel messaging and threads](../Resources/Axel.m
 
 ## What it shows
 
-- **Short (default):** the Axis banner with labelled rows (Project, Folder, Agent, Version, Model, Effort, Access, Context - the Context Management method; Tasks, Notes, Ideas, Followups, Reminders, Agents, Snapshot), with no Git details; then the sections Summary (the Plan's current direction), Current (Active and Blocked Tasks), Waiting on you (Follow-Ups), Reminders, Recent activity (the newest few Logs and how long ago the last Snapshot and Review were made) and Next decisions (each open Initiative's next decision). Its section caps keep it to at most 71 lines.
+- **Short (default):** labelled rows under the ordinary reply frame (Project, Folder except on WhatsApp, Agent, Version, Model, Effort, Access, Context - the Context Management method; Tasks, Notes, Ideas, Followups, Reminders, Agents, Snapshot, Archive), with no Git details; then the sections Summary (the Plan's current direction), Current (Active and Blocked Tasks), Waiting on you (Follow-Ups), Reminders, Recent activity (the newest few Logs and how long ago the last Snapshot and Review were made) and Next decisions (each open Initiative's next decision). Its section caps keep it to at most 71 lines.
 - **Full (`^status deep dive`, or any request for more):** the same, plus more Tasks and Logs, the open Initiatives with their phase, recently completed Tasks and record counts - and, for a deep dive, the Agent's own summary of the detail records User asked about.
 
 ## What needs me

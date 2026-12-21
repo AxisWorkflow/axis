@@ -22,7 +22,8 @@ PREFERENCES = "_Instructions/ASSISTANT.md"
 BEGIN = "<!-- axis:axel-setup:v1 -->"
 END = "<!-- axis:axel-setup:end -->"
 CHANNELS = ("email", "whatsapp", "sms")
-OPERATIONS = ("receive", "reply", "notify", "wake")
+HISTORY = ("history", "history-originals", "history-private-backup", "history-import")
+OPERATIONS = ("receive", "reply", "notify", "wake") + HISTORY
 ENTRIES = ("axel", "openclaw")
 ALIAS = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z")
 
@@ -33,6 +34,9 @@ def check_request(row, project):
     core.need(row["project"] == project and row["channel"] in CHANNELS and row["operation"] in OPERATIONS
               and row["origin"] in ENTRIES and isinstance(row["route"], str) and ALIAS.fullmatch(row["route"]),
               "invalid-setup-request")
+    if row["operation"] in HISTORY:
+        core.need(row["channel"] in ("email", "whatsapp") and
+                  (row["operation"] not in ("history-originals", "history-import") or row["channel"] == "email"), "invalid-history-channel")
     return row["channel"], row["route"], row["operation"]
 
 

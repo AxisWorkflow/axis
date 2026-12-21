@@ -97,7 +97,10 @@ class Gmail(PrivateRoute):
         return BytesParser(policy=policy.default).parsebytes(data)
 
     def fetch(self, message, *, thread=None, sent):
-        r = self.api("GET", "messages/" + message, {"format": "raw"})
+        query = {"format": "raw"}
+        if sent is False:
+            query["inbound"] = True
+        r = self.api("GET", "messages/" + message, query)
         require(type(r) is dict and r.get("id") == message and matches(GMAIL_ID, r.get("threadId"))
                 and (thread is None or r["threadId"] == thread), "gmail-message-scope")
         labels = self.labels(r)
@@ -108,6 +111,7 @@ class Gmail(PrivateRoute):
         else:
             require(not labels & {"SENT", "DRAFT"}, "gmail-echo-ignored")
             require(not labels & {"SPAM", "TRASH"}, "gmail-message-quarantined")
+            require("INBOX" in labels, "gmail-outside-inbox")
         return r
 
     def located(self, mid):
@@ -302,6 +306,8 @@ class Gmail(PrivateRoute):
                     mid = self.copy(r, packet, body, refs)
                     if mid is not None:
                         found.append(dict(id=r["id"], threadId=r["threadId"], message_id=mid))
+                        if getattr(self, "retain_original", False):
+                            self._sent_copy = (mid, r["id"], r["raw"])
         return found
 
     def pressed(self, intent, packet, *, record=False):
@@ -319,6 +325,10 @@ class Gmail(PrivateRoute):
     def confirm(self, intent, packet, found):
         """Record the receipt with the Message-ID Google assigned, read back from the stored copy."""
         self.parent_locator(found["message_id"], packet.get("pin"), {"id": found["id"], "threadId": found["threadId"]})
+        if getattr(self, "retain_original", False):
+            mid, gid, data = self._sent_copy
+            require((mid, gid) == (found["message_id"], found["id"]), "gmail-receipt-identity")
+            self.observed_sent = {"id": gid, "raw": base64.urlsafe_b64decode(data + "=" * (-len(data) % 4))}
         return self.receipt(intent, packet, found["message_id"], "provider-accepted")
 
     def receive(self, wire):
@@ -329,12 +339,18 @@ class Gmail(PrivateRoute):
         stamp = r.get("internalDate")
         require(isinstance(stamp, str) and re.fullmatch(r"[0-9]{1,15}", stamp) is not None, "invalid-provider-time")
         raw = r.get("raw")
-        require(isinstance(raw, str) and 0 < len(raw) <= 2_400_000
-                and re.fullmatch(r"[A-Za-z0-9_-]+={0,2}", raw) is not None, "mail-mime-unsupported")
+        require(not isinstance(raw, str) or len(raw) <= 2_400_000, "gmail-message-too-large")
+        require(isinstance(raw, str) and raw and len(raw.rstrip("=")) % 4 != 1
+                and re.fullmatch(r"[A-Za-z0-9_-]+={0,2}", raw) is not None, "gmail-message-format")
         stripped = raw.rstrip("=")
         data = base64.urlsafe_b64decode(stripped + "=" * (-len(stripped) % 4))
         when = datetime.fromtimestamp(int(stamp) / 1000, timezone.utc).isoformat(timespec="milliseconds")
         event = self.mail_event(data, "<gmail." + r["id"] + "@mail.gmail.invalid>", when, self.settings["authserv_id"])
+        # A preview must never become an instruction, filing command or read receipt.
+        facts = event["facts"]
+        require(not facts.get("omissions"), "gmail-body-too-long")
+        if getattr(self, "retain_original", False):
+            self.observed_inbox = {"id": r["id"], "raw": data}
         self._received_parent = (event["id"], {"id": r["id"], "threadId": r["threadId"]})
         return event
 
@@ -373,6 +389,8 @@ class Gmail(PrivateRoute):
             self.pressed(intent, packet, record=True)  # durable before the key; a crash here leaves it unsent
         r = self.api("POST", "messages/send", None, payload, before_key)
         require(type(r) is dict and r.get("submitted") is True, "gmail-acceptance-unverified")
+        if getattr(self, "history_submitted", None):
+            self.history_submitted()
         found = self.readback(packet, body, facts, refs)
         # No readable copy, or more than one, leaves the send uncertain; it is never repeated automatically.
         require(len(found) == 1, "gmail-receipt-unverified")

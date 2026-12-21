@@ -5,7 +5,7 @@
 
 ## When to process
 
-- At Session Start, before the Ready banner, whenever `_Inbox/` holds items: `boot.py` lists it as pending, and the one-line report follows the greeting.
+- At Session Start, whenever `_Inbox/` holds items, `boot.py` lists it as pending. Give the one-line report in the reply body.
 - On `^inbox`, and as a step of `^fix refresh`.
 - Main Agent only. An Auxiliary Agent or Subagent lists what it sees and routes filing to Main through a Message; it never moves an item.
 

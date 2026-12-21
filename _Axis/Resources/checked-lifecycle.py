@@ -35,21 +35,20 @@ ROLE_LEDGER={'issuers': ('auxiliary', 'external', 'main', 'worker'), 'submission
 # Fresh Markers of these roles hold an ordinary save until they return.
 SAVE_BLOCKING = tuple(r['subject'].rstrip() for r in ROLE_TABLE if r['cls'] == 'session' and r['blocks_save'])
 
-# 3.26: the banner forms of _Axis/Resources/Lifecycle-Presentation.md and _Axis/Rules/Speaking.md (terminals and desktop
-# apps): every line marked `> `, the status line `> {Project} - READY:`, `> {Project} - BLOCKED:` or `> {Project} - STOPPED:` last.
-# 3.36: the reply frame of _Axis/Rules/Speaking.md in Form F (the Messaging Banner, the status line `{Project} - {STATE}...` last); the older > forms are still refused inside a body.
+# Reject duplicate frames, including historical forms in a supplied answer.
 DIVIDER = '> ' + '-' * 27
 HEADER = '>  A X I S   W O R K F L O W'
 OLD_HEADER = '- - - - - - - - - - - - - -\n A X I S   W O R K F L O W\n- - - - - - - - - - - - - -'
 FRAME = re.compile(r'(?m)^\s*>?\s*([^\n]+ - (?:READY|BLOCKED|STOPPED):[ \t]*(?:Working in background\.\.\.)?[ \t]*$|READY\b|/[^\n]*: \((READY|BLOCKED|STOPPED)\))|A X I S   W O R K F L O W|AXIS WORKFLOW v|[^\n]+ - (?:WAITING|WORKING|ASKING|BLOCKED|STOPPED)\.\.\.')
 INDEX = '_Axis/SNAPSHOTS.md'
 BAR = '▌'
+SESSION_FRAME = re.compile(r"(?m)^[ \t]*(?:>[ \t]*)?(?:▌[ \t]*)?(?:\*\*)?(?:SID_|AXIS(?: WORKFLOW)? (?:v|\(version unavailable\))|(?:READY|(?:BLOCKED|ASKING|WORKING|WAITING|STOPPED)\.\.\.)(?:\*\*)?[ \t]*$)")
 
 
 def model_label(model):
     """The `Model:` row: the reported model id in readable form; an unrecognized form unchanged; Unknown when none is reported."""
     m = re.sub(r'\[[^\]]*\]$', '', (model or '').strip()).strip()
-    if not m or '<' in m or m.lower() in ('unknown', 'cleared', 'none', 'n/a') or any(ord(c) < 32 or ord(c) == 127 for c in m):
+    if not m or '<' in m or m.lower() in ('unknown', 'cleared', 'none', 'n/a') or not m.isprintable():
         return 'Unknown'
     x = re.fullmatch(r'claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?', m.lower())
     if x:
@@ -229,20 +228,10 @@ class Lifecycle:
         root = self.io.root
         return '~/' + str(root.relative_to(home)) if root != home and root.is_relative_to(home) else ('~' if root == home else str(root))
 
-    def row(self, label, value):
-        return '>  ' + (label + ':').ljust(10) + value
-
     def facts(self):
-        """Project name, readable model (with its effort when known), Agent value and context method, from display metadata only."""
-        try:
-            brief = self.io.config('PROJECT.md')  # either place: a session can stop before the files have moved
-        except self.b.start.Fault:
-            brief = None
-        match = re.match(r'# Project: (.+)', self.metadata(brief) if brief else '')
-        title = match.group(1).strip() if match else 'Not set'
-        title = title if title and '{{' not in title and all(ord(c) >= 32 for c in title) else 'Not set'
+        """Use installed metadata. The caller cannot supply a version, model or project folder."""
         versions = re.findall(r'^current-version: (\S+)$', self.metadata('_Axis/CHANGELOG.md', limit=4194304), re.M)
-        agent = 'Main v' + versions[0] if len(versions) == 1 else 'Main (version unavailable)'
+        version = ' v' + versions[0] if len(versions) == 1 and versions[0].isprintable() else ' (version unavailable)'
         try:
             frame = json.loads(self.metadata('_Temp/Context/frames/' + self.io.sid + '.json', limit=4096) or '{}')
         except ValueError:
@@ -251,35 +240,38 @@ class Lifecycle:
         flag = (self.metadata('_Axis/Flags/model').splitlines() or [''])[0]
         model = model_label(frame['model'] if isinstance(frame.get('model'), str) and frame['model'].strip() else flag)
         effort = frame.get('effort') if isinstance(frame.get('effort'), str) else ''
-        effort = effort.strip() if re.fullmatch(r'[A-Za-z][A-Za-z0-9-]{0,15}', effort.strip()) and effort.strip().lower() not in ('unknown', 'none', 'cleared') else ''
-        context = 'Two-pass' if self.io.setting('Context Management') == 'Two-Pass' else 'Default'
-        return title, model + (' ' + effort if effort else ''), agent, context
+        effort = effort.strip() if effort.strip().lower() in ('medium', 'standard', 'default', 'high', 'xhigh', 'max') else ''
+        return version, model, effort, frame.get("interaction") == "group"
 
-    def local_time(self):
-        """The Time row: now in the Project Time Zone Setting's zone; the host's zone when it is Unknown or unusable."""
-        now = dt.datetime.now(dt.timezone.utc)
+    def render(self, body, state, facts):
+        version, model, effort, shared = facts
+        if self.b.transport == 'whatsapp':
+            return f'{body}\n\n{BAR} AXIS{version} - Main Agent - {model}'
+        plain = self.b.transport == 'plain'
+        title = 'AXIS WORKFLOW' + version
+        who = 'Main Agent, ' + model + (' ' + effort if effort else '')
+        lines = ['SID_' + self.io.sid, '', title if plain else f'{BAR} **{title}**', who if plain else f'{BAR} {who}']
         try:
-            zone = self.io.setting('Project Time Zone') or 'Unknown'
-            if zone == 'UTC':
-                return now.strftime('%Y-%m-%d %H:%M')
-            if zone != 'Unknown':
-                from zoneinfo import ZoneInfo
-                return now.astimezone(ZoneInfo(zone)).strftime('%Y-%m-%d %H:%M')
-        except Exception:
+            folder = Path(self.folder()).as_posix().rstrip('/') + '/'
+            if folder.isprintable() and not shared:
+                lines.append(folder if plain else f'{BAR} {folder}')
+        except (OSError, RuntimeError, ValueError):
             pass
-        return now.astimezone().strftime('%Y-%m-%d %H:%M')
+        return '\n'.join(lines + ['', body, '', state if plain else f'{BAR} **{state}**'])
 
     def format_response(self, body, background_tasks_running):
         self.need(isinstance(body, str) and 0 < len(body.encode()) <= 48000 and body == body.strip(), 'response-body')
         self.need(type(background_tasks_running) is bool, 'background-status')
-        self.need(not FRAME.search(body) and HEADER not in body and OLD_HEADER not in body and DIVIDER not in body, 'duplicate-frame')
+        self.need(not FRAME.search(body) and not SESSION_FRAME.search(body) and HEADER not in body and OLD_HEADER not in body and DIVIDER not in body, 'duplicate-frame')
         self.need(not any(ord(c) < 32 and c not in '\n\t' for c in body), 'response-body')
         self.b.guard()
-        title, model, agent, _ = self.facts()
-        version = agent[len('Main v'):] if agent.startswith('Main v') else ''
-        status = f'{BAR} **{title} - ' + ('WORKING' if background_tasks_running else 'WAITING') + '...**'
-        banner = f'{BAR} **AXIS WORKFLOW' + (' v' + version if version else ' (version unavailable)') + f'**\n{BAR} Main Agent - {model}'
-        return {'text': banner + '\n\n' + body + '\n\n' + status,
+        # The ordinary formatter cannot decide whether an assignment is complete or a runner will return.
+        if self.b.transport != 'whatsapp':
+            heading = "What's Next" if self.b.transport == 'plain' else "### What's Next"
+            answer, found, next_step = body.partition('\n\n' + heading + '\n')
+            self.need(found and answer.strip() and next_step.strip() and body.splitlines().count(heading) == 1
+                      and not re.search(r'(?m)^#{1,6} ', next_step), 'next-step')
+        return {'text': self.render(body, 'WORKING...' if background_tasks_running else 'READY', self.facts()),
                 'relay': 'Return text verbatim as the final application response; no additional frame.'}
 
     def metadata(self, name, limit=65536):
@@ -288,19 +280,21 @@ class Lifecycle:
         except (OSError, UnicodeError, self.b.start.Fault):
             return ''  # Missing/unsafe display metadata never grants access or blocks own retirement.
 
-    def stopped_presentation(self):
-        """The stopped notice: the SID_ line of the session that stopped, the startup banner's rows with Stopped, the
-        instruction to start a new session and the STOPPED status line last."""
-        title, model, agent, context = self.facts()
-        rows = (('Time', self.local_time()), ('Project', title + ' (' + self.folder() + ')'), ('Model', model), ('Agent', agent), ('Context', context), ('Status', 'Stopped'))
-        return ('SID_' + self.io.sid + '\n\n' + '>  ## A X I S   W O R K F L O W\n>  \n' + '\n'.join(self.row(k, v) for k, v in rows)
-                + '\n\nThis session has stopped. Start a new session to continue.\n\n' + BAR + ' **' + title + ' - STOPPED...**')
+    def stopped_presentation(self, facts, verified=True):
+        """The caller checks cleanup before retirement. A failed identity handback still needs recovery."""
+        body = 'This session has stopped.'
+        if self.b.transport != 'whatsapp':
+            body += "\n\n" + ("What's Next" if self.b.transport == 'plain' else "### What's Next")
+        action = 'Start a new session to continue.' if verified else 'Identity cleanup is unverified. Have the owner arrange recovery before starting again.'
+        return self.render(body + '\n\n' + action, 'STOPPED...' if verified else 'BLOCKED...', facts)
 
     def retire_session(self):
         # A distinct fixed launcher grant represents explicit shutdown authority.
         # Hold the existing admission directory through identity handback so a new
         # startup cannot be admitted between our Marker deletion and flag update.
-        presentation = self.stopped_presentation()
+        facts = self.facts()
+        presentation = self.stopped_presentation(facts)
+        incomplete = self.stopped_presentation(facts, verified=False)
         self.b.local_history()
         fence = self.acquire('_Axis/Flags/starting.lock')
         stopped = False
@@ -344,7 +338,7 @@ class Lifecycle:
             if stopped:
                 # Never imply an already-deleted Marker is live or retry by making
                 # ordinary records. Keep uncertain state/fence for explicit recovery.
-                return {'status': 'stopped', 'shutdown_log': shutdown_log, 'identity_handback': 'unverified', 'presentation': presentation,
+                return {'status': 'stopped', 'shutdown_log': shutdown_log, 'identity_handback': 'unverified', 'presentation': incomplete,
                         'next': 'Session stopped; identity cleanup requires quiescent recovery. No ordinary writes.'}
             self.release(fence)
             raise

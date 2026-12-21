@@ -176,7 +176,7 @@ def capture(store, log, data, *, recheck_group=None):
 def retained_envelope(store, name):
     check(isinstance(name, str) and re.fullmatch(r'\d{4}(?:\.\d{2}){5}\.\d{3}Z\.md', name),
           'invalid import handle')
-    raw = transport.read_bytes(store.path('_Axis/Submissions/_received/' + name))
+    raw = transport.retained_bytes(store, name)
     envelope = transport.decode(raw)
     check(envelope['submission'] + '.md' == name and envelope['destination'] == store.project_id(),
           'retained envelope destination or name mismatch')

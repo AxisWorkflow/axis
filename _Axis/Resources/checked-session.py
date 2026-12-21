@@ -60,7 +60,7 @@ def decode(raw):
 
 class CheckedSession:
     def __init__(self, root, session, expires, *, read_paths=(), allow_replay=False, record_families=(),
-                 allow_index=False, allow_shutdown=False, allow_presentation=False, allow_save=False):
+                 allow_index=False, allow_shutdown=False, allow_presentation=False, allow_save=False, transport='standard'):
         self.start = load_module('startup-state')
         self.io = self.start.Session(Path(root).absolute(), session)
         self.root = self.io.root
@@ -78,6 +78,7 @@ class CheckedSession:
         self.allow_index = allow_index
         self.allow_shutdown = allow_shutdown
         self.allow_presentation = allow_presentation
+        self.transport = transport  # Presentation only. Supplied by the trusted launcher, never a tool argument.
         self.created = {}
         self.lifecycle = None
 
@@ -247,7 +248,7 @@ class CheckedSession:
             result.append(tool('index_snapshot', 'Append one reviewed own Snapshot to its index under an owned lock and exact content guards. Does not complete save by itself.',
                                {k: {'type': 'string'} for k in ('id', 'record_sha256', 'index_sha256', 'summary')}))
         if self.allow_presentation:
-            result.append(tool('format_response', 'Format a final ordinary response with verified folder and exact READY line. Relay text verbatim; caller remains responsible for truthful body/background status.',
+            result.append(tool('format_response', 'Format only verified completion (false) or live work with verified return (true). Include a final ### What\'s Next section, plain on SMS and inline on WhatsApp. Check the whole assignment first.',
                                {'body': {'type': 'string'}, 'background_tasks_running': {'type': 'boolean'}}))
         if self.allow_shutdown:
             result.append(tool('retire_session', 'Explicitly authorized shutdown only: finish save/report duties first. Record shutdown, retire only this Main and hand back identity. Returns terminal presentation; no further ordinary work.', {}))
@@ -459,6 +460,7 @@ def main():
     parser.add_argument('--allow-save', action='store_true', help='Grant ordinary own-session save-step1 refresh and exact readback of records created by this process.')
     parser.add_argument('--allow-index', action='store_true', help='Grant review/indexing of Snapshots created by this tool process.')
     parser.add_argument('--allow-shutdown', action='store_true', help='Grant explicit own-session retirement; does not grant or imply a completed save.')
+    parser.add_argument('--transport', default='standard', help='actual transport for presentation only: whatsapp, plain or standard')
     parser.add_argument('--allow-presentation', action='store_true', help='Grant exact ordinary final-response formatting.')
     parser.add_argument('--team')
     parser.add_argument('--job')
@@ -477,7 +479,7 @@ def main():
             broker = CheckedSession(args.root, args.session, args.expires, read_paths=args.read_path,
                                     allow_replay=args.allow_replay, record_families=args.record_family,
                                     allow_index=args.allow_index, allow_shutdown=args.allow_shutdown,
-                                    allow_presentation=args.allow_presentation, allow_save=args.allow_save)
+                                    allow_presentation=args.allow_presentation, allow_save=args.allow_save, transport=args.transport)
         broker.guard()
         if args.replay_once:
             print(json.dumps(broker.call('replay', {}), sort_keys=True))

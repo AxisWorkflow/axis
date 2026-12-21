@@ -293,7 +293,7 @@ class Host:
         route = bindings.routes.get(alias)
         need(route is not None, "unbound-route")
         setup = registry["routes"].get(alias)
-        fields(setup, ("mode", "service", "driver") + tuple(k for k in ("project_grants", "plugin")
+        fields(setup, ("mode", "service", "driver") + tuple(k for k in ("project_grants", "plugin", "history")
               if isinstance(setup, dict) and k in setup), "host-route-registration")
         need("project_grants" not in setup or (type(setup["project_grants"]) is int and
              setup["project_grants"] == 1), "unknown-project-grant-schema")
@@ -347,6 +347,17 @@ class Host:
                      and self.directory / "trial-projects" not in ref.parents, "private-provider-state-required")
         code = implementation(CORE_FILES)
         need(code == LOADED_CORE, "service-restart-required")
+        if "history" in setup:
+            # Storage is a separate, explicit private operator decision bound into the reviewed target.
+            grant = setup["history"]
+            fields(grant, ("schema", "project", "binding", "originals", "private_backup"), "history-grant")
+            need(grant["schema"] == "axis.channel-history/v1" and grant["project"] == route["project"]
+                 and grant["binding"] == route["pin"] and route["authors"] == [route["project"]]
+                 and route["transport"] in ("email", "whatsapp") and not plugin["own"]
+                 and type(grant["originals"]) is bool and type(grant["private_backup"]) is bool, "history-grant")
+            self.storage_grants(registry, alias, route, grant)
+            code.update(implementation(("channel-history", "archive")))
+            target["history"] = grant
         if mode == "reviewed":
             code.update(implementation(CONNECTOR_FILES))
             # The connector Plugin's own files: its connector, programs and any OpenClaw extension it carries.
@@ -477,9 +488,24 @@ class Host:
         finally:
             store.io.close()
 
+    def storage_grants(self, registry, alias, route, grant):
+        need(self.uses_project_grants(registry, alias), "history-project-grants-required")
+        required = {"history"}
+        if grant["originals"]:
+            need(route["transport"] == "email", "history-originals-mail-only")
+            required.add("history-originals")
+        if grant["private_backup"]:
+            required.add("history-private-backup")
+        need(required <= self.operation_grants(registry, route, route["project"]).keys(),
+             "history-project-grant-missing")
+
     def status(self, alias):
-        _, _, mode, _, target = self.describe(alias)
+        registry, _, mode, _, target = self.describe(alias)
         result = dict(route=alias, status=mode, target=target)
+        if "history" in registry["routes"][alias]:
+            grant = registry["routes"][alias]["history"]
+            result["history"] = dict(configured=True, originals=grant["originals"],
+                                     private_backup_permitted=grant["private_backup"])
         if mode == "reviewed":
             try:
                 pin = Scope(self, alias).pin
@@ -550,14 +576,23 @@ class Host:
         # The core reads every connector's event the same way: only the verified Project Owner is private.
         event = connectors.admit(scope.connector.receive(wire), transport=scope.route["transport"],
                                  account=scope.route["account"], peer=scope.route["conversation"], owner=scope.owner)
-        if scope.driver == "gmail-web/v1" and self.trial_factory is None:
-            if not routing.contract.owner_event(event) or routing.contract.filing_command(event["body"]) is None:
+        if scope.driver == "gmail-web/v1":
+            # Never use a decoded placeholder or shortened preview as an instruction or as proof of a read.
+            facts = event.get("facts", {})
+            connectors.require(facts.get("readable") is not False and not facts.get("omissions")
+                               and facts.get("body_source") not in {"none", "first-of-several"},
+                               "gmail-body-unreadable")
+            if self.trial_factory is None and (
+                    not routing.contract.owner_event(event) or routing.contract.filing_command(event["body"]) is None):
                 scope.connector.remember_inbound(event["id"], wire[key], scope.pin)
         need(getattr(scope.connector, "source_pin", None) in (None, scope.pin), "ingress-binding-changed")
         if scope.route["transport"] in ("whatsapp", "sms"):
             # The Project Owner is the number in the Project Owner file, verified by the provider.
             need(scope.owner_status == "present", "project-owner-unverified")
-        return self._capture_event(scope, event, log, subject)
+        result = self._capture_event(scope, event, log, subject)
+        if scope.driver == "gmail-web/v1" and expected_pin is not None:
+            return dict(result, gmail_read=facts.get("body_source") in {"plain", "html-as-text"})
+        return result
 
     def ingress_scope(self, alias):
         return Scope(self, alias)
@@ -586,6 +621,18 @@ class Host:
                 result[provider_id] = ("captured" if any(row["receipt"] for row in rows)
                                        else "waiting" if rows else "not-captured")
         return result
+
+    def history_page(self, alias, *, first, last, folder, cursor):
+        """One explicit operator read on the enrolled receiver. No routing, grants or sends."""
+        scope = Scope(self, alias)
+        need(scope.driver == "gmail-web/v1" and scope.history_grant and scope.history_grant["originals"],
+             "mail-history-disabled")
+        project = scope.route["project"]
+        scope.allow(project, "receive")
+        scope.allow(project, "history-import")
+        scope.bind(project, "axel")
+        with scope.history() as history:
+            return history.mailbox_page(scope.connector, first, last, folder, cursor)
 
     def authorize_monitor(self, alias):
         scope = Scope(self, alias)
@@ -619,6 +666,11 @@ class Host:
         with scope.router().transaction() as db:
             row = db.execute("SELECT event, receipt, project FROM waiting_ingress WHERE route=? AND pin=? AND ticket=?",
                              (alias, scope.pin, ticket)).fetchone()
+            if scope.history_grant and row and row["receipt"] is None and scope.driver == "gmail-web/v1":
+                saved = db.execute("SELECT locator, raw FROM waiting_history WHERE ticket=? AND pin=?",
+                                   (ticket, scope.pin)).fetchone()
+                need(saved is not None, "history-held-original-unavailable")
+                scope.connector.observed_inbox = {"id": saved["locator"], "raw": saved["raw"]}
         need(row is not None, "unknown-ingress-ticket")
         scope.allow(row["project"], "receive")
         if row["receipt"] is not None:
@@ -636,12 +688,28 @@ class Host:
         command = routing.contract.filing_command(incoming["body"]) if routing.contract.owner_event(incoming) else None
         if command is not None:
             routing.project_id(command["project"])
+            if scope.history_grant:
+                scope.bind(bound["project"], "axel")
+                with scope.history() as history:
+                    original = getattr(scope.connector, "observed_inbox", None)
+                    history.admit(event, original)
+                    history.incoming(event, {"project": bound["project"]}, None, original)
             return filing.file_event(scope, incoming, bound, command, CaptureStore, routing.contract)
         router = scope.router()
         with router.ingress_lock(incoming):
             project = router.capture_project(incoming)
             scope.allow(project, "receive")
+            original = getattr(scope.connector, "observed_inbox", None)
             if log is None and scope.closed_axel(project):
+                if scope.history_grant:
+                    # Refuse before acknowledging when the private spool cannot accept another item.
+                    module = sibling("channel-history")
+                    need(module.safe_event(event, original), "restricted-history-observation")
+                    with router.transaction() as db:
+                        pending = db.execute("SELECT count(*) FROM waiting_ingress WHERE receipt IS NULL").fetchone()[0]
+                        size = db.execute("SELECT coalesce(sum(length(raw)),0) FROM waiting_history").fetchone()[0]
+                        need(pending < 128 and size + len((original or {}).get("raw") or b"") <= 64 * 1024 * 1024,
+                             "history-private-queue-full")
                 result = router.receive(event)
                 need(result["project"] == project, "capture-project-changed")
                 if not result.get("capture_receipt"):
@@ -649,10 +717,20 @@ class Host:
                     with router.transaction() as db:
                         db.execute("INSERT OR IGNORE INTO waiting_ingress(ticket, route, pin, project, event) VALUES(?,?,?,?,?)",
                                    (ticket, scope.alias, scope.pin, project, routing.canonical(event)))
+                        if scope.history_grant and original:
+                            raw = original["raw"] if scope.history_grant["originals"] else None
+                            db.execute("INSERT OR IGNORE INTO waiting_history VALUES (?,?,?,?)",
+                                       (ticket, scope.pin, original["id"], raw))
+                            saved = db.execute("SELECT locator, raw FROM waiting_history WHERE ticket=? AND pin=?",
+                                               (ticket, scope.pin)).fetchone()
+                            need(saved and tuple(saved) == (original["id"], raw), "history-held-message-conflict")
                     return {"status": "waiting-for-project", "project": project, "event_key": ticket,
                             "evidence": scope.evidence}
             else:
                 scope.bind(project, "axel")
+                if scope.history_grant:
+                    with scope.history() as history:
+                        history.admit(event, original)
                 result = router.receive(event)
                 need(result["project"] == scope.project, "capture-project-changed")
                 ambiguous = result["status"] == "clarify"
@@ -660,12 +738,21 @@ class Host:
                     log, subject = router.source_log(result, log, subject)
                     result = router.receive_project(event, root=scope.root, session=scope.session, log=log, subject=subject,
                                                     retain_clarification=ambiguous)
+            if scope.history_grant and scope.project is not None:
+                with router.transaction() as db:
+                    origin = db.execute("SELECT log FROM source_logs WHERE event_key=? AND project=?",
+                                        (result["event_key"], project)).fetchone()
+                with scope.history() as history:
+                    history.incoming(event, result, origin[0] if origin else log, getattr(scope.connector, "observed_inbox", None))
             public = {k: result[k] for k in ("status", "event_key", "project", "return_route", "return_pin",
                       "evidence", "capture_receipt", "question") if k in result}
             if "capture_receipt" in public:
                 with router.transaction() as db:
                     db.execute("UPDATE waiting_ingress SET event=NULL, receipt=? WHERE ticket=? AND pin=?",
                                (routing.canonical(public), result["event_key"], scope.pin))
+                    if scope.history_grant:
+                        db.execute("UPDATE waiting_history SET raw=NULL WHERE ticket=? AND pin=?",
+                                   (result["event_key"], scope.pin))
             return public
 
     def clarify(self, alias, *, project, predecessor):
@@ -810,6 +897,9 @@ class Scope:
         need(self.connector.driver == self.driver and connectors.provides(self.plugin["folder"])
              == (self.route["transport"], self.driver), "connector-identity")
         self.outside_gate = None
+        self.history_grant = self.registry["routes"][alias].get("history")
+        if self.history_grant and self.driver == "gmail-web/v1":
+            self.connector.retain_original = True
         self.owner_status, owner = host.project_owner(self.registry, self.route)
         self.owner = owner
         if hasattr(self.connector, "owner"):
@@ -818,6 +908,23 @@ class Scope:
             need(getattr(self.connector, "transport_io", None) == "provider", "production-provider-required")
         else:
             need(getattr(self.connector, "transport_io", "injected") == "injected", "trial-transport-required")
+
+    @contextmanager
+    def history(self):
+        self.final()
+        need(self.history_grant and self.project == self.history_grant["project"], "history-project")
+        module = sibling("channel-history")
+        store = module.core.Store(self.root, self.session)
+        try:
+            def verify():
+                # final() compares the complete reviewed target and all current operation grants.
+                self.final()
+
+            yield module.Recorder(store, "Gmail" if self.route["transport"] == "email" else "WhatsApp",
+                                  self.route["account"], verify, originals=self.history_grant["originals"],
+                                  private_backup=self.history_grant["private_backup"])
+        finally:
+            store.io.close()
 
     def allow(self, project, operation):
         self.operation = operation
@@ -975,14 +1082,24 @@ class ConnectorAdapter:
             with closing(sqlite3.connect(self.handoffs.path)) as db, db:
                 db.execute("INSERT OR IGNORE INTO terminal_failures VALUES (?,?,?,?)",
                            (intent, digest(packet), reason, routing.timestamp()))
+            self.record(intent, packet, "failed")
             raise Error(reason) from None
 
+
+    def record(self, intent, packet, state, observation=None):
+        if getattr(self.scope, "history_grant", None):
+            with self.scope.history() as history:
+                original = getattr(self.scope.connector, "observed_sent", None) if observation else None
+                history.outgoing(intent, packet, state, observation, original)
+            if state == "prepared" and self.scope.driver == "gmail-web/v1":
+                self.scope.connector.history_submitted = lambda: self.record(intent, packet, "submitted")
 
     def send(self, intent, packet):
         scope = self.scope
         scope.final()
         need(scope.role == "main" and packet["project"] == scope.project
              and packet["route"] == scope.alias and packet["pin"] == scope.pin, "outbound-scope")
+        self.record(intent, packet, "prepared")
         self.handoffs.send(intent, packet)
         claim = self.handoffs.take(intent, digest(packet))
         if claim["status"] != "taken":
@@ -992,14 +1109,19 @@ class ConnectorAdapter:
             with filing.principal_fence(scope):
                 observed = scope.connector.send(intent, claim["packet"])
         except Error:
+            self.record(intent, packet, "unknown")
             raise
         except Exception as exc:
             self.provider_error(intent, packet, exc)
             # Side effects may have crossed the provider boundary. Only positive evidence can advance the ledger.
+            self.record(intent, packet, "unknown")
             return
         if observed is not None:
             scope.final()
             self.handoffs.observe(intent, observed)
+            self.record(intent, packet, observed["state"], observed)
+        else:
+            self.record(intent, packet, "unknown")
 
     def send_once(self, intent, packet):
         """An outside reply through the same take-once record as every other effect: one operation, one send.
@@ -1007,9 +1129,11 @@ class ConnectorAdapter:
         A repeat of a sent operation returns its receipt; one whose send reached the final guard without evidence
         stays uncertain. A connector refusal raised before the final guard released nothing, so the claim is
         returned and the same operation may be tried again."""
+        self.record(intent, packet, "prepared")
         self.handoffs.send(intent, packet)
         prior = self.handoffs.lookup(intent)
         if prior is not None:
+            self.record(intent, packet, prior["state"], prior)
             return dict(prior, state=prior["state"])
         claim = self.handoffs.take(intent, digest(packet))
         if claim["status"] != "taken":
@@ -1028,15 +1152,21 @@ class ConnectorAdapter:
             if not reached:
                 with closing(sqlite3.connect(self.handoffs.path)) as db, db:
                     db.execute("UPDATE handoffs SET taken=0 WHERE intent=? AND provider_id IS NULL", (intent,))
+            else:
+                self.record(intent, packet, "unknown")
             raise
         finally:
             connector.before_effect = guard
         if observed is None:
+            self.record(intent, packet, "unknown")
             return {"intent": intent, "state": "uncertain"}
         receipt = {"intent", "packet_digest", "transport", "account", "conversation", "audience", "provider_id",
                    "state", "observed"}
         if receipt <= set(observed):  # a full provider receipt is recorded; a partial one only answers this call
             self.handoffs.observe(intent, observed)
+            self.record(intent, packet, observed["state"], observed)
+        else:
+            self.record(intent, packet, "unknown")
         return observed
 
     def refresh(self, intent, packet):
@@ -1058,6 +1188,7 @@ class ConnectorAdapter:
         if observed is not None:
             self.scope.final()
             self.handoffs.observe(intent, observed)
+            self.record(intent, packet, observed["state"], observed)
 
     def lookup(self, intent):
         return self.handoffs.lookup(intent)
@@ -1111,6 +1242,9 @@ class HostRouter(routing.Router):
             db.execute("""CREATE TABLE IF NOT EXISTS waiting_ingress (
                 ticket TEXT PRIMARY KEY, route TEXT NOT NULL, pin TEXT NOT NULL, project TEXT NOT NULL,
                 event TEXT, receipt TEXT)""")
+            if scope.history_grant:
+                db.execute("""CREATE TABLE IF NOT EXISTS waiting_history (
+                    ticket TEXT PRIMARY KEY, pin TEXT NOT NULL, locator TEXT NOT NULL, raw BLOB)""")
             db.execute("""CREATE TABLE IF NOT EXISTS incoming_signals (
                 ticket TEXT PRIMARY KEY, route TEXT NOT NULL, pin TEXT NOT NULL, project TEXT NOT NULL,
                 settled INTEGER NOT NULL DEFAULT 0)""")
@@ -1303,7 +1437,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host-dir", required=True)
     parser.add_argument("command", choices=("init-ledger", "status", "check", "inspect", "capture", "ingest", "send", "reply", "clarify", "pending", "resume",
-                                            "inspect-filing", "revoke-principal", "reply-outside"))
+                                            "inspect-filing", "revoke-principal", "reply-outside", "history-page"))
     parser.add_argument("route", nargs="?")
     args = parser.parse_args(argv)
     try:
@@ -1316,7 +1450,8 @@ def main(argv=None):
             result = getattr(host, args.command)(args.route)
         else:
             value = routing.read_json(sys.stdin)
-            expected = {"inspect-filing": ("project", "filing_id"),
+            expected = {"history-page": ("first", "last", "folder", "cursor"),
+                        "inspect-filing": ("project", "filing_id"),
                         "revoke-principal": ("project", "event_key", "pin", "submission"), "resume": ("ticket",), "clarify": ("project", "predecessor"), "ingest": ("wire",), "reply": ("project", "predecessor", "operation", "body"),
                         "capture": ("wire", "log", "subject"), "inspect": ("project", "operation"),
                         "send": ("project", "message", "operation", "pin", "audience"),

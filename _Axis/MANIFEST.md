@@ -107,9 +107,9 @@
 - Channel table (`_Axis/SURFACES.md`) - optional and User-owned ([Practices > Channels]); Main creates it on the User's first declaration, and absent means no declared channels.
 - `_Axis/Branding/` - the product brand package (stylesheet with light and dark themes, WOFF2 fonts, tokens, mark, logo, favicons), shipped read-only and replaced whole by each update; `manifest.json` lists every file with its SHA-256. Its assets are not under the MIT License (see `LICENSE-ASSETS.md`). A project updated by an updater older than 2.01 (from any earlier version) receives it with its next update after 2.01 (updaters before 2.01 cannot install a new folder); absent until then is valid, and the Dashboard and `^status` pages fall back to plain brand colours.
 - Plugins folder (`_Axis/Plugins/`) - optional ([Practices > Plugins]): one folder per Plugin with its `PLUGIN.md`. Folders named `axis-` ship with Axis, switched off, and `^update` replaces them; every other folder is the project's own and `^update` never changes or removes it.
-- `_Axis/Plugins/axis-gmail/` - Gmail connector Plugin: `PLUGIN.md`, `connector.py`, `start.py`, `axel-gmail-web.py`, `axel-gmail-ingress.py`, `axel-gmail-monitor.py`, `axel-gmail-enroll.py`, `axel-gmail-pilot.py`, `axel-gmail-connect.py`.
+- `_Axis/Plugins/axis-gmail/` - Gmail connector Plugin: `PLUGIN.md`, `connector.py`, `start.py`, `axel-gmail-web.py`, `axel-gmail-ingress.py`, `axel-gmail-monitor.py`, `axel-gmail-enroll.py`, `axel-gmail-pilot.py`, `axel-gmail-connect.py`, `axel-gmail-recover.py`.
 - `_Axis/Plugins/axis-sms/` - SMS connector Plugin: `PLUGIN.md`, `connector.py`, `start.py`, `axel-sms-ingress.py`.
-- `_Axis/Plugins/axis-whatsapp/` - WhatsApp connector Plugin: `PLUGIN.md`, `connector.py`, `start.py`, `axel-openclaw-phone.py` and the OpenClaw extension `openclaw-axel-phone/` (`INTEGRATION.md`, `index.mjs`, `openclaw.plugin.json`, `package.json`).
+- `_Axis/Plugins/axis-whatsapp/` - WhatsApp connector Plugin: `PLUGIN.md`, `connector.py`, `start.py`, `axel-openclaw-phone.py`, `axel-whatsapp-setup.py`, `axel-whatsapp-reply.py`, the OpenClaw extension `openclaw-axis-whatsapp/` and the inactive alternative `openclaw-axel-phone/` (`INTEGRATION.md`, `index.mjs`, `openclaw.plugin.json`, `package.json`).
 - Plugin list (`_Axis/PLUGINS.md`) - optional and project-owned: which Plugins are on, their settings and the owner's approval. Absent means none is on; no release ships it.
 - Customizations folder (`_Axis/Customizations/`) and its list (`_Axis/CUSTOMIZATIONS.md`) - optional ([Practices > Customizations]). Files named `axis-` in the folder ship with Axis, and `^update` replaces them under the three-way rules; every other Customization is project-owned. The list is project-owned: absent means only the shipped Customizations are on; no release ships it and `^update` never changes it.
 - `_Axis/Customizations/axis-daily-brief.md` - the daily brief, the shipped example Customization ([Practices > Status > Daily brief]).
@@ -262,6 +262,10 @@
 
 - `_Axis/Resources/coordination-layout.py` - Missing-only coordination state layout during owned Main startup.
 - `_Axis/Resources/supervision-tree.py` - Read-only recursive subproject coverage and ancestry.
+- `_Axis/Resources/Tree-Administration.md` - Owner instructions, handoffs and recovery across nested projects.
+- `_Axis/Resources/Shared-Assistant.md` - Public input and isolation checks before a shared trial.
+- `_Axis/Resources/shared-assistant.py` - Offline handoff rehearsal. No live group driver.
+- `_Axis/Resources/tree-administration.py` - On-demand inventory, authorized relays and child-side repairs.
 - `_Axis/Resources/Displaced-Session.md` - No-write displaced-session recovery and persistent-host restart boundary.
 - `_Axis/Resources/Context-Check.md` - Recovery sets and the no-Python path after compaction.
 - `_Axis/Resources/Connect-Sources.md` - conditional material relevance after Inbox filing; existing Wiki and decision records.
@@ -273,6 +277,7 @@
 - `_Axis/Resources/Rebase.md` - transaction, dependency and Git procedures for an explicitly approved history cutoff
 - `_Axis/Resources/Load-Starting-Context.md`
 - `_Axis/Resources/Startup-Records-Manual.md` - complete manual startup record fallback, loaded only when selected.
+- `_Axis/Resources/track-process.py` - record a started process and its start time when available.
 - `_Axis/Resources/startup-state.py` - optional local startup record accelerator and `record` command for any Index-Detail record; its `track` command renews the writing seat's own Marker, and its `stop` command writes a spawner's tombstone for its own seat; manual startup, minting and the by-hand steps remain available.
 - `_Axis/Resources/record-check.py` - optional `^save` checks of record names and write-once files before a commit; the manual checks remain available.
 - `_Axis/Resources/envelope.py` - optional send-side Subagent envelope check (carried blocks, Role Text, Task Contract labels), nonce generator, prompt assembler, governance list and Guidance extractor; it writes a governance list file on request, and `launch` and `reissue` (a spawner's, never a helper's) write a seat's Marker, spawn line, saved contract copy and prompt, and the Team's launch ledger, all under `_Temp/Envelopes/` except the Marker and the spawn line, with a short contract-file prompt; Main's reading check and the by-hand spawn remain available.
@@ -312,6 +317,8 @@
 - `_Axis/Resources/axel-filing.py`
 - `_Axis/Resources/axel-gateway-map.py`
 - `_Axis/Resources/axel-host.md`
+- `_Axis/Resources/Channel-History.md` - Private capture, retrieval and archive procedure.
+- `_Axis/Resources/channel-history.py` - Approved correspondence, evidence and coverage checks across both roots.
 - `_Axis/Resources/axel-host.py`
 - `_Axis/Resources/axel-incoming-wake.py`
 - `_Axis/Resources/axel-plugin-start.py` - the one-line start report every shipped connector Plugin runs.

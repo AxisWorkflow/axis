@@ -133,8 +133,14 @@ def main(argv=None, *, browser_factory=None):
                 pin, state = save_exclusive(directory, description), "mailbox-verified"
         print(json.dumps({"status": state, "account": account, "session_ref": str(target), "session_sha256": pin}))
         return 0
-    except (OSError, KeyError, TypeError, ValueError):
-        print(json.dumps({"status": "held", "reason": "enrollment-or-mailbox-verification-failed"}))
+    except (OSError, KeyError, TypeError, ValueError) as exc:
+        reason = "enrollment-or-mailbox-verification-failed"
+        if isinstance(exc, web.ProviderError) and str(exc) in {
+                "gmail-web-unavailable", "gmail-web-timeout", "gmail-web-tab-unavailable",
+                "gmail-web-signed-out", "gmail-web-editor-open", "gmail-web-second-account",
+                "gmail-primary-mailbox-mismatch", "gmail-web-page-unexpected", "gmail-web-structure-changed"}:
+            reason = str(exc)
+        print(json.dumps({"status": "held", "reason": reason}))
         return 2
 
 

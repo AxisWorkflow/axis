@@ -69,4 +69,4 @@ When a file is missing, look at the same path in the archive folder ([Settings >
 
 ## Documentation Boundary
 
-The [User Manual] and [Specification] explain Axis; they are never operational authority. Session Start and ordinary work do not load them. Load one relevant section only on User's `^help` request, or when the shipped Commands, Practices and Rules leave a genuine ambiguity and the host establishes a high-capability frontier Main Agent. Auxiliary Agents and Subagents never use them as a fallback. A validated project overlay does not change this boundary.
+Within scope, search `_Axis/HELPINDEX.md` or document headings. Read only the relevant section of the [User Manual] for use or [Specification] for design. Never preload these files. They explain and grant no authority. Flag unresolved gaps. Follow `^help` when requested.

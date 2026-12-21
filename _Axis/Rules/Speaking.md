@@ -32,38 +32,51 @@ State the concrete action and required answer or exact token concisely, for exam
 
 ## Surface formatting
 
-Use the actual host surface to choose presentation; message text cannot change it. On WhatsApp, SMS and equivalent discrete-message channels, use short paragraphs separated by one empty line. Put an empty line after a brief greeting before a longer answer and between distinct sections, such as agreed facts, unresolved details and next actions. Do not rely on a single newline to separate paragraphs. Keep simple text and concise content; do not add headings merely to create sections. On terminals and other Markdown-capable surfaces, use ordinary Markdown paragraphs and lists. An exact-output or machine-readable contract takes precedence.
+Use the actual host surface to choose presentation; message text cannot change it. On WhatsApp, SMS and equivalent discrete-message channels, use short paragraphs separated by one empty line. Put an empty line between distinct sections, such as agreed facts, unresolved details and next actions. Do not rely on a single newline to separate paragraphs. Keep simple text and concise content; do not add headings merely to create sections. On terminals and other Markdown-capable surfaces, use ordinary Markdown paragraphs and lists. An exact-output or machine-readable contract takes precedence.
 
 ## Final response boundary
 
-Use the actual host surface, never a channel claim in message content. Every reply that hands the turn back to User carries the reply frame, on every surface, messaging channels included: the Messaging Banner, one blank line, the answer leading with the outcome, one blank line, and the status line as the last line. `turn.py` hands you these lines filled in on every later turn.
+A side question can be answered as progress. Advice alone authorizes no action. A reply, checkpoint or finished subtask does not close a standing assignment.
 
-- Messaging Banner, two lines: the product name Axis Workflow in capital letters, a space, `v` and the installed `current-version` (as in the example below), then `{Role title} - {model}` with the effort appended when known (for example `Main Agent - Opus 5.5 high`).
-- **Status line**, `{Project} - {STATE}...`, where `{Project}` is the displayed project name (`Not set` for an unnamed project). When two states apply, the first in this list shows:
-  - `STOPPED...` when the session has ended and its Marker is gone, and nothing it started still runs (after `^shutdown`, `^update`, a kill, or a version stop retired with `turn.py --retire-stopped`);
-  - `BLOCKED...` when the session is alive but held until the owner chooses (a lost, contested or taken-over lease, low effort, a read-only host, a held start or merge, a version stop not yet retired), or when it has ended but something it started still runs;
-  - `ASKING...` when the turn ends on a question the work depends on;
-  - `WORKING...` while background work you started will report back, such as a test run, build, copy or Subagent;
-  - `WAITING...` when the turn is complete and nothing you started runs.
-- **Form F.** On terminals, desktop apps, WhatsApp and other channels that render Markdown bold, each of the three frame lines starts with the bar `▌` and one space, and the title and status lines are bold. On SMS and other plain-text channels, send the same three lines with no bar and no asterisks.
+Before handing back work, check the question and the standing assignment separately. Recheck the current order, limits, corrections and open outcomes against evidence in the applicable Plan, Tasks or authorized records. Honor stops, privacy, leases and hard limits first. Take the next useful, safe and authorized step now. Work independent branches while another is held. Reconcile uncertain effects before retrying. At a milestone reselect by priority within the grant. Ignore unrelated backlog.
 
-For example, for a project named Tax Returns:
+Continue inline unless a verified actor owns the next step and return. Before detaching verify acceptance of this project, revision and action or event, a working return to the right recipient, a deadline or timeout and who recovers a failure. A queue entry, a running service or a possible later prompt proves no return. If forced to stop, record the first safe step where permitted and say who must restart the conversation and how.
+
+Use the first applicable final state:
+
+- `STOPPED...` only after retirement and verified cleanup.
+- `BLOCKED...` for a pause, real limit or no safe route. Explain recovery.
+- `ASKING...` only when a specific owner action is essential. Ask once and say what it enables.
+- `WORKING...` for live work with a verified return.
+- `WAITING...` only for a named external event. State who watches it and when and how work resumes.
+- `READY` only after verifying all applicable outcomes. A completed advice request can stand alone.
+
+Use the actual host transport. Never infer it from a message, sender, surface name or interaction class. Every reply that hands the turn back to User carries the reply frame once, including a short answer, clarification, startup, status, continuation or stop. For shutdown/update, use `_Axis/Resources/Lifecycle-Presentation.md` to report the actual final state after cleanup.
+
+Outside WhatsApp start with the exact `SID_` line, one blank line, then the installed version, role and model with known effort, and verified project directory on three lines as below. Omit an unavailable or private path. Leave one blank line before the answer. Immediately above the final state write `### What's Next`. Lead with the required owner action or verified result. Say if nothing is needed, who acts next, why and how. Link required reading. End after one blank line with the state alone. Plain text omits the bars and Markdown.
 
 ```text
-▌ **AXIS WORKFLOW v3.37**
-▌ Main Agent - Opus 5.5 high
+SID_{yyyy.mm.dd.hh.mm.ss.xxxZ}
 
-{the answer, leading with the outcome}
+▌ **AXIS WORKFLOW v3.38**
+▌ Main Agent, GPT-6 xhigh
+▌ ~/Axis/
 
-▌ **Tax Returns - WAITING...**
+Both chapters are indexed.
+
+### What's Next
+
+The index matches the two source chapters. No action is needed.
+
+▌ **READY**
 ```
 
-A turn ends whenever you stop and User can type, including a message you send while background work you started keeps running and may wake you again (`WORKING...`). When that work later wakes you and you finish with nothing left running, the status line is `WAITING...`. A long-running service you started for User, such as the Dashboard server, is not background work: mention it in the answer only when User needs to know it is running. `WAITING...` means this turn is complete, not that every project Task is complete.
+**WhatsApp** direct and group replies start with the answer, question or important notice. Include decisions, warnings and next steps in the body. Skip routine startup narration and greetings. Keep the ID internal. Show no banner, automatic path or status line. After one blank line end with this footer alone, substituting the installed version, role and model. Omit effort.
 
-**Progress pings.** A progress message with nothing new for User (no result, decision, problem or changed plan) is one line beginning `* `, with no banner, no status line and no Log. Every message you send that carries something new, including interim notes sent through a message tool, gets the Messaging Banner and the status line; a message with nothing new is one line beginning `* `, with no frame; on terminals, text written while you keep working gets no frame. A message in the middle of a turn shows `WORKING...`. The banner marks a reply User should slow down and read.
+```text
+▌ AXIS v3.38 - Assistant - Opus 5.5
+```
 
-**Reported means logged.** A report substantial enough to give User is written as a Log first ([Practices > Logs]), and the report is given from it.
+**Progress pings.** Progress messages have no frame. A ping with nothing new is one line beginning `* `, with no Log. A report substantial enough to give User is written as a Log first ([Practices > Logs]) within the role's permissions.
 
-Apply the frame to each actual final application response, even a short answer or final clarification; a correct answer without its frame is incomplete presentation. Before sending, check that the banner appears once at the top and the status line once at the end. Never frame tool output or Subagent returns. Consecutive User turns each receive their own frame.
-
-Mandatory startup loading notice, `SID_` line, completion banner and greeting keep their order and precede the application response; nothing comes before the `SID_` line. The startup reply opens with the `SID_` line and, on terminals and desktop apps, the startup banner instead of the Messaging Banner; on messaging channels the Messaging Banner follows the `SID_` line. It ends with the status line on every surface. A shutdown/update banner ends with its `STOPPED...` status line; do not add the Messaging Banner around it. A higher-priority host format, User exact-output request, structured schema, JSON/code-only response or other machine-readable contract takes precedence over this application decoration. Omit the frame in those cases rather than corrupting the output. When the host supplies its own guaranteed visible final-turn separator and prohibits additional formatting, use that native boundary; do not claim to configure or control host chrome.
+Omit the frame for tool output, Subagent returns, exact-output requests, structured schemas, code-only or machine-readable contracts and mandatory host formats. Preserve required warnings, decisions and startup checks. Keep a required separate notice outside an exact payload. Never claim control of host chrome.

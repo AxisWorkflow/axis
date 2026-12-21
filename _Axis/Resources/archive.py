@@ -393,6 +393,13 @@ def _from_git(root, rel):
     return Found('git', rel, None, commit, Path(root))
 
 
+def _private_history(rel):
+    """Private channel units require the authorized reader, even through a mirror or Git."""
+    parts = _fold(rel).split('/')
+    return any(parts[i] == '_axis' and parts[i + 1] in ('channels', 'historyreceipts')
+               for i in range(len(parts) - 1))
+
+
 def resolve(root, rel, git=False):
     """Find a file by its project-relative path. Lookup order:
 
@@ -406,16 +413,22 @@ def resolve(root, rel, git=False):
     rel = _safe_rel(rel)
     if rel is None:
         return None
+    if _private_history(rel):
+        return None
     where = places(root)
     for name, base in where:
         if _is_file(base / rel):
             return Found(name, rel, base / rel, None, root)
     for cand in _legacy_candidates(rel) + _by_name(rel):
+        if _private_history(cand):
+            continue
         for name, base in where:
             if _is_file(base / cand):
                 return Found('legacy-' + name, cand, base / cand, None, root)
     if git:
         for cand in [rel] + _legacy_candidates(rel):
+            if _private_history(cand):
+                continue
             hit = _from_git(root, cand)
             if hit is not None:
                 return hit
@@ -434,7 +447,7 @@ def iter_files(root, rel_dir, pattern='*', recursive=False):
     """
     root = Path(os.path.abspath(root))
     rel_dir = _safe_rel(rel_dir) if rel_dir not in ('', '.') else ''
-    if rel_dir is None:
+    if rel_dir is None or _private_history(rel_dir):
         return
     inside = archive_inside(root)
     seen = set()
@@ -444,8 +457,9 @@ def iter_files(root, rel_dir, pattern='*', recursive=False):
             continue
         walker = os.walk(top) if recursive else [(str(top), [], [e.name for e in _scandir(top) if e.is_file()])]
         for folder, dirs, files in walker:
-            dirs[:] = sorted(d for d in dirs if d not in SKIP)
             fdir = Path(folder)
+            dirs[:] = sorted(d for d in dirs if d not in SKIP
+                             and not _private_history((fdir / d).relative_to(base).as_posix()))
             for f in sorted(files):
                 if f in SKIP or not fnmatch.fnmatch(f, pattern):
                     continue
@@ -651,7 +665,7 @@ SUPERVISION_KEEP = 30
 # Team, Job, Schedule and Message records move through the coordination program once settled.
 COORDINATION = ('Messages', 'Teams', 'Jobs', 'Schedules')
 NEVER_MOVED = ('_Instructions', '_Config', '_Temp', '_Trash', '.git', '_Axis/Agents', '_Axis/Flags', '_Axis/Secrets',
-               '_Axis/Updates', '_Axis/Merges')
+               '_Axis/Updates', '_Axis/Merges', '_Axis/Channels', '_Axis/HistoryReceipts', '_Axis/Submissions')
 # Entry files of the project folder: never archived by name.
 ENTRY_FILES = ('AGENTS.md', 'CLAUDE.md', 'GEMINI.md')
 # Git's files of the project folder (.gitignore keeps Secrets, Markers and Tracking out of Git) and the host settings
@@ -1213,7 +1227,8 @@ def _count_files(base, seconds=3):
     """'N files', or 'over N files' when a slow folder (a cloud drive) takes longer than seconds."""
     total, deadline = 0, dt.datetime.now().timestamp() + seconds
     for folder, dirs, files in os.walk(base):
-        dirs[:] = [d for d in dirs if d not in SKIP]
+        dirs[:] = [d for d in dirs if d not in SKIP
+                   and not _private_history((Path(folder) / d).relative_to(base).as_posix())]
         total += sum(1 for f in files if f not in SKIP)
         if dt.datetime.now().timestamp() > deadline:
             return 'over %d files' % total
@@ -1327,6 +1342,8 @@ def setup(root, value):
     # The same folder spelled another way (a link, letter case) moves nothing: only the Setting changes.
     same = old is not None and old.exists() and new.exists() and _within(old, new) and _within(new, old)
     moving = old is not None and not same and old != new and old.is_dir()
+    if moving and any(os.path.lexists(old / p) for p in ("_Axis/Channels", "_Axis/Submissions/_received")):
+        return 1, ["Private channel history needs a separately approved and verified destination. Nothing changed."]
     if moving and (_within(old, new) or _within(new, old)):
         return 1, ['The new archive folder cannot be inside the current one, or the current one inside it.']
     why = _write_setting(root, value, check_only=True)
@@ -1794,7 +1811,8 @@ def find(root, text='', since=None, until=None, family=None, body=False, history
             sub = family_dir(family) if family and not prefix else ''
             start = top / sub if sub else top
             for folder, dirs, names in os.walk(start):
-                dirs[:] = sorted(d for d in dirs if d not in SKIP)
+                dirs[:] = sorted(d for d in dirs if d not in SKIP
+                                 and not _private_history((Path(folder) / d).relative_to(top).as_posix()))
                 for n in sorted(names):
                     if n not in SKIP:
                         p = Path(folder) / n
@@ -1804,6 +1822,8 @@ def find(root, text='', since=None, until=None, family=None, body=False, history
                 yield 'project', p, p.relative_to(root).as_posix()
 
     for where, path, rel in files():
+        if _private_history(rel):
+            continue
         fam = _family_of(rel)
         if family and fam != family:
             continue

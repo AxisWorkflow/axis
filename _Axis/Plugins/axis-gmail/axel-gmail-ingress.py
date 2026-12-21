@@ -4,6 +4,7 @@
 import argparse
 import sys as _bytecode_sys; _bytecode_sys.dont_write_bytecode = True  # never write bytecode beside a Plugin's files: it would change the Plugin's fingerprint
 import base64
+import errno
 import hashlib
 from contextlib import closing, contextmanager
 from datetime import datetime, timezone
@@ -54,7 +55,7 @@ def gmail_pin(host, route_name):
 # Only message-specific, definitive decisions may consume a queued observation.
 # Host policy, credential, storage and unrecognized failures always leave it pending.
 GMAIL_REFUSALS = frozenset({
-    "gmail-echo-ignored", "gmail-message-quarantined", "mail-address-scope",
+    "gmail-echo-ignored", "gmail-message-quarantined", "gmail-outside-inbox", "mail-address-scope",
     "mail-audience-ambiguous", "mail-authentication-format", "mail-authentication-unverified",
     "mail-automatic-message", "mail-body-ambiguous", "mail-identity-unverified",
     "mail-mime-unsupported", "mail-reference-ambiguous", "unsupported-message-body",
@@ -62,6 +63,7 @@ GMAIL_REFUSALS = frozenset({
 GMAIL_ITEM_ATTEMPTS = 3
 GMAIL_ITEM_ERRORS = frozenset({
     "gmail-message-unavailable", "gmail-message-format", "gmail-message-scope", "invalid-provider-time",
+    "gmail-body-too-long", "gmail-body-unreadable",
 })
 GMAIL_RETRY_REASONS = frozenset({
     "session-review-changed", "private-session-unavailable", "invalid-private-session",
@@ -75,11 +77,16 @@ GMAIL_RETRY_REASONS = frozenset({
     "gmail-repair-window-changed", "gmail-monitor-action", "gmail-message-locator-required",
     "gmail-history-retry", "gmail-renew-pin-mismatch", "gmail-history-conversation-unavailable",
     "gmail-web-editor-open", "gmail-web-discard-unconfirmed",
-    "gmail-history-confirmation-required", "gmail-message-too-large",
+    "gmail-history-confirmation-required", "gmail-message-too-large", "gmail-storage-full",
 })
 
 
 def gmail_reason(exc):
+    if isinstance(exc, OSError) and exc.errno in {errno.ENOSPC, getattr(errno, "EDQUOT", errno.ENOSPC)}:
+        return "gmail-storage-full"
+    if isinstance(exc, sqlite3.Error) and (getattr(exc, "sqlite_errorcode", None) == getattr(sqlite3, "SQLITE_FULL", 13)
+                                           or str(exc) == "database or disk is full"):
+        return "gmail-storage-full"
     code = str(exc)
     return code if code in GMAIL_RETRY_REASONS or code in GMAIL_ITEM_ERRORS else "ingress-or-project-unavailable"
 
@@ -120,6 +127,8 @@ def gmail_schema(db):
         CREATE TABLE IF NOT EXISTS gmail_items (
             route TEXT NOT NULL, message TEXT NOT NULL, disposition TEXT NOT NULL DEFAULT 'pending',
             reason TEXT, UNIQUE(route, message));
+        CREATE TABLE IF NOT EXISTS gmail_reads (
+            route TEXT NOT NULL, pin TEXT NOT NULL, message TEXT NOT NULL, PRIMARY KEY(route,pin,message));
         CREATE TABLE IF NOT EXISTS gmail_item_retries (
             route TEXT NOT NULL, message TEXT NOT NULL, attempts INTEGER NOT NULL,
             due INTEGER NOT NULL, last_hold INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(route,message));
@@ -161,7 +170,8 @@ def gmail_provider_error(exc):
 
 def gmail_item_failure(db, route, message, attempts, reason):
     attempts += 1
-    parked = reason == "gmail-message-too-large" or attempts >= GMAIL_ITEM_ATTEMPTS
+    parked = reason in {"gmail-message-too-large", "gmail-body-too-long", "gmail-body-unreadable"} or (
+        attempts >= GMAIL_ITEM_ATTEMPTS)
     due = 0 if parked else int(time.time()) + 30 * 2 ** (attempts - 1)
     db.execute("""INSERT INTO gmail_item_retries(route,message,attempts,due) VALUES(?,?,?,?) ON CONFLICT(route,message)
                   DO UPDATE SET attempts=excluded.attempts,due=excluded.due""", (route, message, attempts, due))
@@ -177,7 +187,8 @@ def gmail_deliver(db, host, route, pin, message, *, operator_retry=False):
                                 (route, message)).fetchone()
         attempts, due = retry_info or (0, 0)
         scheduled = state == "deferred" and due <= time.time()
-        requested = operator_retry and state in {"deferred", "needs-review"}
+        requested = operator_retry and (state in {"deferred", "needs-review", "omitted"} or
+                                        state == "refused" and reason == "gmail-outside-inbox")
         # "awaiting-origin" rows from an earlier release are retried: the origin proof is no longer required.
         if state in {"pending", "awaiting-origin"} or scheduled or requested:
             state = "pending"
@@ -217,6 +228,8 @@ def gmail_deliver(db, host, route, pin, message, *, operator_retry=False):
                     reason = "ingress-or-project-unavailable"
                 else:
                     state, reason = "captured", None
+                if state in {"captured", "waiting-for-project"} and result.get("gmail_read") is True:
+                    db.execute("INSERT OR IGNORE INTO gmail_reads VALUES(?,?,?)", (route, pin, message))
             if state == "pending" and reason == "ingress-or-project-unavailable":
                 # Preserve an uncertain host outcome. On the next authorized poll, give other
                 # observations a turn before asking this host to confirm the same item again.
@@ -294,7 +307,15 @@ def main(argv=None, *, input_bytes=None, host_factory=None):
             ids, complete = scope.connector.recent(args.days)
             result, code = gmail_batch(host, args.route, ids, pin)
             # A truncated listing or provider-side retention can leave earlier mail uncovered.
-            result["complete"] = complete
+            # Gmail's short recent search has no independent end-of-mailbox evidence.
+            if getattr(getattr(scope.connector, "services", None), "inbox_pages", False) is True:
+                complete = False
+            result["listing_complete"] = complete
+            result["complete"] = bool(complete and result["status"] == "processed" and
+                                      all(row["status"] == "captured" for row in result["results"]))
+            result["scope"] = "recent-listing-only"
+            if not result["complete"]:
+                result["next"] = "Check monitor status and continue the whole inbox scan with poll."
         print(json.dumps(result,sort_keys=True))
         return code
     except connectors.ProviderError as exc:
@@ -302,9 +323,9 @@ def main(argv=None, *, input_bytes=None, host_factory=None):
         reason = gmail_reason(exc)
         print(json.dumps({"status":"held","reason":reason}))
         return 75 if reason != "gmail-message-locator-required" else 65
-    except Exception:
+    except Exception as exc:
         # An unavailable review, lease, target, local delivery or storage may be repaired and retried.
-        print('{"status":"held","reason":"ingress-or-project-unavailable"}')
+        print(json.dumps({"status": "held", "reason": gmail_reason(exc)}))
         return 75
 
 
